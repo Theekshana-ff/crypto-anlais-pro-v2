@@ -69,7 +69,7 @@ function setSecurityHeaders(res) {
   res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://data-api.binance.vision https://api.binance.com https://api1.binance.com https://min-api.cryptocompare.com wss://stream.binance.com:9443 wss://data-stream.binance.vision; frame-ancestors 'none';"
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://data-api.binance.vision https://api.binance.com https://api1.binance.com https://min-api.cryptocompare.com https://cryptocurrency.cv https://api.rss2json.com wss://stream.binance.com:9443 wss://data-stream.binance.vision; frame-ancestors 'none';"
   );
 }
 
