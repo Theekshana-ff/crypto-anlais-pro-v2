@@ -156,14 +156,18 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
       const safeUrl = sanitizeUrl(n.url);
       if (!safeUrl) return '';
       const tagSym = String(n.categories || 'BTC').split('|')[0].toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5) || 'BTC';
+      const safeImg = sanitizeUrl(n.imageurl);
       return `
-        <a class="news-card" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">
-          <div class="news-meta">
-            <span class="news-coin-tag">${coinLogoHtml(tagSym, 'coin-logo-sm')} ${escapeHtml(tagSym)}</span>
-            <span>${escapeHtml(n.source)} · ${timeAgo(n.published_on)}</span>
+        <a class="news-card news-card-rich" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">
+          ${safeImg ? `<img class="news-thumb" src="${escapeHtml(safeImg)}" alt="${escapeHtml(tagSym)}" loading="lazy" onerror="this.style.display='none'" />` : ''}
+          <div class="news-content">
+            <div class="news-meta">
+              <span class="news-coin-tag">${coinLogoHtml(tagSym, 'coin-logo-sm')} ${escapeHtml(tagSym)}</span>
+              <span>${escapeHtml(n.source)} · ${timeAgo(n.published_on)}</span>
+            </div>
+            <div class="news-title">${escapeHtml(n.title)}</div>
+            ${n.body ? `<div class="news-body">${escapeHtml(n.body)}...</div>` : ''}
           </div>
-          <div class="news-title">${escapeHtml(n.title)}</div>
-          ${n.body ? `<div class="news-body">${escapeHtml(n.body)}...</div>` : ''}
         </a>
       `;
     }).join('');
@@ -408,7 +412,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
     <section class="card">
       <div class="card-title-row">
         <div class="card-title">Top Crypto News</div>
-        <span class="badge ${newsState?.ok ? 'badge-green' : 'badge-red'}">${newsState?.ok ? 'CryptoCompare Live' : 'Unavailable'}</span>
+        <span class="badge ${newsState?.ok ? 'badge-green' : 'badge-red'}">${newsState?.ok ? `${escapeHtml(newsState.source || 'Live')} Feed` : 'Unavailable'}</span>
       </div>
       <div class="news-list">${newsHtml}</div>
     </section>
