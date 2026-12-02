@@ -1,9 +1,9 @@
-import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml } from './coins.js';
-import { loadAllTickers, fetchCandles, fetchCryptoNews } from './api.js';
+import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog } from './coins.js';
+import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream } from './api.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
-  analyzeVolumeProfile, analyzeFibonacci
+  analyzeVolumeProfile, analyzeFibonacci, analyzeConfluence
 } from './indicators.js';
 import {
   renderHomeChart, renderZonesChart, renderSMCChart, renderPatternsChart,
@@ -14,19 +14,35 @@ import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
   renderHomePage, renderZonesPage, renderSMCPage, renderPatternsPage,
   renderMAPage, renderIchimokuPage, renderRSIPage, renderMACDPage,
-  renderBollingerPage, renderVPVRPage, renderFibPage
+  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage
 } from './pages.js';
+
+function loadJsonLS(key, fallback) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || 'null');
+    return v != null ? v : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
 
 const state = {
   route: 'home',
   pair: localStorage.getItem('ca_pair') || 'BTCUSDT',
   tf: localStorage.getItem('ca_tf') || '4H',
+  kzTz: localStorage.getItem('ca_kztz') || 'SLST',
+  watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
+  alerts: loadJsonLS('ca_alerts', []),
+  chartZoom: 48,
+  chartPan: 0,
+  wsConnected: false,
   candles: [],
   mtf: { '1D': null, '4H': null, '1H': null, '15m': null },
   isLive: false,
   isStale: false,
   dataSource: 'loading',
   newsState: { ok: false, items: [], error: null, loaded: false },
+  scannerState: { loading: false, rows: [], tf: null },
   layersOpen: false,
   layers: {
     zones: { supply: true, demand: true, pivots: true },
@@ -47,8 +63,99 @@ const backdropEl = document.getElementById('drawer-backdrop');
 const drawerNavEl = document.getElementById('drawer-nav');
 const drawerPreviewEl = document.getElementById('drawer-coin-preview');
 const drawerCloseBtn = document.getElementById('drawer-close');
+const toastContainer = document.getElementById('toast-container');
 
 document.getElementById('drawer-site-name').textContent = SITE_NAME;
+
+// Register PWA Service Worker
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
+function showToast(title, body) {
+  if (!toastContainer) return;
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<div style="font-weight:700;margin-bottom:2px;">${escapeHtml(title)}</div><div>${escapeHtml(body)}</div>`;
+  toastContainer.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+function playAlertBeep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 880;
+    gain.gain.value = 0.12;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    setTimeout(() => { osc.stop(); ctx.close(); }, 250);
+  } catch (_) {}
+}
+
+function checkPriceAlerts(pair, livePrice) {
+  if (!Number.isFinite(livePrice) || livePrice <= 0) return;
+  let changed = false;
+  const remaining = [];
+  for (const a of state.alerts) {
+    if (a.pair === pair) {
+      const hit = (a.dir === 'above' && livePrice >= a.target) || (a.dir === 'below' && livePrice <= a.target);
+      if (hit) {
+        changed = true;
+        const msg = `${pair} reached ${formatPrice(livePrice)} (Target ${a.dir === 'above' ? '≥' : '≤'} ${formatPrice(a.target)})`;
+        playAlertBeep();
+        showToast('🔔 Price Alert Triggered!', msg);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try { new Notification('CryptoAnlais Price Alert', { body: msg }); } catch (_) {}
+        }
+        continue;
+      }
+    }
+    remaining.push(a);
+  }
+  if (changed) {
+    state.alerts = remaining;
+    localStorage.setItem('ca_alerts', JSON.stringify(state.alerts));
+    if (state.route === 'home') renderCurrentView();
+  }
+}
+
+let stopWs = null;
+function startLiveStream(pair) {
+  if (stopWs) { stopWs(); stopWs = null; }
+  state.wsConnected = false;
+  stopWs = connectLivePriceStream(pair, (tick) => {
+    if (tick.pair !== state.pair) return;
+    state.wsConnected = true;
+    const coin = getCoinByPair(state.pair);
+    coin.price = tick.price;
+    if (tick.change != null) coin.change = tick.change;
+    if (Number.isFinite(tick.high) && tick.high > 0) coin.high24h = tick.high;
+    if (Number.isFinite(tick.low) && tick.low > 0) coin.low24h = tick.low;
+
+    // Update live price in DOM without re-rendering page
+    document.querySelectorAll('[data-live-price="1"]').forEach(el => {
+      const prefix = el.dataset.prefix || '';
+      el.textContent = `${prefix}${formatPrice(tick.price)}`;
+    });
+    if (tick.change != null) {
+      document.querySelectorAll('[data-live-pct="1"]').forEach(el => {
+        const suffix = el.dataset.suffix || '';
+        el.textContent = `${formatPct(tick.change)}${suffix}`;
+        el.classList.toggle('up', tick.change >= 0);
+        el.classList.toggle('down', tick.change < 0);
+      });
+    }
+    checkPriceAlerts(tick.pair, tick.price);
+  });
+}
 
 function openDrawer() {
   renderDrawer();
@@ -137,20 +244,70 @@ function navigate(routeId) {
 
 async function selectCoin(pair) {
   state.pair = pair;
+  state.chartZoom = 48;
+  state.chartPan = 0;
   localStorage.setItem('ca_pair', pair);
+  startLiveStream(pair);
   await loadAndRender();
 }
 
 async function selectTimeframe(tf) {
   if (!['15m', '1H', '4H', '1D'].includes(tf)) return;
   state.tf = tf;
+  state.chartPan = 0;
   localStorage.setItem('ca_tf', tf);
   await loadAndRender();
 }
 
+async function runMarketScanner() {
+  state.scannerState = { loading: true, rows: [], tf: state.tf };
+  renderCurrentView();
+
+  const top12 = coinCatalog.slice(0, 12);
+  const rows = [];
+  for (const c of top12) {
+    const res = await fetchCandles(c.pair, state.tf, 210);
+    if (!res.candles.length) continue;
+    const rsi = analyzeRSI(res.candles);
+    const ma = analyzeMA(res.candles);
+    const bb = analyzeBollinger(res.candles);
+
+    let tag = 'Neutral';
+    let tagType = 'gray';
+    if (rsi.current <= 30) { tag = 'RSI Oversold'; tagType = 'green'; }
+    else if (rsi.current >= 70) { tag = 'RSI Overbought'; tagType = 'red'; }
+    else if (bb.badgeType === 'purple') { tag = 'BB Squeeze'; tagType = 'purple'; }
+    else if (rsi.divergence) { tag = `${rsi.divergence.type} Div`; tagType = rsi.divergence.type === 'Bullish' ? 'green' : 'red'; }
+    else if (ma.trendType === 'green') { tag = 'Uptrend'; tagType = 'green'; }
+    else if (ma.trendType === 'red') { tag = 'Downtrend'; tagType = 'red'; }
+
+    rows.push({
+      pair: c.pair,
+      base: c.base,
+      price: res.livePrice || c.price,
+      rsi: rsi.current,
+      trendType: ma.trendType,
+      trendLabel: ma.trendType === 'green' ? 'Bullish' : (ma.trendType === 'red' ? 'Bearish' : 'Mixed'),
+      tag,
+      tagType
+    });
+  }
+
+  state.scannerState = { loading: false, rows, tf: state.tf };
+  if (state.route === 'scanner') renderCurrentView();
+}
+
 async function loadAndRender() {
+  if (state.route === 'scanner') {
+    if (!state.scannerState.rows.length || state.scannerState.tf !== state.tf) {
+      runMarketScanner();
+    } else {
+      renderCurrentView();
+    }
+    return;
+  }
+
   const coin = getCoinByPair(state.pair);
-  // Request 250 candles so EMA 200 has sufficient closed historical data
   const klineRes = await fetchCandles(state.pair, state.tf, 250);
   state.candles = klineRes.candles;
   state.isLive = klineRes.isLive;
@@ -163,7 +320,6 @@ async function loadAndRender() {
     state.newsState = { ...res, loaded: true };
   }
 
-  // Independent Multi-Timeframe validation for SMC: 1D, 4H, 1H, 15m
   if (state.route === 'smc') {
     const tfs = ['1D', '4H', '1H', '15m'];
     const results = await Promise.all(
@@ -180,21 +336,65 @@ async function loadAndRender() {
   renderCurrentView();
 }
 
+function bindRiskCalculator() {
+  const balEl = document.getElementById('rc-balance');
+  const riskEl = document.getElementById('rc-risk');
+  const entryEl = document.getElementById('rc-entry');
+  const slEl = document.getElementById('rc-sl');
+  if (!balEl || !riskEl || !entryEl || !slEl) return;
+
+  const update = () => {
+    const bal = parseFloat(balEl.value) || 0;
+    const riskPct = parseFloat(riskEl.value) || 0;
+    const entry = parseFloat(entryEl.value) || 0;
+    const sl = parseFloat(slEl.value) || 0;
+
+    const riskUsd = bal * (riskPct / 100);
+    const diff = Math.abs(entry - sl);
+    const slPct = entry > 0 ? (diff / entry) * 100 : 0;
+    const qty = diff > 0 ? riskUsd / diff : 0;
+    const posUsd = qty * entry;
+
+    document.getElementById('rc-risk-usd').textContent = `$${riskUsd.toFixed(2)}`;
+    document.getElementById('rc-pos-usd').textContent = posUsd > 0 ? `$${posUsd.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '—';
+    document.getElementById('rc-qty').textContent = qty > 0 ? qty.toFixed(4) : '—';
+    document.getElementById('rc-sl-pct').textContent = slPct > 0 ? `${slPct.toFixed(2)}%` : '—';
+  };
+
+  [balEl, riskEl, entryEl, slEl].forEach(el => el.addEventListener('input', update));
+  update();
+}
+
 function renderCurrentView() {
   const coin = getCoinByPair(state.pair);
   const candles = state.candles;
+  const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
+
+  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner');
+
+  if (state.route === 'scanner') {
+    appEl.innerHTML = renderScannerPage({ tf: state.tf, scannerState: state.scannerState, ...meta });
+    bindViewEvents();
+    return;
+  }
+
   if (!candles.length) return;
 
-  appEl.classList.toggle('wide-mode', state.route === 'home');
-
-  const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
   let html = '';
   let drawFn = null;
 
   switch (state.route) {
     case 'home': {
-      html = renderHomePage({ coin, tf: state.tf, candles, ...meta, newsState: state.newsState });
-      drawFn = (cv) => renderHomeChart(cv, candles);
+      const confluence = analyzeConfluence(candles);
+      html = renderHomePage({
+        coin, tf: state.tf, candles, ...meta,
+        newsState: state.newsState,
+        confluence,
+        watchlist: state.watchlist,
+        alerts: state.alerts,
+        wsConnected: state.wsConnected
+      });
+      drawFn = (cv) => renderHomeChart(cv, candles, state.chartZoom, state.chartPan);
       break;
     }
     case 'zones': {
@@ -205,7 +405,7 @@ function renderCurrentView() {
     }
     case 'smc': {
       const data = analyzeSMC(candles, state.mtf);
-      html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, ...meta });
+      html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, kzTz: state.kzTz, ...meta });
       drawFn = (cv) => renderSMCChart(cv, candles, data, state.layers.smc);
       break;
     }
@@ -261,33 +461,98 @@ function renderCurrentView() {
 
   appEl.innerHTML = html;
   bindViewEvents();
+  if (state.route === 'smc') bindRiskCalculator();
 
   const canvas = document.getElementById('main-chart');
   const ohlcEl = document.getElementById('ohlc-bar');
-  const visCountMap = { home: 48, zones: 34, smc: 34, patterns: 34, ma: 40, ichimoku: 40, rsi: 36, macd: 36, bollinger: 38, vpvr: 34, fibonacci: 34 };
+  const visCountMap = { home: state.chartZoom, zones: 34, smc: 34, patterns: 34, ma: 40, ichimoku: 40, rsi: 36, macd: 36, bollinger: 38, vpvr: 34, fibonacci: 34 };
   if (canvas && drawFn) {
     requestAnimationFrame(() => {
       drawFn(canvas);
-      attachChartInspector(canvas, candles, visCountMap[state.route] || 36, ohlcEl);
+      attachChartInspector(canvas, candles, visCountMap[state.route] || 36, ohlcEl, state.route === 'home' ? state.chartPan : 0);
     });
   }
 }
 
 function bindViewEvents() {
-  appEl.querySelectorAll('[data-action="open-drawer"]').forEach(btn => {
-    btn.addEventListener('click', openDrawer);
+  appEl.querySelectorAll('[data-action="open-drawer"]').forEach(btn => btn.addEventListener('click', openDrawer));
+  appEl.querySelectorAll('[data-route]').forEach(btn => btn.addEventListener('click', () => navigate(btn.dataset.route)));
+  appEl.querySelectorAll('[data-select-coin]').forEach(btn => btn.addEventListener('click', () => selectCoin(btn.dataset.selectCoin)));
+  appEl.querySelectorAll('[data-tf]').forEach(btn => btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf)));
+
+  // Watchlist star toggle
+  appEl.querySelectorAll('[data-toggle-star]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.toggleStar;
+      if (state.watchlist.includes(p)) state.watchlist = state.watchlist.filter(x => x !== p);
+      else state.watchlist = [p, ...state.watchlist].slice(0, 15);
+      localStorage.setItem('ca_watchlist', JSON.stringify(state.watchlist));
+      renderCurrentView();
+    });
   });
 
-  appEl.querySelectorAll('[data-route]').forEach(btn => {
-    btn.addEventListener('click', () => navigate(btn.dataset.route));
+  // Kill zone UTC / SLST toggle
+  appEl.querySelectorAll('[data-action="toggle-kz-tz"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.kzTz = state.kzTz === 'SLST' ? 'UTC' : 'SLST';
+      localStorage.setItem('ca_kztz', state.kzTz);
+      renderCurrentView();
+    });
   });
 
-  appEl.querySelectorAll('[data-select-coin]').forEach(btn => {
-    btn.addEventListener('click', () => selectCoin(btn.dataset.selectCoin));
+  // Chart Zoom & Pan
+  appEl.querySelectorAll('[data-chart-zoom]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.chartZoom;
+      if (act === 'in') state.chartZoom = Math.max(18, state.chartZoom - 12);
+      else if (act === 'out') state.chartZoom = Math.min(Math.min(180, state.candles.length), state.chartZoom + 14);
+      else if (act === 'reset') { state.chartZoom = 48; state.chartPan = 0; }
+      renderCurrentView();
+    });
+  });
+  appEl.querySelectorAll('[data-chart-pan]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const dir = btn.dataset.chartPan;
+      const step = Math.max(5, Math.floor(state.chartZoom / 4));
+      if (dir === 'left') state.chartPan = Math.min(Math.max(0, state.candles.length - state.chartZoom), state.chartPan + step);
+      else state.chartPan = Math.max(0, state.chartPan - step);
+      renderCurrentView();
+    });
   });
 
-  appEl.querySelectorAll('[data-tf]').forEach(btn => {
-    btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf));
+  // Price Alerts
+  const addAlertBtn = document.getElementById('alert-add-btn');
+  if (addAlertBtn) {
+    addAlertBtn.addEventListener('click', () => {
+      const target = parseFloat(document.getElementById('alert-price')?.value || '');
+      const dir = document.getElementById('alert-dir')?.value === 'below' ? 'below' : 'above';
+      if (!Number.isFinite(target) || target <= 0) return;
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      state.alerts.push({ id: String(Date.now()), pair: state.pair, dir, target });
+      localStorage.setItem('ca_alerts', JSON.stringify(state.alerts));
+      showToast('Alert Saved', `${state.pair} ${dir === 'above' ? '≥' : '≤'} ${formatPrice(target)}`);
+      renderCurrentView();
+    });
+  }
+  appEl.querySelectorAll('[data-del-alert]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.alerts = state.alerts.filter(a => a.id !== btn.dataset.delAlert);
+      localStorage.setItem('ca_alerts', JSON.stringify(state.alerts));
+      renderCurrentView();
+    });
+  });
+
+  // Market Scanner actions
+  appEl.querySelectorAll('[data-action="run-scanner"]').forEach(btn => btn.addEventListener('click', runMarketScanner));
+  appEl.querySelectorAll('[data-scan-pick]').forEach(row => {
+    row.addEventListener('click', async () => {
+      state.pair = row.dataset.scanPick;
+      localStorage.setItem('ca_pair', state.pair);
+      startLiveStream(state.pair);
+      navigate('smc');
+    });
   });
 
   appEl.querySelectorAll('[data-action="toggle-layers-panel"]').forEach(btn => {
@@ -309,7 +574,7 @@ function bindViewEvents() {
     });
   });
 
-  // Auto-Detect Coin Search Bar (Z) — XSS-hardened
+  // Auto-Detect Coin Search Bar (Z)
   appEl.querySelectorAll('[data-search-container="1"]').forEach(container => {
     const input = container.querySelector('[data-coin-search="1"]');
     const dropdown = container.querySelector('[data-search-dropdown="1"]');
@@ -354,9 +619,7 @@ function bindViewEvents() {
       if (input.classList.contains('coin-bar-input')) input.select();
       renderDropdown(input.classList.contains('coin-bar-input') ? '' : input.value);
     });
-
     input.addEventListener('input', () => renderDropdown(input.value));
-
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         const first = searchCoins(input.value, 1)[0];
@@ -370,7 +633,6 @@ function bindViewEvents() {
         input.blur();
       }
     });
-
     input.addEventListener('blur', () => {
       setTimeout(() => {
         dropdown.classList.add('hidden');
@@ -385,9 +647,7 @@ function bindViewEvents() {
 
 setInterval(() => {
   const txt = formatHeaderDateTime();
-  document.querySelectorAll('[data-live-clock="1"]').forEach(el => {
-    el.textContent = txt;
-  });
+  document.querySelectorAll('[data-live-clock="1"]').forEach(el => { el.textContent = txt; });
 }, 15000);
 
 let resizeTimer = null;
@@ -412,6 +672,7 @@ window.addEventListener('hashchange', () => {
 
 async function init() {
   state.route = parseHashRoute();
+  startLiveStream(state.pair);
   await loadAndRender();
   const tickerRes = await loadAllTickers();
   if (tickerRes.ok && !document.activeElement?.matches('[data-coin-search="1"]')) {
@@ -420,7 +681,7 @@ async function init() {
   setInterval(async () => {
     await loadAllTickers();
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;
-    await loadAndRender();
+    if (state.route !== 'scanner') await loadAndRender();
   }, 45000);
 }
 

@@ -57,9 +57,19 @@ function drawPriceTag(ctx, x, y, text, bg = '#2563eb', fg = '#ffffff') {
   ctx.fillText(text, rx + 5, y + 0.5);
 }
 
-export function attachChartInspector(canvas, candles, visCount, ohlcEl) {
+export function getVisibleSlice(candles, visCount = 48, panOffset = 0) {
+  const total = candles.length;
+  const count = Math.max(15, Math.min(total, visCount));
+  const maxPan = Math.max(0, total - count);
+  const pan = Math.max(0, Math.min(maxPan, panOffset));
+  const end = total - pan;
+  const start = Math.max(0, end - count);
+  return candles.slice(start, end);
+}
+
+export function attachChartInspector(canvas, candles, visCount, ohlcEl, panOffset = 0) {
   if (!canvas || !ohlcEl || !candles || !candles.length) return;
-  const vis = candles.slice(-visCount);
+  const vis = getVisibleSlice(candles, visCount, panOffset);
   const fmtBar = (c) => {
     const dt = new Date(c.time);
     const dStr = `${String(dt.getDate()).padStart(2, '0')} ${dt.toLocaleString('en-US', { month: 'short' })} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
@@ -135,9 +145,9 @@ function drawLineSeries(ctx, series, startOffset, xFor, yFor, color, width = 1.8
   ctx.restore();
 }
 
-export function renderHomeChart(canvas, candles) {
+export function renderHomeChart(canvas, candles, visCount = 48, panOffset = 0) {
   const { ctx, w, h } = setupCanvas(canvas, 245);
-  const vis = candles.slice(-48);
+  const vis = getVisibleSlice(candles, visCount, panOffset);
   const pad = { top: 14, right: 64, bottom: 22, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;

@@ -1083,3 +1083,85 @@ export function analyzeFibonacci(candles) {
     extensions
   };
 }
+
+
+// =========================================================================
+// 11. ALL-IN-ONE CONFLUENCE SCORE (Aggregates Real Closed-Candle Signals)
+// =========================================================================
+export function analyzeConfluence(candles) {
+  if (!Array.isArray(candles) || candles.length < 60) {
+    return { bullish: 0, bearish: 0, neutral: 0, total: 0, verdict: 'Insufficient Data', badgeType: 'gray', items: [] };
+  }
+
+  const zones = analyzeZones(candles);
+  const ma = analyzeMA(candles);
+  const ichi = analyzeIchimoku(candles);
+  const rsi = analyzeRSI(candles);
+  const macd = analyzeMACD(candles);
+  const bb = analyzeBollinger(candles);
+  const vpvr = analyzeVolumeProfile(candles);
+  const fib = analyzeFibonacci(candles);
+  const pat = analyzePatterns(candles);
+
+  const items = [
+    {
+      name: 'Zones (S/D)',
+      signal: zones.rangePos < 0.35 ? 'Bullish' : (zones.rangePos > 0.65 ? 'Bearish' : 'Neutral'),
+      detail: zones.positionBadge
+    },
+    {
+      name: 'EMA 20/50/200',
+      signal: ma.trendType === 'green' ? 'Bullish' : (ma.trendType === 'red' ? 'Bearish' : 'Neutral'),
+      detail: ma.trendBadge
+    },
+    {
+      name: 'Ichimoku Cloud',
+      signal: ichi.aboveCloud ? 'Bullish' : (ichi.belowCloud ? 'Bearish' : 'Neutral'),
+      detail: ichi.badge
+    },
+    {
+      name: 'RSI (14)',
+      signal: rsi.current <= 35 || rsi.divergence?.type === 'Bullish' ? 'Bullish' : (rsi.current >= 65 || rsi.divergence?.type === 'Bearish' ? 'Bearish' : (rsi.current > 52 ? 'Bullish' : (rsi.current < 48 ? 'Bearish' : 'Neutral'))),
+      detail: `RSI ${Math.round(rsi.current)}`
+    },
+    {
+      name: 'MACD (12/26/9)',
+      signal: macd.bullish && macd.aboveZero ? 'Bullish' : (!macd.bullish && !macd.aboveZero ? 'Bearish' : 'Neutral'),
+      detail: macd.badge
+    },
+    {
+      name: 'Bollinger Bands',
+      signal: bb.price > bb.m && bb.expanding ? 'Bullish' : (bb.price < bb.m && bb.expanding ? 'Bearish' : 'Neutral'),
+      detail: bb.badge
+    },
+    {
+      name: 'VPVR & VWAP',
+      signal: vpvr.price >= vpvr.poc && vpvr.price >= vpvr.currentVwap ? 'Bullish' : (vpvr.price < vpvr.poc && vpvr.price < vpvr.currentVwap ? 'Bearish' : 'Neutral'),
+      detail: vpvr.badge
+    },
+    {
+      name: 'Fibonacci',
+      signal: fib.bullishImpulse ? 'Bullish' : 'Bearish',
+      detail: fib.bullishImpulse ? 'Bullish Impulse' : 'Bearish Impulse'
+    },
+    {
+      name: 'Patterns',
+      signal: pat.primaryCandle.bias === 'Bullish' ? 'Bullish' : (pat.primaryCandle.bias === 'Bearish' ? 'Bearish' : 'Neutral'),
+      detail: pat.primaryCandle.name
+    }
+  ];
+
+  const bullish = items.filter(i => i.signal === 'Bullish').length;
+  const bearish = items.filter(i => i.signal === 'Bearish').length;
+  const neutral = items.filter(i => i.signal === 'Neutral').length;
+  const total = items.length;
+
+  let verdict = 'Neutral / Mixed';
+  let badgeType = 'amber';
+  if (bullish >= 6 && bullish > bearish + 2) { verdict = 'Strong Bullish Confluence'; badgeType = 'green'; }
+  else if (bullish >= 5 && bullish > bearish) { verdict = 'Bullish Bias'; badgeType = 'green'; }
+  else if (bearish >= 6 && bearish > bullish + 2) { verdict = 'Strong Bearish Confluence'; badgeType = 'red'; }
+  else if (bearish >= 5 && bearish > bullish) { verdict = 'Bearish Bias'; badgeType = 'red'; }
+
+  return { bullish, bearish, neutral, total, verdict, badgeType, items };
+}

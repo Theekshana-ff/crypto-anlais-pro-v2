@@ -241,3 +241,68 @@ export async function fetchCryptoNews() {
 
   return { ok: false, items: [], ts: Date.now(), error: 'Live crypto news feed is currently unavailable.' };
 }
+
+
+// =========================================================================
+// LIVE BINANCE WEBSOCKET PRICE STREAM (Auto-reconnect + Clean teardown)
+// =========================================================================
+export function connectLivePriceStream(pair, onTick) {
+  const clean = String(pair || 'BTCUSDT').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!clean.endsWith('usdt') || typeof WebSocket === 'undefined') {
+    return () => {};
+  }
+
+  let ws = null;
+  let closed = false;
+  let reconnectTimer = null;
+  const endpoints = [
+    `wss://stream.binance.com:9443/ws/${clean}@miniTicker`,
+    `wss://data-stream.binance.vision/ws/${clean}@miniTicker`
+  ];
+  let epIdx = 0;
+
+  const connect = () => {
+    if (closed) return;
+    try {
+      ws = new WebSocket(endpoints[epIdx % endpoints.length]);
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          const price = parseFloat(msg.c);
+          const open = parseFloat(msg.o);
+          const high = parseFloat(msg.h);
+          const low = parseFloat(msg.l);
+          const vol = parseFloat(msg.q);
+          if (Number.isFinite(price) && price > 0) {
+            const change = Number.isFinite(open) && open > 0 ? ((price - open) / open) * 100 : null;
+            onTick({ pair: clean.toUpperCase(), price, change, high, low, vol });
+          }
+        } catch (_) {}
+      };
+      ws.onerror = () => {
+        try { ws.close(); } catch (_) {}
+      };
+      ws.onclose = () => {
+        if (!closed) {
+          epIdx++;
+          reconnectTimer = setTimeout(connect, 4000);
+        }
+      };
+    } catch (_) {
+      if (!closed) {
+        epIdx++;
+        reconnectTimer = setTimeout(connect, 5000);
+      }
+    }
+  };
+
+  connect();
+
+  return () => {
+    closed = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (ws) {
+      try { ws.close(); } catch (_) {}
+    }
+  };
+}

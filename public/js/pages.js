@@ -36,7 +36,8 @@ export const MENU_ITEMS = [
   { id: 'macd', num: '7', title: 'MACD (12, 26, 9)', short: 'MACD, Signal & Histogram', cat: 'Momentum' },
   { id: 'bollinger', num: '8', title: 'Bollinger Bands (20, 2)', short: 'Volatility & Squeeze Breakout', cat: 'Volatility' },
   { id: 'vpvr', num: '9', title: 'Volume Profile and VWAP', short: 'VPVR, POC, VAH/VAL & VWAP', cat: 'Volume' },
-  { id: 'fibonacci', num: '10', title: 'Fibonacci', short: 'Retracement (Golden Pocket) & Extension', cat: 'Math Levels' }
+  { id: 'fibonacci', num: '10', title: 'Fibonacci', short: 'Retracement (Golden Pocket) & Extension', cat: 'Math Levels' },
+  { id: 'scanner', num: '⚡', title: 'Market Scanner', short: 'Live Top Coins Scanner (RSI / Squeeze / Trend)', cat: 'Pro Tools' }
 ];
 
 const HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>`;
@@ -93,8 +94,8 @@ function renderCoinSearchBar(coin) {
           />
         </div>
         <div class="coin-bar-right">
-          <span class="live-price-val">${formatPrice(coin.price)}</span>
-          <span class="live-pct-val ${chgCls}">${formatPct(coin.change)}</span>
+          <span class="live-price-val" data-live-price="1">${formatPrice(coin.price)}</span>
+          <span class="live-pct-val ${chgCls}" data-live-pct="1">${formatPct(coin.change)}</span>
         </div>
       </div>
       <div class="search-dropdown hidden" data-search-dropdown="1"></div>
@@ -142,7 +143,7 @@ function pageFooter(isLive, isStale = false) {
 // =========================================================================
 // HOME PAGE (Preserved Design & Navigation)
 // =========================================================================
-export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState }) {
+export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, confluence, watchlist = [], alerts = [], wsConnected = false }) {
   const topCoins = coinCatalog.slice(0, 12);
   const chgCls = coin.change >= 0 ? 'up' : 'down';
   const high24 = coin.high24h || Math.max(...candles.slice(-24).map(c => c.high));
@@ -215,22 +216,59 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState }
       </div>
     </div>
 
+
+    ${watchlist.length ? `
+    <section class="card card-compact">
+      <div class="card-title-row" style="margin-bottom:6px;">
+        <div class="card-title" style="font-size:13.5px;">★ My Watchlist</div>
+        <span class="badge badge-amber">${watchlist.length} Saved</span>
+      </div>
+      <div class="top-coins-strip">
+        ${watchlist.map(p => {
+          const wc = coinCatalog.find(c => c.pair === p) || { pair: p, base: p.replace(/USDT$/, ''), price: 0, change: 0 };
+          return `
+            <button class="top-coin-chip ${wc.pair === coin.pair ? 'active' : ''}" data-select-coin="${escapeHtml(wc.pair)}">
+              ${coinLogoHtml(wc.base, 'coin-logo-sm')}
+              <span class="top-coin-sym">${escapeHtml(wc.base)}</span>
+              <span class="top-coin-price">${formatPrice(wc.price)}</span>
+              <span class="top-coin-chg ${wc.change >= 0 ? 'up' : 'down'}">${formatPct(wc.change)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </section>
+    ` : ''}
+
     <section class="chart-card">
       <div class="card-title-row" style="margin-bottom:8px;">
         <div style="display:flex;align-items:center;gap:9px;">
           ${coinLogoHtml(coin.base, 'coin-logo-lg')}
           <div>
-            <div style="font-size:16px;font-weight:800;line-height:1.15;">${escapeHtml(coin.base)}/USDT</div>
-            <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(coin.name)}</div>
+            <div style="font-size:16px;font-weight:800;line-height:1.15;display:flex;align-items:center;gap:6px;">
+              <span>${escapeHtml(coin.base)}/USDT</span>
+              <button class="star-btn ${watchlist.includes(coin.pair) ? 'starred' : ''}" data-toggle-star="${escapeHtml(coin.pair)}" title="Add to Watchlist">${watchlist.includes(coin.pair) ? '★' : '☆'}</button>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-muted);">${wsConnected ? '<span class="ws-dot"></span>Live WS · ' : ''}${escapeHtml(coin.name)}</div>
           </div>
         </div>
         <div style="text-align:right;">
-          <div class="live-price-val" style="font-size:18px;">$${formatPrice(coin.price)}</div>
-          <div class="live-pct-val ${chgCls}">${formatPct(coin.change)} (24h)</div>
+          <div class="live-price-val" style="font-size:18px;" data-live-price="1" data-prefix="$">$${formatPrice(coin.price)}</div>
+          <div class="live-pct-val ${chgCls}" data-live-pct="1" data-suffix=" (24h)">${formatPct(coin.change)} (24h)</div>
         </div>
       </div>
 
       ${renderTimeframes(tf, false)}
+
+      <div class="chart-toolbar">
+        <span style="font-size:11px;color:var(--text-muted);">Chart Zoom &amp; Pan</span>
+        <div class="zoom-btns">
+          <button type="button" class="zoom-btn" data-chart-pan="left" title="Pan Older">◀</button>
+          <button type="button" class="zoom-btn" data-chart-zoom="in" title="Zoom In">+</button>
+          <button type="button" class="zoom-btn" data-chart-zoom="out" title="Zoom Out">−</button>
+          <button type="button" class="zoom-btn" data-chart-pan="right" title="Pan Newer">▶</button>
+          <button type="button" class="zoom-btn" data-chart-zoom="reset" title="Reset">Reset</button>
+        </div>
+      </div>
 
       <div class="chart-canvas-wrap" style="margin-top:10px;">
         <div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas>
@@ -250,6 +288,54 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState }
           <div class="home-mini-val">${formatCompactVol(coin.vol || 0)}</div>
         </div>
       </div>
+    </section>
+
+
+    ${confluence && confluence.total ? `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">All-in-One Confluence Score (${tf})</div>
+        <span class="badge badge-${confluence.badgeType}">${confluence.verdict}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
+        <span class="up">Bullish: ${confluence.bullish}/${confluence.total}</span>
+        <span class="neutral-c">Neutral: ${confluence.neutral}</span>
+        <span class="down">Bearish: ${confluence.bearish}/${confluence.total}</span>
+      </div>
+      <div class="conf-bar">
+        <div class="conf-seg-bull" style="width:${(confluence.bullish / confluence.total) * 100}%"></div>
+        <div class="conf-seg-neut" style="width:${(confluence.neutral / confluence.total) * 100}%"></div>
+        <div class="conf-seg-bear" style="width:${(confluence.bearish / confluence.total) * 100}%"></div>
+      </div>
+      <div class="conf-pills">
+        ${confluence.items.map(it => {
+          const cls = it.signal === 'Bullish' ? 'up' : (it.signal === 'Bearish' ? 'down' : 'neutral-c');
+          const dot = it.signal === 'Bullish' ? '▲' : (it.signal === 'Bearish' ? '▼' : '●');
+          return `<span class="conf-pill"><span class="${cls}">${dot}</span><span>${escapeHtml(it.name)}</span></span>`;
+        }).join('')}
+      </div>
+    </section>
+    ` : ''}
+
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Price Alert (${escapeHtml(coin.base)}/USDT)</div>
+        <button type="button" class="tz-toggle-btn" data-route="scanner">⚡ Open Market Scanner</button>
+      </div>
+      <div class="alert-form">
+        <select id="alert-dir" class="calc-input" style="width:auto;">
+          <option value="above">Price Above ≥</option>
+          <option value="below">Price Below ≤</option>
+        </select>
+        <input id="alert-price" type="number" step="any" class="calc-input" style="flex:1;min-width:110px;" placeholder="Target price (e.g. ${coin.price})" />
+        <button type="button" id="alert-add-btn" class="alert-btn">+ Set Alert</button>
+      </div>
+      ${alerts.filter(a => a.pair === coin.pair).map(a => `
+        <div class="alert-item">
+          <span>🔔 <b>${escapeHtml(a.pair)}</b> ${a.dir === 'above' ? '≥' : '≤'} <b>${formatPrice(a.target)}</b></span>
+          <button type="button" class="alert-del" data-del-alert="${escapeHtml(a.id)}">✕</button>
+        </div>
+      `).join('')}
     </section>
 
     <section class="card">
@@ -401,7 +487,7 @@ export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive, is
 // =========================================================================
 // PAGE 2: SMC / ICT (Authentic Structure + 4-TF MTF + LONG / SHORT / NO TRADE)
 // =========================================================================
-export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale }) {
+export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale, kzTz = 'SLST' }) {
   const mtfStyle = (b) => {
     if (b === 'Bullish') return 'background:#dcfce7;color:#15803d;';
     if (b === 'Bearish') return 'background:#fee2e2;color:#b91c1c;';
@@ -509,14 +595,21 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
     </section>
 
     <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Kill zones (UTC)</div>
+      <div class="card-title-row">
+        <div class="card-title">Kill zones (${kzTz === 'SLST' ? 'SLST +05:30' : 'UTC'})</div>
+        <button type="button" class="tz-toggle-btn" data-action="toggle-kz-tz">Switch to ${kzTz === 'SLST' ? 'UTC' : 'SLST (+05:30)'}</button>
+      </div>
       <div class="kz-bar">
         <div class="kz-seg kz-asia"></div>
         <div class="kz-seg kz-london"></div>
         <div class="kz-seg kz-ny"></div>
         <div class="kz-now" style="left:${kzPos}%"></div>
       </div>
-      <div class="pd-labels"><span>Asia</span><span>London</span><span>New York</span><span>24h</span></div>
+      <div class="pd-labels">
+        <span>Asia ${kzTz === 'SLST' ? '(05:30–10:30)' : '(00:00–05:00)'}</span>
+        <span>London ${kzTz === 'SLST' ? '(12:30–15:30)' : '(07:00–10:00)'}</span>
+        <span>NY ${kzTz === 'SLST' ? '(17:30–20:30)' : '(12:00–15:00)'}</span>
+      </div>
       <div class="stat-sub">දැන්: <b>${data.activeKZ}</b></div>
     </section>
 
@@ -539,6 +632,37 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         ${data.setup.checks.map(c => `<li>${c.ok ? '<span class="chk-ok">✓</span>' : '<span class="chk-no"></span>'}<span>${escapeHtml(c.label)}</span></li>`).join('')}
       </ul>
     </section>
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Position Size &amp; Risk Calculator</div>
+        <span class="badge badge-blue">Risk Mgmt</span>
+      </div>
+      <div class="calc-grid">
+        <div class="calc-field">
+          <label>Account Balance (USDT)</label>
+          <input id="rc-balance" type="number" step="any" class="calc-input" value="1000" />
+        </div>
+        <div class="calc-field">
+          <label>Risk per Trade (%)</label>
+          <input id="rc-risk" type="number" step="0.1" class="calc-input" value="1" />
+        </div>
+        <div class="calc-field">
+          <label>Entry Price</label>
+          <input id="rc-entry" type="number" step="any" class="calc-input" value="${data.setup.entryMid ? Number(data.setup.entryMid.toFixed(6)) : Number(data.price.toFixed(6))}" />
+        </div>
+        <div class="calc-field">
+          <label>Stop Loss Price</label>
+          <input id="rc-sl" type="number" step="any" class="calc-input" value="${data.setup.stopLoss ? Number(data.setup.stopLoss.toFixed(6)) : Number((data.price * 0.98).toFixed(6))}" />
+        </div>
+      </div>
+      <div class="grid-2" id="rc-output">
+        <div class="stat-box-soft"><div class="stat-label">Max Risk Amount</div><div class="stat-val-sm down" id="rc-risk-usd">$10.00</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Position Size (USDT)</div><div class="stat-val-sm" id="rc-pos-usd">—</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Coin Quantity</div><div class="stat-val-sm" id="rc-qty">—</div></div>
+        <div class="stat-box-soft"><div class="stat-label">SL Distance (%)</div><div class="stat-val-sm" id="rc-sl-pct">—</div></div>
+      </div>
+    </section>
+
 
     ${pageFooter(isLive, isStale)}
   `;
@@ -1046,6 +1170,61 @@ export function renderFibPage({ coin, tf, data, isLive, isStale }) {
           </div>
         `).join('')}
       </div>
+    </section>
+
+    ${pageFooter(isLive, isStale)}
+  `;
+}
+
+
+// =========================================================================
+// PRO TOOL: MARKET SCANNER (Top 12 USDT Coins — Real Closed Candles)
+// =========================================================================
+export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
+  const rows = scannerState.rows || [];
+  return `
+    ${renderAnalysisHeader('Market Scanner', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
+    ${renderTimeframes(tf, false)}
+
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Top Coins Technical Scanner (${tf})</div>
+        <button type="button" class="tz-toggle-btn" data-action="run-scanner">${scannerState.loading ? 'Scanning...' : '↻ Rescan'}</button>
+      </div>
+      <div class="info-note"><span class="info-ico">i</span><span>Top USDT coins 12ක් real closed candles වලින් scan කර RSI Oversold/Overbought, Bollinger Squeeze, සහ EMA Trend පෙන්වයි. Coin එකක් tap කළොත් SMC page එකට යයි.</span></div>
+
+      ${scannerState.loading ? `
+        <div style="text-align:center;padding:24px;color:var(--text-muted);font-size:13px;">
+          <div class="spinner" style="margin:0 auto 10px;"></div>
+          Scanning live Binance candles...
+        </div>
+      ` : `
+        <div class="methods-table-wrap">
+          <table class="scanner-table">
+            <thead>
+              <tr>
+                <th>Coin</th>
+                <th>Price</th>
+                <th>RSI 14</th>
+                <th>Trend (EMA)</th>
+                <th>Setup Tag</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `
+                <tr data-scan-pick="${escapeHtml(r.pair)}">
+                  <td style="font-weight:700;display:flex;align-items:center;gap:6px;">${coinLogoHtml(r.base, 'coin-logo-sm')} ${escapeHtml(r.base)}</td>
+                  <td>${formatPrice(r.price)}</td>
+                  <td class="${r.rsi <= 30 ? 'up' : (r.rsi >= 70 ? 'down' : '')}" style="font-weight:700;">${Math.round(r.rsi)}</td>
+                  <td><span class="badge badge-${r.trendType}">${r.trendLabel}</span></td>
+                  <td><span class="badge badge-${r.tagType}">${escapeHtml(r.tag)}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
     </section>
 
     ${pageFooter(isLive, isStale)}
