@@ -1,0 +1,182 @@
+// Built-in Top Coins Directory (works immediately even offline; enriched live from Binance 24h tickers)
+export const BASE_COINS = [
+  { base: 'BTC', pair: 'BTCUSDT', name: 'Bitcoin', price: 67420, change: 1.82, vol: 28500000000 },
+  { base: 'ETH', pair: 'ETHUSDT', name: 'Ethereum', price: 3480, change: 2.15, vol: 14200000000 },
+  { base: 'SOL', pair: 'SOLUSDT', name: 'Solana', price: 178.4, change: 4.35, vol: 4100000000 },
+  { base: 'BNB', pair: 'BNBUSDT', name: 'BNB', price: 612.5, change: 1.14, vol: 1950000000 },
+  { base: 'XRP', pair: 'XRPUSDT', name: 'XRP', price: 0.642, change: -0.85, vol: 1800000000 },
+  { base: 'DOGE', pair: 'DOGEUSDT', name: 'Dogecoin', price: 0.168, change: 5.20, vol: 1650000000 },
+  { base: 'ADA', pair: 'ADAUSDT', name: 'Cardano', price: 0.585, change: 1.42, vol: 740000000 },
+  { base: 'TRX', pair: 'TRXUSDT', name: 'TRON', price: 0.164, change: 0.91, vol: 620000000 },
+  { base: 'AVAX', pair: 'AVAXUSDT', name: 'Avalanche', price: 36.8, change: 2.85, vol: 580000000 },
+  { base: 'TON', pair: 'TONUSDT', name: 'Toncoin', price: 5.42, change: 3.12, vol: 490000000 },
+  { base: 'SHIB', pair: 'SHIBUSDT', name: 'Shiba Inu', price: 0.0000248, change: 3.90, vol: 540000000 },
+  { base: 'PEPE', pair: 'PEPEUSDT', name: 'Pepe', price: 0.0000118, change: 6.45, vol: 890000000 },
+  { base: 'SUI', pair: 'SUIUSDT', name: 'Sui', price: 2.18, change: 5.75, vol: 720000000 },
+  { base: 'LINK', pair: 'LINKUSDT', name: 'Chainlink', price: 16.45, change: 1.95, vol: 460000000 },
+  { base: 'DOT', pair: 'DOTUSDT', name: 'Polkadot', price: 6.92, change: -1.10, vol: 310000000 },
+  { base: 'LTC', pair: 'LTCUSDT', name: 'Litecoin', price: 82.4, change: 0.65, vol: 410000000 },
+  { base: 'NEAR', pair: 'NEARUSDT', name: 'NEAR Protocol', price: 5.38, change: 2.40, vol: 370000000 },
+  { base: 'UNI', pair: 'UNIUSDT', name: 'Uniswap', price: 9.85, change: 1.32, vol: 290000000 },
+  { base: 'APT', pair: 'APTUSDT', name: 'Aptos', price: 9.42, change: 3.24, vol: 340000000 },
+  { base: 'ARB', pair: 'ARBUSDT', name: 'Arbitrum', price: 0.94, change: -0.62, vol: 315000000 },
+  { base: 'OP', pair: 'OPUSDT', name: 'Optimism', price: 1.88, change: 1.55, vol: 245000000 },
+  { base: 'POL', pair: 'POLUSDT', name: 'Polygon', price: 0.54, change: 0.88, vol: 260000000 },
+  { base: 'MATIC', pair: 'MATICUSDT', name: 'Polygon (MATIC)', price: 0.54, change: 0.88, vol: 220000000 },
+  { base: 'ATOM', pair: 'ATOMUSDT', name: 'Cosmos', price: 6.45, change: -0.45, vol: 190000000 },
+  { base: 'FIL', pair: 'FILUSDT', name: 'Filecoin', price: 5.12, change: 1.75, vol: 215000000 },
+  { base: 'INJ', pair: 'INJUSDT', name: 'Injective', price: 24.6, change: 4.10, vol: 280000000 },
+  { base: 'RENDER', pair: 'RENDERUSDT', name: 'Render', price: 7.45, change: 3.60, vol: 250000000 },
+  { base: 'FET', pair: 'FETUSDT', name: 'Artificial Superintelligence', price: 1.48, change: 2.95, vol: 265000000 },
+  { base: 'WIF', pair: 'WIFUSDT', name: 'dogwifhat', price: 2.42, change: 5.12, vol: 430000000 },
+  { base: 'BONK', pair: 'BONKUSDT', name: 'Bonk', price: 0.0000264, change: 4.25, vol: 360000000 },
+  { base: 'FLOKI', pair: 'FLOKIUSDT', name: 'Floki', price: 0.000168, change: 2.88, vol: 295000000 },
+  { base: 'AAVE', pair: 'AAVEUSDT', name: 'Aave', price: 162.4, change: 2.34, vol: 270000000 },
+  { base: 'BCH', pair: 'BCHUSDT', name: 'Bitcoin Cash', price: 398.5, change: 1.12, vol: 310000000 },
+  { base: 'ETC', pair: 'ETCUSDT', name: 'Ethereum Classic', price: 23.4, change: -0.35, vol: 185000000 },
+  { base: 'XLM', pair: 'XLMUSDT', name: 'Stellar', price: 0.118, change: 0.94, vol: 140000000 },
+  { base: 'HBAR', pair: 'HBARUSDT', name: 'Hedera', price: 0.082, change: 1.84, vol: 155000000 },
+  { base: 'VET', pair: 'VETUSDT', name: 'VeChain', price: 0.031, change: 0.72, vol: 120000000 },
+  { base: 'ALGO', pair: 'ALGOUSDT', name: 'Algorand', price: 0.165, change: -0.92, vol: 110000000 },
+  { base: 'ICP', pair: 'ICPUSDT', name: 'Internet Computer', price: 9.75, change: 1.66, vol: 175000000 },
+  { base: 'STX', pair: 'STXUSDT', name: 'Stacks', price: 1.96, change: 2.74, vol: 165000000 },
+  { base: 'SEI', pair: 'SEIUSDT', name: 'Sei', price: 0.46, change: 3.85, vol: 195000000 },
+  { base: 'TIA', pair: 'TIAUSDT', name: 'Celestia', price: 6.12, change: 2.18, vol: 210000000 },
+  { base: 'RUNE', pair: 'RUNEUSDT', name: 'THORChain', price: 5.24, change: 1.92, vol: 180000000 },
+  { base: 'GALA', pair: 'GALAUSDT', name: 'Gala', price: 0.0285, change: 2.40, vol: 150000000 },
+  { base: 'SAND', pair: 'SANDUSDT', name: 'The Sandbox', price: 0.365, change: 1.15, vol: 130000000 },
+  { base: 'MANA', pair: 'MANAUSDT', name: 'Decentraland', price: 0.392, change: 0.95, vol: 125000000 },
+  { base: 'GRT', pair: 'GRTUSDT', name: 'The Graph', price: 0.214, change: 1.72, vol: 135000000 },
+  { base: 'CRV', pair: 'CRVUSDT', name: 'Curve DAO', price: 0.348, change: -1.25, vol: 115000000 },
+  { base: 'MKR', pair: 'MKRUSDT', name: 'Maker', price: 1840, change: 0.85, vol: 145000000 },
+  { base: 'LDO', pair: 'LDOUSDT', name: 'Lido DAO', price: 1.44, change: 1.60, vol: 140000000 },
+  { base: 'JUP', pair: 'JUPUSDT', name: 'Jupiter', price: 0.98, change: 3.40, vol: 185000000 },
+  { base: 'WLD', pair: 'WLDUSDT', name: 'Worldcoin', price: 2.15, change: 2.25, vol: 225000000 },
+  { base: 'ORDI', pair: 'ORDIUSDT', name: 'ORDI', price: 36.4, change: 4.15, vol: 215000000 },
+  { base: 'NOT', pair: 'NOTUSDT', name: 'Notcoin', price: 0.0086, change: 3.10, vol: 190000000 },
+  { base: 'ENA', pair: 'ENAUSDT', name: 'Ethena', price: 0.44, change: 4.65, vol: 230000000 },
+  { base: 'ONDO', pair: 'ONDOUSDT', name: 'Ondo Finance', price: 0.88, change: 2.75, vol: 165000000 },
+  { base: 'PYTH', pair: 'PYTHUSDT', name: 'Pyth Network', price: 0.38, change: 1.90, vol: 125000000 },
+  { base: 'PENDLE', pair: 'PENDLEUSDT', name: 'Pendle', price: 4.65, change: 3.50, vol: 145000000 },
+  { base: 'CAKE', pair: 'CAKEUSDT', name: 'PancakeSwap', price: 2.12, change: 0.80, vol: 95000000 },
+  { base: 'TAO', pair: 'TAOUSDT', name: 'Bittensor', price: 545.0, change: 5.40, vol: 290000000 }
+];
+
+const KNOWN_NAMES = Object.fromEntries(BASE_COINS.map(c => [c.base, c.name]));
+
+// Live mutable catalog
+export let coinCatalog = BASE_COINS.map(c => ({ ...c }));
+
+export function mergeLiveTickers(tickers) {
+  if (!Array.isArray(tickers) || !tickers.length) return;
+  const map = new Map();
+  for (const c of coinCatalog) map.set(c.pair, { ...c });
+
+  for (const t of tickers) {
+    if (!t.symbol || !t.symbol.endsWith('USDT')) continue;
+    // Skip leveraged tokens
+    const base = t.symbol.slice(0, -4);
+    if (!base || /(UP|DOWN|BULL|BEAR)$/.test(base)) continue;
+    const price = parseFloat(t.lastPrice);
+    const change = parseFloat(t.priceChangePercent);
+    const vol = parseFloat(t.quoteVolume);
+    if (!isFinite(price) || price <= 0) continue;
+
+    const existing = map.get(t.symbol);
+    map.set(t.symbol, {
+      base,
+      pair: t.symbol,
+      name: existing?.name || KNOWN_NAMES[base] || base,
+      price,
+      change: isFinite(change) ? change : 0,
+      vol: isFinite(vol) ? vol : 0,
+      high24h: parseFloat(t.highPrice) || price * 1.02,
+      low24h: parseFloat(t.lowPrice) || price * 0.98
+    });
+  }
+
+  coinCatalog = Array.from(map.values()).sort((a, b) => (b.vol || 0) - (a.vol || 0));
+}
+
+export function getCoinByPair(pair) {
+  const clean = (pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return coinCatalog.find(c => c.pair === clean)
+    || coinCatalog.find(c => c.base === clean)
+    || { base: clean.replace(/USDT$/, '') || 'BTC', pair: clean.endsWith('USDT') ? clean : `${clean}USDT`, name: KNOWN_NAMES[clean.replace(/USDT$/, '')] || clean.replace(/USDT$/, ''), price: 1, change: 0, vol: 0 };
+}
+
+// Auto-Detect Search: prioritizes exact match, startsWith base, startsWith name, then contains
+export function searchCoins(query, limit = 12) {
+  const q = (query || '').trim().toUpperCase().replace('/', '');
+  if (!q) return coinCatalog.slice(0, limit);
+
+  const scored = [];
+  for (const c of coinCatalog) {
+    const baseU = c.base.toUpperCase();
+    const pairU = c.pair.toUpperCase();
+    const nameU = c.name.toUpperCase();
+    let score = 0;
+    if (baseU === q || pairU === q) score = 1000;
+    else if (baseU.startsWith(q)) score = 700 + Math.min(200, Math.log10((c.vol || 1) + 1) * 15);
+    else if (nameU.startsWith(q)) score = 500 + Math.min(200, Math.log10((c.vol || 1) + 1) * 15);
+    else if (pairU.includes(q) || nameU.includes(q)) score = 200 + Math.min(200, Math.log10((c.vol || 1) + 1) * 15);
+
+    if (score > 0) scored.push({ coin: c, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map(s => s.coin);
+}
+
+// Deterministic fallback SVG logo (Guarantees 100% of coins ALWAYS show a crisp logo!)
+const PALETTE = [
+  ['#f59e0b', '#d97706'], ['#2563eb', '#1d4ed8'], ['#10b981', '#059669'],
+  ['#8b5cf6', '#6d28d9'], ['#ec4899', '#db2777'], ['#06b6d4', '#0891b2'],
+  ['#ef4444', '#dc2626'], ['#6366f1', '#4f46e5']
+];
+
+export function getFallbackLogoSvg(base) {
+  const sym = (base || 'C').toUpperCase().slice(0, 4);
+  let hash = 0;
+  for (let i = 0; i < sym.length; i++) hash = sym.charCodeAt(i) + ((hash << 5) - hash);
+  const [c1, c2] = PALETTE[Math.abs(hash) % PALETTE.length];
+  const fontSize = sym.length <= 2 ? 15 : sym.length === 3 ? 12 : 10;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><circle cx="20" cy="20" r="20" fill="url(#g)"/><text x="20" y="20" dy=".35em" text-anchor="middle" fill="#fff" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="${fontSize}">${sym}</text></svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+// 3-Tier Logo URLs: CoinCap PNG -> jsDelivr Crypto Icons PNG -> Crisp SVG Badge
+export function coinLogoHtml(base, extraClass = '') {
+  const sym = (base || 'BTC').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const primary = `https://assets.coincap.io/assets/icons/${sym}@2x.png`;
+  const secondary = `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${sym}.png`;
+  const tertiary = `https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/svg/color/${sym}.svg`;
+  const fallback = getFallbackLogoSvg(base);
+  return `<img class="coin-logo ${extraClass}" src="${primary}" alt="${base}" loading="lazy" data-fb1="${secondary}" data-fb2="${tertiary}" data-fb3="${fallback}" onerror="if(!this.dataset.s){this.dataset.s='1';this.src=this.dataset.fb1;}else if(this.dataset.s==='1'){this.dataset.s='2';this.src=this.dataset.fb2;}else if(this.dataset.s==='2'){this.dataset.s='3';this.src=this.dataset.fb3;}" />`;
+}
+
+export function formatPrice(val) {
+  const n = Number(val);
+  if (!isFinite(n)) return '0';
+  if (n >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  if (n >= 10) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n >= 1) return n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 4 });
+  if (n >= 0.01) return n.toFixed(4);
+  if (n >= 0.0001) return n.toFixed(6);
+  return n.toFixed(8);
+}
+
+export function formatPct(val, showSign = true) {
+  const n = Number(val);
+  if (!isFinite(n)) return '0.0%';
+  const sign = showSign && n > 0 ? '+' : '';
+  return `${sign}${n.toFixed(1)}%`;
+}
+
+export function formatCompactVol(val) {
+  const n = Number(val);
+  if (!isFinite(n)) return '$0';
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(0)}`;
+}
