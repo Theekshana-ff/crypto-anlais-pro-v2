@@ -1,4 +1,4 @@
-import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct } from './coins.js';
+import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml } from './coins.js';
 import { loadAllTickers, fetchCandles, fetchCryptoNews } from './api.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
@@ -22,10 +22,11 @@ const state = {
   pair: localStorage.getItem('ca_pair') || 'BTCUSDT',
   tf: localStorage.getItem('ca_tf') || '4H',
   candles: [],
-  d1Candles: null,
-  m15Candles: null,
+  mtf: { '1D': null, '4H': null, '1H': null, '15m': null },
   isLive: false,
-  news: [],
+  isStale: false,
+  dataSource: 'loading',
+  newsState: { ok: false, items: [], error: null, loaded: false },
   layersOpen: false,
   layers: {
     zones: { supply: true, demand: true, pivots: true },
@@ -78,15 +79,14 @@ if (themeToggleBtn) {
   });
 }
 
-
 function renderDrawer() {
   const coin = getCoinByPair(state.pair);
   drawerPreviewEl.innerHTML = `
     <div style="display:flex;align-items:center;gap:9px;">
       ${coinLogoHtml(coin.base)}
       <div>
-        <div style="font-size:13.5px;font-weight:700;">${coin.base}/USDT</div>
-        <div style="font-size:11px;color:var(--text-muted);">${coin.name}</div>
+        <div style="font-size:13.5px;font-weight:700;">${escapeHtml(coin.base)}/USDT</div>
+        <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(coin.name)}</div>
       </div>
     </div>
     <div style="text-align:right;">
@@ -99,13 +99,13 @@ function renderDrawer() {
   let lastCat = '';
   for (const m of MENU_ITEMS) {
     if (m.cat !== lastCat && m.id !== 'home') {
-      html += `<div class="drawer-section-label">${m.cat}</div>`;
+      html += `<div class="drawer-section-label">${escapeHtml(m.cat)}</div>`;
       lastCat = m.cat;
     }
     html += `
-      <button class="drawer-link ${state.route === m.id ? 'active' : ''}" data-drawer-route="${m.id}">
-        <span class="drawer-link-num">${m.num}</span>
-        <span>${m.short}</span>
+      <button class="drawer-link ${state.route === m.id ? 'active' : ''}" data-drawer-route="${escapeHtml(m.id)}">
+        <span class="drawer-link-num">${escapeHtml(m.num)}</span>
+        <span>${escapeHtml(m.short)}</span>
       </button>
     `;
   }
@@ -142,32 +142,39 @@ async function selectCoin(pair) {
 }
 
 async function selectTimeframe(tf) {
+  if (!['15m', '1H', '4H', '1D'].includes(tf)) return;
   state.tf = tf;
   localStorage.setItem('ca_tf', tf);
   await loadAndRender();
 }
 
-let currentComputedData = null;
-
 async function loadAndRender() {
   const coin = getCoinByPair(state.pair);
-  const klineRes = await fetchCandles(state.pair, state.tf, 210);
+  // Request 250 candles so EMA 200 has sufficient closed historical data
+  const klineRes = await fetchCandles(state.pair, state.tf, 250);
   state.candles = klineRes.candles;
   state.isLive = klineRes.isLive;
+  state.isStale = !!klineRes.isStale;
+  state.dataSource = klineRes.dataSource || 'unknown';
   if (klineRes.livePrice > 0) coin.price = klineRes.livePrice;
 
-  if (state.route === 'home' && !state.news.length) {
-    state.news = await fetchCryptoNews();
+  if (state.route === 'home' && !state.newsState.loaded) {
+    const res = await fetchCryptoNews();
+    state.newsState = { ...res, loaded: true };
   }
 
-  // For SMC multi-timeframe bias, load 1D & 15m lazily
+  // Independent Multi-Timeframe validation for SMC: 1D, 4H, 1H, 15m
   if (state.route === 'smc') {
-    const [d1, m15] = await Promise.all([
-      fetchCandles(state.pair, '1D', 70),
-      fetchCandles(state.pair, '15m', 70)
-    ]);
-    state.d1Candles = d1.candles;
-    state.m15Candles = m15.candles;
+    const tfs = ['1D', '4H', '1H', '15m'];
+    const results = await Promise.all(
+      tfs.map(tf => (tf === state.tf ? Promise.resolve(klineRes) : fetchCandles(state.pair, tf, 90)))
+    );
+    state.mtf = {
+      '1D': results[0].candles,
+      '4H': results[1].candles,
+      '1H': results[2].candles,
+      '15m': results[3].candles
+    };
   }
 
   renderCurrentView();
@@ -180,82 +187,73 @@ function renderCurrentView() {
 
   appEl.classList.toggle('wide-mode', state.route === 'home');
 
+  const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
   let html = '';
   let drawFn = null;
 
   switch (state.route) {
     case 'home': {
-      html = renderHomePage({ coin, tf: state.tf, candles, isLive: state.isLive, news: state.news });
+      html = renderHomePage({ coin, tf: state.tf, candles, ...meta, newsState: state.newsState });
       drawFn = (cv) => renderHomeChart(cv, candles);
       break;
     }
     case 'zones': {
       const data = analyzeZones(candles);
-      currentComputedData = data;
-      html = renderZonesPage({ coin, tf: state.tf, data, layers: state.layers.zones, layersOpen: state.layersOpen, isLive: state.isLive });
+      html = renderZonesPage({ coin, tf: state.tf, data, layers: state.layers.zones, layersOpen: state.layersOpen, ...meta });
       drawFn = (cv) => renderZonesChart(cv, candles, data, state.layers.zones);
       break;
     }
     case 'smc': {
-      const data = analyzeSMC(candles, state.d1Candles, state.m15Candles);
-      currentComputedData = data;
-      html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, isLive: state.isLive });
+      const data = analyzeSMC(candles, state.mtf);
+      html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, ...meta });
       drawFn = (cv) => renderSMCChart(cv, candles, data, state.layers.smc);
       break;
     }
     case 'patterns': {
       const data = analyzePatterns(candles);
-      currentComputedData = data;
-      html = renderPatternsPage({ coin, tf: state.tf, data, layers: state.layers.patterns, layersOpen: state.layersOpen, isLive: state.isLive });
+      html = renderPatternsPage({ coin, tf: state.tf, data, layers: state.layers.patterns, layersOpen: state.layersOpen, ...meta });
       drawFn = (cv) => renderPatternsChart(cv, candles, data, state.layers.patterns);
       break;
     }
     case 'ma': {
       const data = analyzeMA(candles);
-      currentComputedData = data;
-      html = renderMAPage({ coin, tf: state.tf, data, layers: state.layers.ma, isLive: state.isLive });
+      html = renderMAPage({ coin, tf: state.tf, data, layers: state.layers.ma, ...meta });
       drawFn = (cv) => renderMAChart(cv, candles, data, state.layers.ma);
       break;
     }
     case 'ichimoku': {
       const data = analyzeIchimoku(candles);
-      currentComputedData = data;
-      html = renderIchimokuPage({ coin, tf: state.tf, data, layers: state.layers.ichimoku, isLive: state.isLive });
+      html = renderIchimokuPage({ coin, tf: state.tf, data, layers: state.layers.ichimoku, ...meta });
       drawFn = (cv) => renderIchimokuChart(cv, candles, data, state.layers.ichimoku);
       break;
     }
     case 'rsi': {
       const data = analyzeRSI(candles);
-      currentComputedData = data;
-      html = renderRSIPage({ coin, tf: state.tf, data, layers: state.layers.rsi, isLive: state.isLive });
+      html = renderRSIPage({ coin, tf: state.tf, data, layers: state.layers.rsi, ...meta });
       drawFn = (cv) => renderRSIChart(cv, candles, data, state.layers.rsi);
       break;
     }
     case 'macd': {
       const data = analyzeMACD(candles);
-      currentComputedData = data;
-      html = renderMACDPage({ coin, tf: state.tf, data, layers: state.layers.macd, isLive: state.isLive });
+      html = renderMACDPage({ coin, tf: state.tf, data, layers: state.layers.macd, ...meta });
       drawFn = (cv) => renderMACDChart(cv, candles, data, state.layers.macd);
       break;
     }
     case 'bollinger': {
       const data = analyzeBollinger(candles);
-      currentComputedData = data;
-      html = renderBollingerPage({ coin, tf: state.tf, data, layers: state.layers.bollinger, isLive: state.isLive });
+      html = renderBollingerPage({ coin, tf: state.tf, data, layers: state.layers.bollinger, ...meta });
       drawFn = (cv) => renderBollingerChart(cv, candles, data, state.layers.bollinger);
       break;
     }
     case 'vpvr': {
       const data = analyzeVolumeProfile(candles);
-      currentComputedData = data;
-      html = renderVPVRPage({ coin, tf: state.tf, data, layers: state.layers.vpvr, isLive: state.isLive });
+      html = renderVPVRPage({ coin, tf: state.tf, data, layers: state.layers.vpvr, ...meta });
       drawFn = (cv) => renderVPVRChart(cv, candles, data, state.layers.vpvr);
       break;
     }
     case 'fibonacci': {
       const data = analyzeFibonacci(candles);
-      currentComputedData = data;
-      html = renderFibPage({ coin, tf: state.tf, data, isLive: state.isLive });
+      html = renderFibPage({ coin, tf: state.tf, data, ...meta });
       drawFn = (cv) => renderFibChart(cv, candles, data);
       break;
     }
@@ -276,27 +274,22 @@ function renderCurrentView() {
 }
 
 function bindViewEvents() {
-  // Open drawer (Menu C)
   appEl.querySelectorAll('[data-action="open-drawer"]').forEach(btn => {
     btn.addEventListener('click', openDrawer);
   });
 
-  // Route buttons
   appEl.querySelectorAll('[data-route]').forEach(btn => {
     btn.addEventListener('click', () => navigate(btn.dataset.route));
   });
 
-  // Top coins strip click (D)
   appEl.querySelectorAll('[data-select-coin]').forEach(btn => {
     btn.addEventListener('click', () => selectCoin(btn.dataset.selectCoin));
   });
 
-  // Timeframe buttons
   appEl.querySelectorAll('[data-tf]').forEach(btn => {
     btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf));
   });
 
-  // Toggle collapsible layers bar
   appEl.querySelectorAll('[data-action="toggle-layers-panel"]').forEach(btn => {
     btn.addEventListener('click', () => {
       state.layersOpen = !state.layersOpen;
@@ -305,7 +298,6 @@ function bindViewEvents() {
     });
   });
 
-  // Individual layer toggle pills
   appEl.querySelectorAll('[data-layer-key]').forEach(btn => {
     btn.addEventListener('click', () => {
       const key = btn.dataset.layerKey;
@@ -317,7 +309,7 @@ function bindViewEvents() {
     });
   });
 
-  // Auto-Detect Coin Search Bar (Z) with Logos!
+  // Auto-Detect Coin Search Bar (Z) — XSS-hardened
   appEl.querySelectorAll('[data-search-container="1"]').forEach(container => {
     const input = container.querySelector('[data-coin-search="1"]');
     const dropdown = container.querySelector('[data-search-dropdown="1"]');
@@ -326,17 +318,17 @@ function bindViewEvents() {
     const renderDropdown = (query) => {
       const results = searchCoins(query, 12);
       if (!results.length) {
-        dropdown.innerHTML = `<div class="search-dropdown-header">Coin එකක් හමු නොවුණි ("${query}")</div>`;
+        dropdown.innerHTML = `<div class="search-dropdown-header">Coin එකක් හමු නොවුණි ("${escapeHtml(query)}")</div>`;
       } else {
         dropdown.innerHTML = `
           <div class="search-dropdown-header">${query ? 'Auto-Detected Coins' : 'Top Popular Coins'}</div>
           ${results.map(c => `
-            <button type="button" class="search-item" data-pick-pair="${c.pair}">
+            <button type="button" class="search-item" data-pick-pair="${escapeHtml(c.pair)}">
               <div class="search-item-left">
                 ${coinLogoHtml(c.base)}
                 <div>
-                  <div class="search-item-pair">${c.base}/USDT</div>
-                  <div class="search-item-name">${c.name}</div>
+                  <div class="search-item-pair">${escapeHtml(c.base)}/USDT</div>
+                  <div class="search-item-name">${escapeHtml(c.name)}</div>
                 </div>
               </div>
               <div class="search-item-right">
@@ -359,15 +351,11 @@ function bindViewEvents() {
     };
 
     input.addEventListener('focus', () => {
-      if (input.classList.contains('coin-bar-input')) {
-        input.select();
-      }
+      if (input.classList.contains('coin-bar-input')) input.select();
       renderDropdown(input.classList.contains('coin-bar-input') ? '' : input.value);
     });
 
-    input.addEventListener('input', () => {
-      renderDropdown(input.value);
-    });
+    input.addEventListener('input', () => renderDropdown(input.value));
 
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -395,7 +383,6 @@ function bindViewEvents() {
   });
 }
 
-// Live Date/Time Clock updater
 setInterval(() => {
   const txt = formatHeaderDateTime();
   document.querySelectorAll('[data-live-clock="1"]').forEach(el => {
@@ -403,7 +390,6 @@ setInterval(() => {
   });
 }, 15000);
 
-// Redraw chart on window resize (ignore mobile keyboard height changes)
 let resizeTimer = null;
 let lastWidth = window.innerWidth;
 window.addEventListener('resize', () => {
@@ -424,16 +410,13 @@ window.addEventListener('hashchange', () => {
   }
 });
 
-// Boot Application
 async function init() {
   state.route = parseHashRoute();
   await loadAndRender();
-  // Enrich all 400+ Binance USDT coins & live news in background
-  const updated = await loadAllTickers();
-  if (updated && !document.activeElement?.matches('[data-coin-search="1"]')) {
+  const tickerRes = await loadAllTickers();
+  if (tickerRes.ok && !document.activeElement?.matches('[data-coin-search="1"]')) {
     renderCurrentView();
   }
-  // Auto-refresh prices/candles every 45s (skip if typing in search)
   setInterval(async () => {
     await loadAllTickers();
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;

@@ -57,7 +57,6 @@ function drawPriceTag(ctx, x, y, text, bg = '#2563eb', fg = '#ffffff') {
   ctx.fillText(text, rx + 5, y + 0.5);
 }
 
-// Interactive tap/hover OHLCV inspector helper for any candle chart
 export function attachChartInspector(canvas, candles, visCount, ohlcEl) {
   if (!canvas || !ohlcEl || !candles || !candles.length) return;
   const vis = candles.slice(-visCount);
@@ -92,13 +91,11 @@ function drawCandles(ctx, candles, xFor, yFor, candleW) {
     ctx.fillStyle = col;
     ctx.lineWidth = 1.4;
 
-    // Wick
     ctx.beginPath();
     ctx.moveTo(x, yFor(c.high));
     ctx.lineTo(x, yFor(c.low));
     ctx.stroke();
 
-    // Body
     const yOpen = yFor(c.open);
     const yClose = yFor(c.close);
     const top = Math.min(yOpen, yClose);
@@ -128,7 +125,7 @@ function drawLineSeries(ctx, series, startOffset, xFor, yFor, color, width = 1.8
   let started = false;
   for (let i = 0; i < series.length; i++) {
     const v = series[i];
-    if (v == null || !isFinite(v)) continue;
+    if (v == null || !Number.isFinite(v)) continue;
     const x = xFor(i - startOffset);
     const y = yFor(v);
     if (!started) { ctx.moveTo(x, y); started = true; }
@@ -138,9 +135,6 @@ function drawLineSeries(ctx, series, startOffset, xFor, yFor, color, width = 1.8
   ctx.restore();
 }
 
-// =========================================================================
-// HOME CHART (Candlesticks + subtle Volume bars)
-// =========================================================================
 export function renderHomeChart(canvas, candles) {
   const { ctx, w, h } = setupCanvas(canvas, 245);
   const vis = candles.slice(-48);
@@ -160,7 +154,6 @@ export function renderHomeChart(canvas, candles) {
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
-  // Subtle volume bars at bottom 22%
   for (let i = 0; i < vis.length; i++) {
     const c = vis[i];
     const vh = (c.volume / maxV) * (plotH * 0.22);
@@ -170,7 +163,6 @@ export function renderHomeChart(canvas, candles) {
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  // Right price ticks
   ctx.fillStyle = '#6b7280';
   ctx.font = '500 10px Inter, sans-serif';
   ctx.textAlign = 'left';
@@ -186,13 +178,9 @@ export function renderHomeChart(canvas, candles) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(last.close), '#2563eb');
 }
 
-// =========================================================================
-// 1. ZONES CHART (Supply + Demand + Pivot Circles)
-// =========================================================================
 export function renderZonesChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
   const vis = candles.slice(-34);
-  const offset = Math.max(0, candles.slice(-90).length - vis.length);
   const pad = { top: 14, right: 64, bottom: 16, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -205,7 +193,6 @@ export function renderZonesChart(canvas, candles, data, layers) {
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
-  // Supply zone
   if (layers.supply) {
     const yTop = yFor(data.supply.high);
     const yBot = Math.max(yTop + 14, yFor(data.supply.low));
@@ -219,7 +206,6 @@ export function renderZonesChart(canvas, candles, data, layers) {
     ctx.fillText(formatPrice(data.supply.high), pad.left + plotW + 5, yTop + 4);
   }
 
-  // Demand zone
   if (layers.demand) {
     const yTop = yFor(data.demand.high);
     const yBot = Math.max(yTop + 14, yFor(data.demand.low));
@@ -235,7 +221,6 @@ export function renderZonesChart(canvas, candles, data, layers) {
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  // Pivot turn circles
   if (layers.pivots) {
     let hiI = 0, loI = 0;
     for (let i = 1; i < vis.length; i++) {
@@ -254,12 +239,11 @@ export function renderZonesChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-// =========================================================================
-// 2. SMC / ICT CHART (Bearish OB, Bullish OB, FVG, EQ 50%, CHoCH, Sweep)
-// =========================================================================
 export function renderSMCChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 230);
   const vis = candles.slice(-34);
+  const recentLen = Math.min(80, candles.length);
+  const offset = Math.max(0, recentLen - vis.length);
   const pad = { top: 14, right: 64, bottom: 20, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -272,7 +256,6 @@ export function renderSMCChart(canvas, candles, data, layers) {
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
-  // EQ 50% line
   const eqY = yFor(data.eq);
   drawDashedLine(ctx, pad.left, eqY, pad.left + plotW, eqY, '#cbd5e1', [3, 3], 1);
   ctx.fillStyle = '#94a3b8';
@@ -280,70 +263,82 @@ export function renderSMCChart(canvas, candles, data, layers) {
   ctx.fillText('EQ 50%', pad.left + 4, eqY - 4);
 
   if (layers.ob) {
-    // Bearish OB
-    const bTop = yFor(data.bearishOB.high);
-    const bBot = Math.max(bTop + 14, yFor(data.bearishOB.low));
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
-    ctx.fillRect(pad.left, bTop, plotW, bBot - bTop);
-    ctx.fillStyle = '#b91c1c';
-    ctx.font = '600 10px Inter, sans-serif';
-    ctx.fillText(`Bearish OB · ${data.bearishOB.status}`, pad.left + 5, bTop + 11);
-    ctx.fillStyle = '#6b7280';
-    ctx.fillText(formatPrice(data.swingHigh), pad.left + plotW + 5, bTop + 4);
-
-    // Bullish OB
-    const gTop = yFor(data.bullishOB.high);
-    const gBot = Math.max(gTop + 14, yFor(data.bullishOB.low));
-    ctx.fillStyle = 'rgba(22, 163, 74, 0.15)';
-    ctx.fillRect(pad.left, gTop, plotW, gBot - gTop);
-    ctx.fillStyle = '#15803d';
-    ctx.font = '600 10px Inter, sans-serif';
-    ctx.fillText(`Bullish OB · ${data.bullishOB.status}`, pad.left + plotW * 0.25, gTop + 11);
-    ctx.fillStyle = '#6b7280';
-    ctx.fillText(formatPrice(data.swingLow), pad.left + plotW + 5, gBot + 3);
+    if (data.bearishOB) {
+      const bTop = yFor(data.bearishOB.high);
+      const bBot = Math.max(bTop + 12, yFor(data.bearishOB.low));
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
+      ctx.fillRect(pad.left, bTop, plotW, bBot - bTop);
+      ctx.fillStyle = '#b91c1c';
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.fillText(`Bearish OB · ${data.bearishOB.status}`, pad.left + 5, bTop + 10);
+    }
+    if (data.bullishOB) {
+      const gTop = yFor(data.bullishOB.high);
+      const gBot = Math.max(gTop + 12, yFor(data.bullishOB.low));
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.15)';
+      ctx.fillRect(pad.left, gTop, plotW, gBot - gTop);
+      ctx.fillStyle = '#15803d';
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.fillText(`Bullish OB · ${data.bullishOB.status}`, pad.left + plotW * 0.25, gTop + 10);
+    }
   }
 
-  // FVG Blue Box
   if (layers.fvg && data.fvg) {
     const fTop = yFor(data.fvg.high);
-    const fBot = Math.max(fTop + 12, yFor(data.fvg.low));
+    const fBot = Math.max(fTop + 10, yFor(data.fvg.low));
     const fX = pad.left + plotW * 0.56;
     ctx.fillStyle = 'rgba(59, 130, 246, 0.22)';
     ctx.fillRect(fX, fTop, plotW * 0.28, fBot - fTop);
     ctx.fillStyle = '#2563eb';
     ctx.font = '700 10px Inter, sans-serif';
-    ctx.fillText('FVG', fX + plotW * 0.28 + 4, fTop + 10);
+    ctx.fillText('FVG', fX + plotW * 0.28 + 4, fTop + 9);
   }
 
-  // CHoCH dashed line
-  const chY = yFor(data.lastCHoCH.level);
-  drawDashedLine(ctx, pad.left + plotW * 0.22, chY, pad.left + plotW * 0.62, chY, '#ef4444', [4, 3], 1.2);
-  ctx.fillStyle = '#dc2626';
-  ctx.font = '700 10px Inter, sans-serif';
-  ctx.fillText('CHoCH', pad.left + plotW * 0.34, chY - 4);
+  if (data.lastCHoCH) {
+    const chY = yFor(data.lastCHoCH.level);
+    drawDashedLine(ctx, pad.left + plotW * 0.22, chY, pad.left + plotW * 0.62, chY, '#ef4444', [4, 3], 1.2);
+    ctx.fillStyle = '#dc2626';
+    ctx.font = '700 10px Inter, sans-serif';
+    ctx.fillText('CHoCH', pad.left + plotW * 0.34, chY - 4);
+  }
+
+  if (data.lastBOS) {
+    const bosY = yFor(data.lastBOS.level);
+    drawDashedLine(ctx, pad.left + plotW * 0.45, bosY, pad.left + plotW * 0.85, bosY, '#16a34a', [4, 3], 1.2);
+    ctx.fillStyle = '#15803d';
+    ctx.font = '700 10px Inter, sans-serif';
+    ctx.fillText('BOS', pad.left + plotW * 0.58, bosY - 4);
+  }
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  // Sweep highlight circle
   if (layers.sweep) {
-    let loI = 0;
-    for (let i = 1; i < vis.length; i++) if (vis[i].low < vis[loI].low) loI = i;
-    const sx = xFor(loI), sy = yFor(vis[loI].low);
-    ctx.strokeStyle = '#16a34a';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = '#4b5563';
-    ctx.font = '600 10px Inter, sans-serif';
-    ctx.fillText('SSL sweep', Math.max(pad.left, sx - 24), Math.min(h - 4, sy + 16));
+    if (data.sslSweep && data.sslSweep.index >= offset) {
+      const si = data.sslSweep.index - offset;
+      const sx = xFor(si), sy = yFor(data.sslSweep.sweepLow);
+      ctx.strokeStyle = '#16a34a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#4b5563';
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.fillText('SSL sweep', Math.max(pad.left, sx - 24), Math.min(h - 4, sy + 16));
+    }
+    if (data.bslSweep && data.bslSweep.index >= offset) {
+      const si = data.bslSweep.index - offset;
+      const sx = xFor(si), sy = yFor(data.bslSweep.sweepHigh);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#4b5563';
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.fillText('BSL sweep', Math.max(pad.left, sx - 24), Math.max(12, sy - 12));
+    }
   }
 
   const ly = yFor(data.price);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-// =========================================================================
-// 3. PATTERNS CHART (Neckline, Bottoms, Engulfing box, Target Arrow)
-// =========================================================================
 export function renderPatternsChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
   const vis = candles.slice(-34);
@@ -360,7 +355,6 @@ export function renderPatternsChart(canvas, candles, data, layers) {
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
-  // Target line & blue arrow
   const yTgt = yFor(cp.target);
   const yNeck = yFor(cp.neckline);
   const yBase = yFor(cp.baseLevel);
@@ -369,10 +363,7 @@ export function renderPatternsChart(canvas, candles, data, layers) {
   ctx.fillStyle = '#2563eb';
   ctx.font = '700 10.5px Inter, sans-serif';
   ctx.fillText(`Target ${formatPrice(cp.target)}`, pad.left + plotW * 0.45, yTgt - 5);
-  ctx.fillStyle = '#6b7280';
-  ctx.fillText(formatPrice(cp.target), pad.left + plotW + 5, yTgt + 3);
 
-  // Arrow from neckline to target
   const ax = pad.left + plotW * 0.88;
   ctx.strokeStyle = '#2563eb';
   ctx.lineWidth = 1.6;
@@ -389,16 +380,12 @@ export function renderPatternsChart(canvas, candles, data, layers) {
 
   if (layers.bottoms) {
     drawDashedLine(ctx, pad.left + plotW * 0.15, yBase, pad.left + plotW, yBase, '#16a34a', [4, 3], 1.2);
-    ctx.fillStyle = '#6b7280';
-    ctx.font = '500 10px Inter, sans-serif';
-    ctx.fillText(formatPrice(cp.baseLevel), pad.left + plotW + 5, yBase + 3);
   }
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  // Highlight candle pattern box
-  if (layers.candlePat) {
-    const idx = Math.max(2, vis.length - 6);
+  if (layers.candlePat && data.primaryCandle.status !== 'None') {
+    const idx = Math.max(2, vis.length - 4);
     const c = vis[idx];
     const bx = xFor(idx) - cw * 1.4;
     const by = yFor(c.high) - 6;
@@ -419,9 +406,6 @@ export function renderPatternsChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-// =========================================================================
-// 4. MOVING AVERAGES CHART (EMA 20, 50, 200 + Cross Circle)
-// =========================================================================
 export function renderMAChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
   const visCount = 40;
@@ -432,9 +416,9 @@ export function renderMAChart(canvas, candles, data, layers) {
   const plotH = h - pad.top - pad.bottom;
 
   const vals = [...vis.map(c => c.low), ...vis.map(c => c.high)];
-  if (layers.ema20) vals.push(...data.ema20.slice(start).filter(Boolean));
-  if (layers.ema50) vals.push(...data.ema50.slice(start).filter(Boolean));
-  if (layers.ema200) vals.push(...data.ema200.slice(start).filter(Boolean));
+  if (layers.ema20) vals.push(...data.ema20.slice(start).filter(v => v != null));
+  if (layers.ema50) vals.push(...data.ema50.slice(start).filter(v => v != null));
+  if (layers.ema200) vals.push(...data.ema200.slice(start).filter(v => v != null));
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
 
@@ -449,14 +433,15 @@ export function renderMAChart(canvas, candles, data, layers) {
   if (layers.ema50) drawLineSeries(ctx, data.ema50.slice(start), 0, xFor, yFor, '#2563eb', 2);
   if (layers.ema20) drawLineSeries(ctx, data.ema20.slice(start), 0, xFor, yFor, '#ca8a04', 2);
 
-  // Cross circle if within view
-  const ci = data.lastCross.index - start;
-  if (ci >= 1 && ci < vis.length && data.ema20[data.lastCross.index]) {
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(xFor(ci), yFor(data.ema20[data.lastCross.index]), 7.5, 0, Math.PI * 2);
-    ctx.stroke();
+  if (data.lastCross) {
+    const ci = data.lastCross.index - start;
+    if (ci >= 1 && ci < vis.length && data.ema20[data.lastCross.index] != null) {
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(xFor(ci), yFor(data.ema20[data.lastCross.index]), 7.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   const ly = yFor(data.price);
@@ -464,9 +449,6 @@ export function renderMAChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-// =========================================================================
-// 5. ICHIMOKU CLOUD CHART
-// =========================================================================
 export function renderIchimokuChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
   const visCount = 40;
@@ -480,7 +462,7 @@ export function renderIchimokuChart(canvas, candles, data, layers) {
   const sB = data.senkouB.slice(start);
   const tk = data.tenkan.slice(start);
   const kj = data.kijun.slice(start);
-  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...sA.filter(Boolean), ...sB.filter(Boolean)];
+  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...sA.filter(v => v != null), ...sB.filter(v => v != null)];
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
 
@@ -490,7 +472,6 @@ export function renderIchimokuChart(canvas, candles, data, layers) {
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
-  // Kumo Cloud Fill
   if (layers.cloud) {
     ctx.save();
     for (let i = 1; i < vis.length; i++) {
@@ -520,9 +501,6 @@ export function renderIchimokuChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-// =========================================================================
-// 6. RSI (14) DUAL-PANEL CHART (Candles top + RSI 70/30 + Divergence bottom)
-// =========================================================================
 export function renderRSIChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 250);
   const visCount = 36;
@@ -546,11 +524,9 @@ export function renderRSIChart(canvas, candles, data, layers) {
 
   drawCandles(ctx, vis, xFor, yPrice, cw);
 
-  // Separator
   ctx.strokeStyle = '#e5e7eb';
   ctx.beginPath(); ctx.moveTo(pad.left, botTop - 8); ctx.lineTo(w - pad.left, botTop - 8); ctx.stroke();
 
-  // 70 / 30 Bands
   if (layers.levels) {
     const y70 = yRsi(70), y30 = yRsi(30);
     ctx.fillStyle = 'rgba(220, 38, 38, 0.08)';
@@ -570,12 +546,14 @@ export function renderRSIChart(canvas, candles, data, layers) {
     drawLineSeries(ctx, rsiVis, 0, xFor, yRsi, '#7c3aed', 2);
   }
 
-  // Divergence markers
   if (layers.divergence && data.divergence) {
-    const { idx1, idx2 } = data.divergence;
-    if (rsiVis[idx1] != null && rsiVis[idx2] != null) {
-      drawDashedLine(ctx, xFor(idx1), yPrice(vis[idx1].low), xFor(idx2), yPrice(vis[idx2].low), '#dc2626', [3, 3], 1.4);
-      drawDashedLine(ctx, xFor(idx1), yRsi(rsiVis[idx1]), xFor(idx2), yRsi(rsiVis[idx2]), '#16a34a', [3, 3], 1.4);
+    const { idx1, idx2, type } = data.divergence;
+    if (rsiVis[idx1] != null && rsiVis[idx2] != null && vis[idx1] && vis[idx2]) {
+      const p1 = type === 'Bullish' ? vis[idx1].low : vis[idx1].high;
+      const p2 = type === 'Bullish' ? vis[idx2].low : vis[idx2].high;
+      const col = type === 'Bullish' ? '#16a34a' : '#dc2626';
+      drawDashedLine(ctx, xFor(idx1), yPrice(p1), xFor(idx2), yPrice(p2), col, [3, 3], 1.4);
+      drawDashedLine(ctx, xFor(idx1), yRsi(rsiVis[idx1]), xFor(idx2), yRsi(rsiVis[idx2]), col, [3, 3], 1.4);
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(xFor(idx1), yRsi(rsiVis[idx1]), 5.5, 0, Math.PI * 2); ctx.stroke();
@@ -586,9 +564,6 @@ export function renderRSIChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, yRsi(data.current), `RSI ${Math.round(data.current)}`, '#6d28d9');
 }
 
-// =========================================================================
-// 7. MACD (12, 26, 9) DUAL-PANEL CHART
-// =========================================================================
 export function renderMACDChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 245);
   const visCount = 36;
@@ -615,11 +590,11 @@ export function renderMACDChart(canvas, candles, data, layers) {
   ctx.strokeStyle = '#e5e7eb';
   ctx.beginPath(); ctx.moveTo(pad.left, botTop - 9); ctx.lineTo(w - pad.left, botTop - 9); ctx.stroke();
 
-  const maxAbs = Math.max(...mVis.map(Math.abs), ...sVis.map(Math.abs), ...hVis.map(Math.abs), 1e-9) * 1.15;
+  const nums = [...mVis, ...sVis, ...hVis].filter(v => v != null && Number.isFinite(v)).map(Math.abs);
+  const maxAbs = Math.max(...nums, 1e-9) * 1.15;
   const yM = v => botTop + ((maxAbs - v) / (2 * maxAbs)) * botH;
   const y0 = yM(0);
 
-  // Zero line
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(pad.left, y0); ctx.lineTo(pad.left + plotW, y0); ctx.stroke();
@@ -627,10 +602,10 @@ export function renderMACDChart(canvas, candles, data, layers) {
   ctx.font = '600 9.5px Inter, sans-serif';
   ctx.fillText('0', pad.left + 2, y0 - 4);
 
-  // Histogram
   if (layers.hist) {
     for (let i = 0; i < hVis.length; i++) {
-      const hv = hVis[i] || 0;
+      if (hVis[i] == null) continue;
+      const hv = hVis[i];
       const y = yM(hv);
       ctx.fillStyle = hv >= 0 ? 'rgba(22, 163, 74, 0.45)' : 'rgba(220, 38, 38, 0.42)';
       ctx.fillRect(xFor(i) - cw * 0.45, Math.min(y, y0), cw * 0.9, Math.max(1.5, Math.abs(y - y0)));
@@ -640,18 +615,16 @@ export function renderMACDChart(canvas, candles, data, layers) {
   if (layers.signal) drawLineSeries(ctx, sVis, 0, xFor, yM, '#d97706', 1.8);
   if (layers.macd) drawLineSeries(ctx, mVis, 0, xFor, yM, '#2563eb', 2);
 
-  // Last crossover circle
-  const ci = data.lastCross.index - start;
-  if (ci >= 1 && ci < vis.length) {
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(xFor(ci), yM(mVis[ci]), 7, 0, Math.PI * 2); ctx.stroke();
+  if (data.lastCross) {
+    const ci = data.lastCross.index - start;
+    if (ci >= 1 && ci < vis.length && mVis[ci] != null) {
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(xFor(ci), yM(mVis[ci]), 7, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 }
 
-// =========================================================================
-// 8. BOLLINGER BANDS (20, 2) + SQUEEZE BOX CHART
-// =========================================================================
 export function renderBollingerChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
   const visCount = 38;
@@ -665,7 +638,7 @@ export function renderBollingerChart(canvas, candles, data, layers) {
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...uVis.filter(Boolean), ...lVis.filter(Boolean)];
+  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...uVis.filter(v => v != null), ...lVis.filter(v => v != null)];
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
   const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
@@ -701,7 +674,6 @@ export function renderBollingerChart(canvas, candles, data, layers) {
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  // Squeeze highlight rectangle
   if (layers.squeeze) {
     const si = Math.max(2, Math.min(vis.length - 6, data.squeezeIdx - start));
     const sx1 = xFor(Math.max(0, si - 3));
@@ -723,9 +695,6 @@ export function renderBollingerChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-// =========================================================================
-// 9. VOLUME PROFILE (VPVR) & VWAP CHART
-// =========================================================================
 export function renderVPVRChart(canvas, candles, data, layers) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
   const vis = data.recent.slice(-34);
@@ -745,7 +714,6 @@ export function renderVPVRChart(canvas, candles, data, layers) {
 
   drawGrid(ctx, pad, totalW, plotH, 4);
 
-  // Horizontal VPVR bars on right side
   if (layers.vpvr) {
     const maxBinVol = Math.max(...data.bins.map(b => b.vol)) || 1;
     for (let i = 0; i < data.bins.length; i++) {
@@ -761,7 +729,6 @@ export function renderVPVRChart(canvas, candles, data, layers) {
     }
   }
 
-  // VAH / POC / VAL horizontal reference lines
   if (layers.poc) {
     const yVah = yFor(data.vah), yPoc = yFor(data.poc), yVal = yFor(data.val);
     drawDashedLine(ctx, pad.left, yVah, pad.left + totalW, yVah, '#93c5fd', [4, 3], 1);
@@ -786,9 +753,6 @@ export function renderVPVRChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + candleWArea - 46, ly, formatPrice(data.price), '#2563eb');
 }
 
-// =========================================================================
-// 10. FIBONACCI RETRACEMENT & EXTENSION CHART
-// =========================================================================
 export function renderFibChart(canvas, candles, data) {
   const { ctx, w, h } = setupCanvas(canvas, 255);
   const vis = data.recent.slice(-34);
@@ -796,26 +760,29 @@ export function renderFibChart(canvas, candles, data) {
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const tp4 = data.extensions[2].price;
-  const lo = data.swingLow * 0.996;
-  const hi = tp4 * 1.008;
+  const allPrices = [
+    ...vis.map(c => c.low), ...vis.map(c => c.high),
+    data.swingLow, data.swingHigh,
+    ...data.extensions.map(e => e.price)
+  ].filter(v => v > 0);
+  const lo = Math.min(...allPrices) * 0.996;
+  const hi = Math.max(...allPrices) * 1.006;
   const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(4, Math.min(10, (plotW / vis.length) * 0.58));
 
-  // Shaded Golden Pocket (0.5 to 0.618)
   const r50 = data.retracements[1].price;
   const r618 = data.retracements[2].price;
-  const y50 = yFor(r50), y618 = yFor(r618);
+  const yTop = Math.min(yFor(r50), yFor(r618));
+  const yBot = Math.max(yFor(r50), yFor(r618));
   ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
-  ctx.fillRect(pad.left, y50, plotW, Math.max(6, y618 - y50));
+  ctx.fillRect(pad.left, yTop, plotW, Math.max(6, yBot - yTop));
   ctx.fillStyle = '#92400e';
   ctx.font = '700 10.5px Inter, sans-serif';
-  ctx.fillText('Golden Pocket', pad.left + 4, y50 + 11);
+  ctx.fillText('Golden Pocket', pad.left + 4, yTop + 11);
 
-  // Retracement dashed lines (0, 0.786, 0.618, 0.5, 0.382)
   const retLevels = [
-    { label: '0', price: data.swingLow, col: '#94a3b8' },
+    { label: '0', price: data.bullishImpulse ? data.swingLow : data.swingHigh, col: '#94a3b8' },
     ...data.retracements.map(r => ({ label: r.ratio, price: r.price, col: r.golden ? '#b45309' : '#94a3b8' }))
   ];
   for (const lv of retLevels) {
@@ -826,7 +793,6 @@ export function renderFibChart(canvas, candles, data) {
     ctx.fillText(lv.label, pad.left + plotW + 6, y + 3);
   }
 
-  // Extension green dashed target lines (1.0, 1.272, 1.618)
   const extNames = ['TP2', 'TP3', 'TP4'];
   data.extensions.forEach((ext, i) => {
     const y = yFor(ext.price);
@@ -841,7 +807,6 @@ export function renderFibChart(canvas, candles, data) {
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  // Current price blue solid line
   const ly = yFor(data.price);
   ctx.strokeStyle = '#2563eb';
   ctx.lineWidth = 1.6;

@@ -1,3 +1,25 @@
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function sanitizeUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
 // Built-in Top Coins Directory (works immediately even offline; enriched live from Binance 24h tickers)
 export const BASE_COINS = [
   { base: 'BTC', pair: 'BTCUSDT', name: 'Bitcoin', price: 67420, change: 1.82, vol: 28500000000 },
@@ -64,7 +86,6 @@ export const BASE_COINS = [
 
 const KNOWN_NAMES = Object.fromEntries(BASE_COINS.map(c => [c.base, c.name]));
 
-// Live mutable catalog
 export let coinCatalog = BASE_COINS.map(c => ({ ...c }));
 
 export function mergeLiveTickers(tickers) {
@@ -73,14 +94,13 @@ export function mergeLiveTickers(tickers) {
   for (const c of coinCatalog) map.set(c.pair, { ...c });
 
   for (const t of tickers) {
-    if (!t.symbol || !t.symbol.endsWith('USDT')) continue;
-    // Skip leveraged tokens
-    const base = t.symbol.slice(0, -4);
+    if (!t || typeof t.symbol !== 'string' || !t.symbol.endsWith('USDT')) continue;
+    const base = t.symbol.slice(0, -4).replace(/[^A-Z0-9]/g, '');
     if (!base || /(UP|DOWN|BULL|BEAR)$/.test(base)) continue;
     const price = parseFloat(t.lastPrice);
     const change = parseFloat(t.priceChangePercent);
     const vol = parseFloat(t.quoteVolume);
-    if (!isFinite(price) || price <= 0) continue;
+    if (!Number.isFinite(price) || price <= 0) continue;
 
     const existing = map.get(t.symbol);
     map.set(t.symbol, {
@@ -88,10 +108,10 @@ export function mergeLiveTickers(tickers) {
       pair: t.symbol,
       name: existing?.name || KNOWN_NAMES[base] || base,
       price,
-      change: isFinite(change) ? change : 0,
-      vol: isFinite(vol) ? vol : 0,
-      high24h: parseFloat(t.highPrice) || price * 1.02,
-      low24h: parseFloat(t.lowPrice) || price * 0.98
+      change: Number.isFinite(change) ? change : 0,
+      vol: Number.isFinite(vol) && vol >= 0 ? vol : 0,
+      high24h: Number.isFinite(parseFloat(t.highPrice)) && parseFloat(t.highPrice) > 0 ? parseFloat(t.highPrice) : price * 1.02,
+      low24h: Number.isFinite(parseFloat(t.lowPrice)) && parseFloat(t.lowPrice) > 0 ? parseFloat(t.lowPrice) : price * 0.98
     });
   }
 
@@ -99,15 +119,22 @@ export function mergeLiveTickers(tickers) {
 }
 
 export function getCoinByPair(pair) {
-  const clean = (pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return coinCatalog.find(c => c.pair === clean)
-    || coinCatalog.find(c => c.base === clean)
-    || { base: clean.replace(/USDT$/, '') || 'BTC', pair: clean.endsWith('USDT') ? clean : `${clean}USDT`, name: KNOWN_NAMES[clean.replace(/USDT$/, '')] || clean.replace(/USDT$/, ''), price: 1, change: 0, vol: 0 };
+  const clean = String(pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const found = coinCatalog.find(c => c.pair === clean) || coinCatalog.find(c => c.base === clean);
+  if (found) return found;
+  const base = clean.replace(/USDT$/, '') || 'BTC';
+  return {
+    base,
+    pair: `${base}USDT`,
+    name: KNOWN_NAMES[base] || base,
+    price: 1,
+    change: 0,
+    vol: 0
+  };
 }
 
-// Auto-Detect Search: prioritizes exact match, startsWith base, startsWith name, then contains
 export function searchCoins(query, limit = 12) {
-  const q = (query || '').trim().toUpperCase().replace('/', '');
+  const q = String(query || '').trim().toUpperCase().replace('/', '');
   if (!q) return coinCatalog.slice(0, limit);
 
   const scored = [];
@@ -127,7 +154,6 @@ export function searchCoins(query, limit = 12) {
   return scored.slice(0, limit).map(s => s.coin);
 }
 
-// Deterministic fallback SVG logo (Guarantees 100% of coins ALWAYS show a crisp logo!)
 const PALETTE = [
   ['#f59e0b', '#d97706'], ['#2563eb', '#1d4ed8'], ['#10b981', '#059669'],
   ['#8b5cf6', '#6d28d9'], ['#ec4899', '#db2777'], ['#06b6d4', '#0891b2'],
@@ -135,7 +161,7 @@ const PALETTE = [
 ];
 
 export function getFallbackLogoSvg(base) {
-  const sym = (base || 'C').toUpperCase().slice(0, 4);
+  const sym = String(base || 'C').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'C';
   let hash = 0;
   for (let i = 0; i < sym.length; i++) hash = sym.charCodeAt(i) + ((hash << 5) - hash);
   const [c1, c2] = PALETTE[Math.abs(hash) % PALETTE.length];
@@ -144,19 +170,20 @@ export function getFallbackLogoSvg(base) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-// 3-Tier Logo URLs: CoinCap PNG -> jsDelivr Crypto Icons PNG -> Crisp SVG Badge
 export function coinLogoHtml(base, extraClass = '') {
-  const sym = (base || 'BTC').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const sym = String(base || 'BTC').toLowerCase().replace(/[^a-z0-9]/g, '') || 'btc';
+  const safeBase = escapeHtml(base || 'BTC');
+  const safeClass = String(extraClass || '').replace(/[^a-zA-Z0-9_\- ]/g, '');
   const primary = `https://assets.coincap.io/assets/icons/${sym}@2x.png`;
   const secondary = `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${sym}.png`;
   const tertiary = `https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/svg/color/${sym}.svg`;
   const fallback = getFallbackLogoSvg(base);
-  return `<img class="coin-logo ${extraClass}" src="${primary}" alt="${base}" loading="lazy" data-fb1="${secondary}" data-fb2="${tertiary}" data-fb3="${fallback}" onerror="if(!this.dataset.s){this.dataset.s='1';this.src=this.dataset.fb1;}else if(this.dataset.s==='1'){this.dataset.s='2';this.src=this.dataset.fb2;}else if(this.dataset.s==='2'){this.dataset.s='3';this.src=this.dataset.fb3;}" />`;
+  return `<img class="coin-logo ${safeClass}" src="${primary}" alt="${safeBase}" loading="lazy" data-fb1="${secondary}" data-fb2="${tertiary}" data-fb3="${fallback}" onerror="if(!this.dataset.s){this.dataset.s='1';this.src=this.dataset.fb1;}else if(this.dataset.s==='1'){this.dataset.s='2';this.src=this.dataset.fb2;}else if(this.dataset.s==='2'){this.dataset.s='3';this.src=this.dataset.fb3;}" />`;
 }
 
 export function formatPrice(val) {
   const n = Number(val);
-  if (!isFinite(n)) return '0';
+  if (!Number.isFinite(n)) return '0';
   if (n >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
   if (n >= 10) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (n >= 1) return n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 4 });
@@ -167,14 +194,14 @@ export function formatPrice(val) {
 
 export function formatPct(val, showSign = true) {
   const n = Number(val);
-  if (!isFinite(n)) return '0.0%';
+  if (!Number.isFinite(n)) return '0.0%';
   const sign = showSign && n > 0 ? '+' : '';
   return `${sign}${n.toFixed(1)}%`;
 }
 
 export function formatCompactVol(val) {
   const n = Number(val);
-  if (!isFinite(n)) return '$0';
+  if (!Number.isFinite(n)) return '$0';
   if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
   if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
   if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;

@@ -1,4 +1,4 @@
-import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog } from './coins.js';
+import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl } from './coins.js';
 
 export const SITE_NAME = 'CryptoAnlais';
 
@@ -24,7 +24,6 @@ function formatCandlesAgoSi(candlesAgo, tf) {
   }
   return `පැය ${totalHrs}කට පෙර (${tf} candles ${candlesAgo}ක්)`;
 }
-
 
 export const MENU_ITEMS = [
   { id: 'home', num: '⌂', title: 'Home', short: 'Home Dashboard', cat: 'Overview' },
@@ -53,14 +52,24 @@ export function formatHeaderDateTime() {
   return `${day} ${mon} · ${hh}:${mm}`;
 }
 
+function renderDataStatusBanner(isLive, isStale) {
+  if (!isLive) {
+    return `<div class="data-banner data-banner-sim">⚠ <b>Simulated Fallback Data</b> — Live Binance API unreachable. Do not use simulated candles for live trading decisions.</div>`;
+  }
+  if (isStale) {
+    return `<div class="data-banner data-banner-stale">⚠ <b>Stale Market Data Detected</b> — Latest closed candle timestamp is delayed.</div>`;
+  }
+  return '';
+}
+
 function renderAnalysisHeader(title, rightText) {
   return `
     <header class="page-header-card">
       <div class="page-header-left">
         <button class="menu-btn menu-btn-inline" data-action="open-drawer" aria-label="Open menu">${HAMBURGER_SVG}</button>
-        <div class="page-title">${title}</div>
+        <div class="page-title">${escapeHtml(title)}</div>
       </div>
-      <div class="page-header-right" data-live-clock="${rightText === 'LIVE' ? '1' : '0'}">${rightText === 'LIVE' ? formatHeaderDateTime() : rightText}</div>
+      <div class="page-header-right" data-live-clock="${rightText === 'LIVE' ? '1' : '0'}">${rightText === 'LIVE' ? formatHeaderDateTime() : escapeHtml(rightText)}</div>
     </header>
   `;
 }
@@ -77,7 +86,7 @@ function renderCoinSearchBar(coin) {
             type="text"
             class="coin-bar-input"
             data-coin-search="1"
-            value="${coin.base}/USDT"
+            value="${escapeHtml(coin.base)}/USDT"
             placeholder="Search coin (BTC, ETH, SOL...)"
             autocomplete="off"
             spellcheck="false"
@@ -111,7 +120,7 @@ function renderLayerPills(pills, stateLayers, hidden = false) {
       <span class="layers-label">Layers</span>
       ${pills.map(p => {
         const isOn = !!stateLayers[p.key];
-        return `<button class="layer-pill ${isOn ? `active-${p.color}` : ''}" data-layer-key="${p.key}">${p.label}</button>`;
+        return `<button class="layer-pill ${isOn ? `active-${p.color}` : ''}" data-layer-key="${escapeHtml(p.key)}">${escapeHtml(p.label)}</button>`;
       }).join('')}
     </div>
   `;
@@ -125,21 +134,47 @@ function timeAgo(unixSec) {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-function pageFooter(isLive) {
-  return `<div class="page-footer-note">${isLive ? 'Live Binance data' : 'Offline sample data'} · financial advice නොවෙයි</div>`;
+function pageFooter(isLive, isStale = false) {
+  const srcText = !isLive ? 'Simulated fallback data (offline)' : (isStale ? 'Live Binance data (stale)' : 'Live Binance data');
+  return `<div class="page-footer-note">${srcText} · Educational analysis only — financial advice නොවෙයි</div>`;
 }
 
 // =========================================================================
-// HOME PAGE (Exact Sketch: A Name, Z Search, B Date/Time, C Menu, D Top Coins, E Chart, F News)
+// HOME PAGE (Preserved Design & Navigation)
 // =========================================================================
-export function renderHomePage({ coin, tf, candles, isLive, news }) {
+export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState }) {
   const topCoins = coinCatalog.slice(0, 12);
   const chgCls = coin.change >= 0 ? 'up' : 'down';
   const high24 = coin.high24h || Math.max(...candles.slice(-24).map(c => c.high));
   const low24 = coin.low24h || Math.min(...candles.slice(-24).map(c => c.low));
 
+  let newsHtml = '';
+  if (newsState && newsState.ok && Array.isArray(newsState.items) && newsState.items.length > 0) {
+    newsHtml = newsState.items.slice(0, 6).map(n => {
+      const safeUrl = sanitizeUrl(n.url);
+      if (!safeUrl) return '';
+      const tagSym = String(n.categories || 'BTC').split('|')[0].toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5) || 'BTC';
+      return `
+        <a class="news-card" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">
+          <div class="news-meta">
+            <span class="news-coin-tag">${coinLogoHtml(tagSym, 'coin-logo-sm')} ${escapeHtml(tagSym)}</span>
+            <span>${escapeHtml(n.source)} · ${timeAgo(n.published_on)}</span>
+          </div>
+          <div class="news-title">${escapeHtml(n.title)}</div>
+          ${n.body ? `<div class="news-body">${escapeHtml(n.body)}...</div>` : ''}
+        </a>
+      `;
+    }).join('');
+  } else {
+    newsHtml = `
+      <div class="news-unavailable">
+        <b>Live Crypto News Unavailable</b>
+        <div>${escapeHtml(newsState?.error || 'Unable to reach CryptoCompare API right now. No fabricated headlines are shown.')}</div>
+      </div>
+    `;
+  }
+
   return `
-    <!-- ROW 1: A (Website Name) | Z (Auto-detect Coin Search Bar) | B (Date/Time) -->
     <header class="home-topbar">
       <button class="site-brand-btn" data-route="home">
         <span class="brand-dot"></span>
@@ -164,14 +199,15 @@ export function renderHomePage({ coin, tf, candles, isLive, news }) {
       <div class="datetime-pill" data-live-clock="1">${formatHeaderDateTime()}</div>
     </header>
 
-    <!-- ROW 2: C (Menu ≡) | D (Top Coins Today) -->
+    ${renderDataStatusBanner(isLive, isStale)}
+
     <div class="home-subbar">
       <button class="menu-btn" data-action="open-drawer" aria-label="Open analysis menu">${HAMBURGER_SVG}</button>
       <div class="top-coins-strip" aria-label="Top coins today">
         ${topCoins.map(c => `
-          <button class="top-coin-chip ${c.pair === coin.pair ? 'active' : ''}" data-select-coin="${c.pair}">
+          <button class="top-coin-chip ${c.pair === coin.pair ? 'active' : ''}" data-select-coin="${escapeHtml(c.pair)}">
             ${coinLogoHtml(c.base, 'coin-logo-sm')}
-            <span class="top-coin-sym">${c.base}</span>
+            <span class="top-coin-sym">${escapeHtml(c.base)}</span>
             <span class="top-coin-price">${formatPrice(c.price)}</span>
             <span class="top-coin-chg ${c.change >= 0 ? 'up' : 'down'}">${formatPct(c.change)}</span>
           </button>
@@ -179,14 +215,13 @@ export function renderHomePage({ coin, tf, candles, isLive, news }) {
       </div>
     </div>
 
-    <!-- MAIN CENTER: E (Live Crypto Chart) -->
     <section class="chart-card">
       <div class="card-title-row" style="margin-bottom:8px;">
         <div style="display:flex;align-items:center;gap:9px;">
           ${coinLogoHtml(coin.base, 'coin-logo-lg')}
           <div>
-            <div style="font-size:16px;font-weight:800;line-height:1.15;">${coin.base}/USDT</div>
-            <div style="font-size:11.5px;color:var(--text-muted);">${coin.name}</div>
+            <div style="font-size:16px;font-weight:800;line-height:1.15;">${escapeHtml(coin.base)}/USDT</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(coin.name)}</div>
           </div>
         </div>
         <div style="text-align:right;">
@@ -212,25 +247,24 @@ export function renderHomePage({ coin, tf, candles, isLive, news }) {
         </div>
         <div class="home-mini-stat">
           <div class="home-mini-label">24h Volume</div>
-          <div class="home-mini-val">${formatCompactVol(coin.vol || 1250000000)}</div>
+          <div class="home-mini-val">${formatCompactVol(coin.vol || 0)}</div>
         </div>
       </div>
     </section>
 
-    <!-- Quick Access to all 10 Technical Analysis Pages -->
     <section class="card">
       <div class="card-title-row">
         <div class="card-title">Technical Analysis Tools (10)</div>
-        <span class="badge badge-blue">${coin.base}/USDT</span>
+        <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
       <div class="methods-grid">
         ${MENU_ITEMS.slice(1).map(m => `
-          <button class="method-btn" data-route="${m.id}">
+          <button class="method-btn" data-route="${escapeHtml(m.id)}">
             <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-              <span class="method-num">${m.num}</span>
+              <span class="method-num">${escapeHtml(m.num)}</span>
               <div style="min-width:0;">
-                <div class="method-label">${m.title}</div>
-                <div class="method-cat">${m.cat}</div>
+                <div class="method-label">${escapeHtml(m.title)}</div>
+                <div class="method-cat">${escapeHtml(m.cat)}</div>
               </div>
             </div>
             <span style="color:var(--text-muted);font-size:13px;">›</span>
@@ -239,7 +273,6 @@ export function renderHomePage({ coin, tf, candles, isLive, news }) {
       </div>
     </section>
 
-    <!-- Top Crypto Technical Analysis Methods Reference Table (Click any row to open) -->
     <section class="card">
       <div class="card-title-row">
         <div class="card-title">Top Crypto Technical Analysis Methods</div>
@@ -256,10 +289,10 @@ export function renderHomePage({ coin, tf, candles, isLive, news }) {
           </thead>
           <tbody>
             ${METHODS_GUIDE_ROWS.map(row => `
-              <tr data-route="${row.id}">
-                <td class="mt-cat">${row.cat}</td>
-                <td class="mt-name">${row.name}</td>
-                <td>${row.best}</td>
+              <tr data-route="${escapeHtml(row.id)}">
+                <td class="mt-cat">${escapeHtml(row.cat)}</td>
+                <td class="mt-name">${escapeHtml(row.name)}</td>
+                <td>${escapeHtml(row.best)}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -267,37 +300,22 @@ export function renderHomePage({ coin, tf, candles, isLive, news }) {
       </div>
     </section>
 
-    <!-- BOTTOM: F (Top Crypto News) -->
     <section class="card">
       <div class="card-title-row">
         <div class="card-title">Top Crypto News</div>
-        <span class="badge badge-gray">Live Feed</span>
+        <span class="badge ${newsState?.ok ? 'badge-green' : 'badge-red'}">${newsState?.ok ? 'CryptoCompare Live' : 'Unavailable'}</span>
       </div>
-      <div class="news-list">
-        ${news.slice(0, 6).map(n => {
-          const tagSym = ((n.categories || 'BTC').split('|')[0] || 'BTC').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5) || 'BTC';
-          return `
-            <a class="news-card" href="${n.url || '#'}" target="_blank" rel="noopener noreferrer">
-              <div class="news-meta">
-                <span class="news-coin-tag">${coinLogoHtml(tagSym, 'coin-logo-sm')} ${tagSym}</span>
-                <span>${n.source} · ${timeAgo(n.published_on)}</span>
-              </div>
-              <div class="news-title">${n.title}</div>
-              ${n.body ? `<div class="news-body">${n.body}...</div>` : ''}
-            </a>
-          `;
-        }).join('')}
-      </div>
+      <div class="news-list">${newsHtml}</div>
     </section>
 
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
-// PAGE 1: CRYPTO ZONES (Support & Resistance + Supply / Demand)
+// PAGE 1: CRYPTO ZONES
 // =========================================================================
-export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive }) {
+export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive, isStale }) {
   const nearestText = Math.abs(data.distRes) < Math.abs(data.distSup) ? 'රතු පෙදෙසයි (Supply)' : 'කොළ පෙදෙසයි (Demand)';
   const dots = (status, col) => {
     const filled = status === 'Fresh' ? 3 : (status === 'Tested' ? 2 : 1);
@@ -306,6 +324,7 @@ export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive }) 
 
   return `
     ${renderAnalysisHeader('Crypto Zones', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, true)}
     ${renderLayerPills([
@@ -358,45 +377,44 @@ export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive }) 
           <div class="kv-left"><span class="badge badge-green">Demand</span><span class="kv-mid">${formatPrice(data.demand.low)} – ${formatPrice(data.demand.high)}</span></div>
           <div class="kv-left">${dots(data.demand.status, 'green')}<span class="kv-right">${data.demand.status}</span></div>
         </div>
+        ${data.brokenSupport ? `
         <div class="kv-row">
-          <div class="kv-left"><span class="badge badge-gray">Support</span><span class="kv-mid">${formatPrice(data.brokenSupport)}</span></div>
-          <div class="kv-left">${dots('Broken', 'gray')}<span class="kv-right">Broken</span></div>
-        </div>
+          <div class="kv-left"><span class="badge badge-gray">Secondary Support</span><span class="kv-mid">${formatPrice(data.brokenSupport)}</span></div>
+          <div class="kv-left">${dots('Tested', 'gray')}<span class="kv-right">Historical</span></div>
+        </div>` : ''}
       </div>
     </section>
 
     <section class="card">
       <div class="card-title" style="margin-bottom:10px;">මුල් වතාවද? මෙහෙම බලන්න</div>
       <div class="grid-2" style="margin-bottom:8px;">
-        <div class="guide-box">
-          <div class="guide-box-icon">👁</div>
-          නිල් ඉර (මිල) කොහෙද බලන්න
-        </div>
-        <div class="guide-box">
-          <div class="guide-box-icon">▢</div>
-          ළඟම රතු/කොළ කොටුව සොයන්න
-        </div>
+        <div class="guide-box"><div class="guide-box-icon">👁</div>නිල් ඉර (මිල) කොහෙද බලන්න</div>
+        <div class="guide-box"><div class="guide-box-icon">▢</div>ළඟම රතු/කොළ කොටුව සොයන්න</div>
       </div>
-      <div class="guide-box">
-        <div class="guide-box-icon">✓</div>
-        Fresh කොටු ශක්තිමත්. Broken ඒවා නොසලකන්න
-      </div>
+      <div class="guide-box"><div class="guide-box-icon">✓</div>Fresh කොටු ශක්තිමත්. Broken ඒවා නොසලකන්න</div>
     </section>
 
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
-// PAGE 2: SMC / ICT
+// PAGE 2: SMC / ICT (Authentic Structure + 4-TF MTF + LONG / SHORT / NO TRADE)
 // =========================================================================
-export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive }) {
-  const mtfStyle = (b) => b === 'Bullish' ? 'background:#dcfce7;color:#15803d;' : (b === 'Bearish' ? 'background:#fee2e2;color:#b91c1c;' : 'background:#fee2e2;color:#991b1b;');
+export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale }) {
+  const mtfStyle = (b) => {
+    if (b === 'Bullish') return 'background:#dcfce7;color:#15803d;';
+    if (b === 'Bearish') return 'background:#fee2e2;color:#b91c1c;';
+    if (b === 'Unavailable') return 'background:#f3f4f6;color:#6b7280;';
+    return 'background:#fef3c7;color:#b45309;';
+  };
   const kzPos = Math.max(0, Math.min(99, (data.utcHours / 24) * 100));
   const klPct = (lv) => formatPct(((lv - data.price) / data.price) * 100);
+  const setupBadgeCls = data.setup.status === 'LONG' ? 'badge-green' : (data.setup.status === 'SHORT' ? 'badge-red' : 'badge-gray');
 
   return `
     ${renderAnalysisHeader('SMC / ICT', 'Closed candles only')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, true)}
     ${renderLayerPills([
@@ -421,30 +439,32 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive }) {
         <span class="badge badge-amber">${data.zoneBadge}</span>
       </div>
       <ul class="insight-list">
-        <li><span class="insight-ico down">↘</span><span>රතු පෙදෙස (Bearish OB): මිල මෙතනින් බොහෝවිට පහළට හැරුණා</span></li>
-        <li><span class="insight-ico up">↗</span><span>කොළ පෙදෙස (Bullish OB): මිල මෙතනින් බොහෝවිට ඉහළට හැරුණා</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>නිල් පෙදෙස (FVG): මිල වේගයෙන් ගිය නිසා හිස් වුණු ඉඩක්. මිල ආපහු ඒක පුරවන්න එන්න පුළුවන්</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span>දැන් මිල range එකේ ${Math.round(data.pctInRange)}% මට්ටමේ පවතී</span></li>
+        <li><span class="insight-ico down">↘</span><span>Bearish OB: ${data.bearishOB ? `${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)} (${data.bearishOB.status})` : 'No valid Bearish OB detected'}</span></li>
+        <li><span class="insight-ico up">↗</span><span>Bullish OB: ${data.bullishOB ? `${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)} (${data.bullishOB.status})` : 'No valid Bullish OB detected'}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>FVG: ${data.fvg ? `${data.fvg.type} (${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}, ${data.fvg.status})` : 'No valid Fair Value Gap detected'}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span>දැන් මිල range එකේ ${Math.round(data.pctInRange)}% මට්ටමේ පවතී (Structure: <b>${data.structureTrend}</b>)</span></li>
       </ul>
     </section>
 
     <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Multi-timeframe bias</div>
-      <div class="info-note"><span class="info-ico">i</span><span>ලොකු timeframe (1D, 4H) වල දිශාව බලලා, පොඩි timeframe එකෙන් entry හොයනවා. දෙකම එකම පැත්තට නම් setup එක ශක්තිමත්.</span></div>
-      <div class="grid-3">
+      <div class="card-title-row">
+        <div class="card-title">Multi-timeframe bias (1D · 4H · 1H · 15m)</div>
+        <span class="badge ${data.bias.hasConflict ? 'badge-red' : (data.bias.trendAligned ? 'badge-green' : 'badge-amber')}">${data.bias.hasConflict ? 'Conflict' : (data.bias.trendAligned ? 'Aligned' : 'Mixed')}</span>
+      </div>
+      <div class="info-note"><span class="info-ico">i</span><span>HTF Bias (1D/4H): <b>${data.bias.htfBias}</b> · LTF Confirmation (1H/15m): <b>${data.bias.ltfConfirm}</b></span></div>
+      <div class="grid-4">
         <div class="mtf-box" style="${mtfStyle(data.bias.d1)}"><div class="mtf-tf">1D</div><div class="mtf-val">${data.bias.d1}</div></div>
         <div class="mtf-box" style="${mtfStyle(data.bias.h4)}"><div class="mtf-tf">4H</div><div class="mtf-val">${data.bias.h4}</div></div>
+        <div class="mtf-box" style="${mtfStyle(data.bias.h1)}"><div class="mtf-tf">1H</div><div class="mtf-val">${data.bias.h1}</div></div>
         <div class="mtf-box" style="${mtfStyle(data.bias.m15)}"><div class="mtf-tf">15m</div><div class="mtf-val">${data.bias.m15}</div></div>
       </div>
-      <div class="stat-sub" style="margin-top:8px;">ලොකු දිශාව ${data.bias.d1}, පොඩි timeframe එකෙන් confirmation (CHoCH / BOS) බලන්න.</div>
     </section>
 
     <section class="card">
       <div class="card-title" style="margin-bottom:8px;">Market structure (${tf})</div>
-      <div class="info-note"><span class="info-ico">i</span><span>BOS = දැන් තියෙන trend එක ඉදිරියට යනවා. CHoCH = trend එක මාරු වෙන්න පටන් ගත්තා කියන පළමු ඉඟිය. Swing high/low = ප්‍රධාන මුදුන් සහ පතුල්.</span></div>
       <div class="grid-2">
-        <div class="stat-box-soft"><div class="stat-label">Last BOS</div><div class="stat-val-sm">${data.lastBOS.dir} · ${formatPrice(data.lastBOS.level)}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">Last CHoCH</div><div class="stat-val-sm">${data.lastCHoCH.dir} · ${formatPrice(data.lastCHoCH.level)}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Last BOS</div><div class="stat-val-sm">${data.lastBOS ? `${data.lastBOS.dir} · ${formatPrice(data.lastBOS.level)}` : 'None'}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Last CHoCH</div><div class="stat-val-sm">${data.lastCHoCH ? `${data.lastCHoCH.dir} · ${formatPrice(data.lastCHoCH.level)}` : 'None'}</div></div>
         <div class="stat-box-soft"><div class="stat-label">Swing high</div><div class="stat-val-sm">${formatPrice(data.swingHigh)}</div></div>
         <div class="stat-box-soft"><div class="stat-label">Swing low</div><div class="stat-val-sm">${formatPrice(data.swingLow)}</div></div>
       </div>
@@ -452,7 +472,6 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive }) {
 
     <section class="card">
       <div class="card-title" style="margin-bottom:8px;">Premium / discount</div>
-      <div class="info-note"><span class="info-ico">i</span><span>Range එකේ 50% ට උඩ = Premium (මිල ඉහළයි, විකුණන්න හොඳයි). 50% ට පහළ = Discount (මිල අඩුයි, ගන්න හොඳයි). OTE = ගන්න හොඳම කලාපය.</span></div>
       <div class="pd-bar-wrap">
         <div class="pd-seg-disc"><div class="pd-seg-ote"></div></div>
         <div class="pd-seg-prem"></div>
@@ -462,15 +481,14 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive }) {
       <div class="pd-labels">
         <span>${formatPrice(data.swingLow)}</span>
         <span style="color:var(--green-dark);font-weight:700;">OTE</span>
-        <span>EQ</span>
+        <span>EQ (${formatPrice(data.eq)})</span>
         <span>${formatPrice(data.swingHigh)}</span>
       </div>
-      <div class="stat-sub">මිල ${Math.round(data.pctInRange)}% හි, equilibrium එකට ${data.pctInRange >= 50 ? 'උඩින්' : 'පහළින්'}. Buy OTE කලාපය: <b>${formatPrice(data.oteLow)} – ${formatPrice(data.oteHigh)}</b>.</div>
+      <div class="stat-sub">Buy OTE: <b>${formatPrice(data.oteLow)} – ${formatPrice(data.oteHigh)}</b> · Sell OTE: <b>${formatPrice(data.oteShortLow)} – ${formatPrice(data.oteShortHigh)}</b></div>
     </section>
 
     <section class="card">
       <div class="card-title" style="margin-bottom:8px;">Key levels</div>
-      <div class="info-note"><span class="info-ico">i</span><span>කලින් දවසේ / සතියේ ඉහළම සහ පහළම මිල. මිල නිතරම මේවා ළඟට ගිහින් හැරෙනවා, ඒ නිසා target සහ reaction තැන් විදියට බලන්න.</span></div>
       <div class="kv-list">
         <div class="kv-row"><span>PWH (prev week high)</span><span class="kv-mid">${formatPrice(data.keyLevels.pwh)} <span class="${data.keyLevels.pwh >= data.price ? 'down' : 'up'}">${klPct(data.keyLevels.pwh)}</span></span></div>
         <div class="kv-row"><span>PDH (prev day high)</span><span class="kv-mid">${formatPrice(data.keyLevels.pdh)} <span class="${data.keyLevels.pdh >= data.price ? 'down' : 'up'}">${klPct(data.keyLevels.pdh)}</span></span></div>
@@ -481,19 +499,17 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive }) {
 
     <section class="card">
       <div class="card-title" style="margin-bottom:8px;">Zones and liquidity</div>
-      <div class="info-note"><span class="info-ico">i</span><span>OB = ලොකු ආයතන order දාපු තැන. FVG = මිල වේගයෙන් ගිහින් හිස් ඉඩක් ඉතුරු කරපු තැන. BSL/SSL = stop loss රැස්වෙලා තියෙන තැන්.</span></div>
       <div class="kv-list">
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-red">Bearish OB</span><span class="kv-mid">${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)}</span></div><span class="kv-right">${data.bearishOB.status}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-green">Bullish OB</span><span class="kv-mid">${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)}</span></div><span class="kv-right">${data.bullishOB.status}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-blue">${data.fvg.type}</span><span class="kv-mid">${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}</span></div><span class="kv-right">${data.fvg.status}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">BSL</span><span class="kv-mid">${formatPrice(data.swingHigh)} (equal highs)</span></div><span class="kv-right">Resting</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">SSL</span><span class="kv-mid">${formatPrice(data.swingLow)}</span></div><span class="kv-right">Swept</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-red">Bearish OB</span><span class="kv-mid">${data.bearishOB ? `${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bearishOB ? data.bearishOB.status : '—'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-green">Bullish OB</span><span class="kv-mid">${data.bullishOB ? `${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bullishOB ? data.bullishOB.status : '—'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-blue">${data.fvg ? data.fvg.type : 'FVG'}</span><span class="kv-mid">${data.fvg ? `${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}` : 'None'}</span></div><span class="kv-right">${data.fvg ? data.fvg.status : '—'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">BSL / EQH</span><span class="kv-mid">${data.eqh ? formatPrice(data.eqh.level) : formatPrice(data.swingHigh)}</span></div><span class="kv-right">${data.bslSweep ? 'Swept' : 'Resting'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">SSL / EQL</span><span class="kv-mid">${data.eql ? formatPrice(data.eql.level) : formatPrice(data.swingLow)}</span></div><span class="kv-right">${data.sslSweep ? 'Swept' : 'Resting'}</span></div>
       </div>
     </section>
 
     <section class="card">
       <div class="card-title" style="margin-bottom:8px;">Kill zones (UTC)</div>
-      <div class="info-note"><span class="info-ico">i</span><span>ලොකු සල්ලි ගනුදෙනු වෙන වෙලාවන්. මේ වෙලාවල්වල move එක පැහැදිලියි, ඒ නිසා setup බලන්න හොඳම වෙලාව.</span></div>
       <div class="kz-bar">
         <div class="kz-seg kz-asia"></div>
         <div class="kz-seg kz-london"></div>
@@ -506,32 +522,30 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive }) {
 
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">Long setup</div>
-        <span class="badge badge-amber">${data.setup.checks.every(c => c.ok) ? 'Ready' : 'Waiting for entry'}</span>
+        <div class="card-title">Trade Setup Engine</div>
+        <span class="badge ${setupBadgeCls}">${data.setup.status}</span>
       </div>
-      <div class="info-note"><span class="info-ico">i</span><span>Entry = ගන්න කලාපය, SL = වැරදුණොත් අඩුම පාඩුවට නවත්තන තැන, TP = ලාභය ගන්න තැන්, RR = අවදානමට සාපේක්ෂව ලාභය.</span></div>
-      <div class="grid-2">
-        <div class="stat-box-soft"><div class="stat-label">Entry (OTE)</div><div class="stat-val-sm">${formatPrice(data.setup.entryLow)} – ${formatPrice(data.setup.entryHigh)}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">Stop loss</div><div class="stat-val-sm down">${formatPrice(data.setup.stopLoss)}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">TP1 / TP2</div><div class="stat-val-sm up">${formatPrice(data.setup.tp1)} / ${formatPrice(data.setup.tp2)}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">RR (to TP2)</div><div class="stat-val-sm">1 : ${data.setup.rr}</div></div>
-      </div>
+      ${data.setup.status === 'NO TRADE' ? `
+        <div class="info-note"><span class="info-ico">i</span><span><b>NO TRADE:</b> ${escapeHtml(data.setup.reason)}</span></div>
+      ` : `
+        <div class="grid-2">
+          <div class="stat-box-soft"><div class="stat-label">Entry Zone (${data.setup.status})</div><div class="stat-val-sm">${formatPrice(data.setup.entryLow)} – ${formatPrice(data.setup.entryHigh)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Stop Loss (Invalidation)</div><div class="stat-val-sm down">${formatPrice(data.setup.stopLoss)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">TP1 / TP2</div><div class="stat-val-sm up">${formatPrice(data.setup.tp1)} / ${formatPrice(data.setup.tp2)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Actual RR (TP1 / TP2)</div><div class="stat-val-sm">1:${data.setup.rr1} / 1:${data.setup.rr2}</div></div>
+        </div>
+      `}
       <ul class="checklist">
-        ${data.setup.checks.map(c => `<li>${c.ok ? '<span class="chk-ok">✓</span>' : '<span class="chk-no"></span>'}<span>${c.label}</span></li>`).join('')}
+        ${data.setup.checks.map(c => `<li>${c.ok ? '<span class="chk-ok">✓</span>' : '<span class="chk-no"></span>'}<span>${escapeHtml(c.label)}</span></li>`).join('')}
       </ul>
     </section>
 
-    <section class="card">
-      <div class="card-title" style="margin-bottom:6px;">Closed candle නීතිය</div>
-      <div class="info-note" style="margin-bottom:0;"><span class="info-ico">i</span><span>මේ page එකේ සියලු zones, BOS, CHoCH සහ signals ගණනය කරන්නේ close වුණු candles වලින් විතරයි. Candle එක close වෙන්න කලින් signal එකක් පෙන්නන්නේ නෑ, ඒ නිසා repaint වෙන්නේ නෑ.</span></div>
-    </section>
-
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
-// PAGE 3: PATTERNS (Candlestick & Chart Patterns + Full SVG Reference Guide)
+// PAGE 3: PATTERNS
 // =========================================================================
 const CANDLE_GUIDE = [
   { name: 'Hammer', tag: 'Bullish', cls: 'green', desc: 'පහළට ගිහින් ආපහු ඉහළට ඇදුණා. පතුලක පෙනෙනවා', svg: `<svg width="60" height="50" viewBox="0 0 60 50"><line x1="30" y1="8" x2="30" y2="44" stroke="#16a34a" stroke-width="2"/><rect x="24" y="10" width="12" height="9" fill="#16a34a" rx="1"/></svg>` },
@@ -555,10 +569,11 @@ const CHART_GUIDE = [
   { name: 'Falling wedge', tag: 'Reversal · bullish', cls: 'green', desc: 'හැකිලෙන පහළ යන හැඩය. ඉහළට break වෙන්න පුළුවන්', svg: `<svg width="96" height="50" viewBox="0 0 96 50"><line x1="14" y1="12" x2="78" y2="30" stroke="#9ca3af" stroke-dasharray="3 3"/><line x1="14" y1="28" x2="78" y2="36" stroke="#9ca3af" stroke-dasharray="3 3"/><polyline points="16,14 30,30 42,20 54,33 66,26 84,12" fill="none" stroke="#16a34a" stroke-width="2"/></svg>` }
 ];
 
-export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive }) {
+export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive, isStale }) {
   const cp = data.chartPattern;
   return `
     ${renderAnalysisHeader('Patterns', 'Closed candles only')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, true)}
     ${renderLayerPills([
@@ -582,28 +597,26 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive 
         <span class="badge badge-${cp.status === 'Confirmed' ? 'green' : 'amber'}">${data.badge}</span>
       </div>
       <ul class="insight-list">
-        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span><b>${cp.name}:</b> මිල ${formatPrice(cp.baseLevel)} ළඟින් ආධාරකය අල්ලා හැරුණා. පහළට යන්න බලය අඩුයි කියන ඉඟියක්</span></li>
-        <li><span class="insight-ico up">↗</span><span><b>${data.primaryCandle.name}:</b> ප්‍රබල candle එකක් ආවා. ගැනුම්කරුවන් පාලනය අරන්</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span><b>${cp.name}:</b> මිල ${formatPrice(cp.baseLevel)} ළඟින් ආධාරකය අල්ලා හැරුණා.</span></li>
+        <li><span class="insight-ico up">↗</span><span><b>${data.primaryCandle.name}:</b> ${data.primaryCandle.status === 'None' ? 'අවසන් candles වල පැහැදිලි reversal pattern එකක් නැත' : 'Closed candle මගින් confirm විය'}</span></li>
         <li><span class="insight-ico" style="color:var(--amber)">◯</span><span>Neckline ${formatPrice(cp.neckline)} ට උඩින් candle එකක් close වුණොත් විතරයි pattern එක confirm</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>Confirm වුණොත් target <b>${formatPrice(cp.target)}</b> (pattern එකේ උස neckline එකට එකතු කරලා)</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>Confirm වුණොත් target <b>${formatPrice(cp.target)}</b></span></li>
       </ul>
     </section>
 
     <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Detected now</div>
-      <div class="info-note"><span class="info-ico">i</span><span>Pattern එකක් Confirmed වෙන්නේ ඒක හදන candle එක close වුණාම විතරයි. Forming = තවම හැදෙමින් තියෙනවා. Failed = pattern එක කැඩුණා.</span></div>
+      <div class="card-title" style="margin-bottom:8px;">Detected now (${tf})</div>
       <div class="kv-list">
         ${data.detectedList.map(d => {
           const stCls = d.status === 'Confirmed' ? 'up' : (d.status === 'Failed' ? 'down' : '');
           const stCol = d.status === 'Forming' ? 'color:var(--amber);' : '';
-          return `<div class="kv-row"><div class="kv-left"><span class="badge ${d.kind === 'Candle' ? 'badge-blue' : 'badge-gray'}">${d.kind}</span><span>${d.name} · ${d.tf}</span></div><span class="kv-right ${stCls}" style="${stCol}">${d.status}</span></div>`;
+          return `<div class="kv-row"><div class="kv-left"><span class="badge ${d.kind === 'Candle' ? 'badge-blue' : 'badge-gray'}">${d.kind}</span><span>${d.name} · ${tf}</span></div><span class="kv-right ${stCls}" style="${stCol}">${d.status}</span></div>`;
         }).join('')}
       </div>
     </section>
 
     <section class="card">
       <div class="card-title" style="margin-bottom:8px;">Candlestick patterns</div>
-      <div class="info-note"><span class="info-ico">i</span><span>Candle එකකින් පෙන්නන්නේ කාලයක් ඇතුළත ගැනුම්කරුවන් සහ විකුණුම්කරුවන් අතර සටන. කොළ = මිල ඉහළට close, රතු = පහළට close.</span></div>
       <div class="pattern-grid">
         ${CANDLE_GUIDE.map(p => `
           <div class="pattern-card">
@@ -618,7 +631,6 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive 
 
     <section class="card">
       <div class="card-title" style="margin-bottom:8px;">Chart patterns</div>
-      <div class="info-note"><span class="info-ico">i</span><span>Candle ගොඩක් එකතු වෙලා හදන හැඩතල. Reversal = trend එක මාරු වෙනවා, Continuation = trend එක දිගටම යනවා.</span></div>
       <div class="pattern-grid">
         ${CHART_GUIDE.map(p => `
           <div class="pattern-card">
@@ -631,33 +643,17 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive 
       </div>
     </section>
 
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Pattern එකක් trade කරන්න කලින්</div>
-      <div class="info-note"><span class="info-ico">i</span><span>Pattern එකක් තනියම signal එකක් නෙවෙයි. SMC zones (OB, FVG, liquidity) සහ HTF bias එකත් එක්ක බලන්න.</span></div>
-      <ul class="checklist">
-        <li><span class="chk-ok">✓</span><span>Pattern එක ඉන්නේ support, OB, FVG වගේ වැදගත් තැනක්ද</span></li>
-        <li><span class="chk-ok">✓</span><span>HTF bias එක එකම පැත්තටද (1D + 4H)</span></li>
-        <li><span class="chk-ok">✓</span><span>Pattern candle එකේ volume වැඩිද</span></li>
-        <li><span class="chk-no"></span><span>Neckline ${formatPrice(cp.neckline)} ට උඩින් candle එකක් close වුණාද</span></li>
-        <li><span class="chk-no"></span><span>SL එක pattern එකට පිටින් (${formatPrice(cp.baseLevel * 0.996)}), target (${formatPrice(cp.target)})</span></li>
-      </ul>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:6px;">Closed candle නීතිය</div>
-      <div class="info-note" style="margin-bottom:0;"><span class="info-ico">i</span><span>Candlestick සහ chart patterns හඳුනාගන්නේ close වුණු candles වලින් විතරයි. Repaint වෙන්නේ නෑ.</span></div>
-    </section>
-
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
-// PAGE 4: MOVING AVERAGES (EMA 20, 50, 200)
+// PAGE 4: MOVING AVERAGES
 // =========================================================================
-export function renderMAPage({ coin, tf, data, layers, isLive }) {
+export function renderMAPage({ coin, tf, data, layers, isLive, isStale }) {
   return `
     ${renderAnalysisHeader('Moving Averages', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
     ${renderLayerPills([
@@ -668,7 +664,7 @@ export function renderMAPage({ coin, tf, data, layers, isLive }) {
 
     <section class="chart-card">
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
-      <div class="chart-caption">○ ${data.lastCross.type} (EMA 20 ${data.lastCross.type === 'Golden Cross' ? 'ඉහළට' : 'පහළට'} cross වූ තැන)</div>
+      <div class="chart-caption">○ ${data.lastCross ? `${data.lastCross.type} (EMA 20 ${data.lastCross.type === 'Golden Cross' ? 'ඉහළට' : 'පහළට'} cross වූ තැන)` : 'මෑත කාලීන EMA 20/50 cross එකක් නොමැත'}</div>
     </section>
 
     <section class="card">
@@ -677,49 +673,49 @@ export function renderMAPage({ coin, tf, data, layers, isLive }) {
         <span class="badge badge-${data.trendType}">${data.trendBadge}</span>
       </div>
       <ul class="insight-list">
-        <li><span class="insight-ico ${data.price >= data.v200 ? 'up' : 'down'}">${data.price >= data.v200 ? '↗' : '↘'}</span><span>මිල EMA 200 ට ${data.price >= data.v200 ? 'ඉහළින් (දිගුකාලීන ප්‍රවණතාව ඉහළට)' : 'පහළින් (දිගුකාලීන ප්‍රවණතාව පහළට)'}</span></li>
+        <li><span class="insight-ico ${data.v200 != null && data.price >= data.v200 ? 'up' : 'down'}">${data.v200 != null && data.price >= data.v200 ? '↗' : '↘'}</span><span>${data.v200 != null ? `මිල EMA 200 ට ${data.price >= data.v200 ? 'ඉහළින්' : 'පහළින්'}` : 'EMA 200 ගණනය කිරීමට candles 200ක් අවශ්‍යයි'}</span></li>
         <li><span class="insight-ico ${data.v20 >= data.v50 ? 'up' : 'down'}">${data.v20 >= data.v50 ? '↗' : '↘'}</span><span>EMA 20 ${data.v20 >= data.v50 ? '>' : '<'} EMA 50 (කෙටිකාලීන ප්‍රවණතාව ${data.v20 >= data.v50 ? 'ඉහළට' : 'පහළට'})</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>මිල EMA 20 ට ${Math.abs(data.pct20) < 2 ? 'ළඟයි (පසුබැමක් / bounce එකක් වෙන්න පුළුවන්)' : `${Math.abs(data.pct20).toFixed(1)}% දුරින් පවතී`}</span></li>
       </ul>
     </section>
 
     <div class="grid-2">
       <div class="stat-box">
         <div class="stat-label">ළඟම EMA · 20</div>
-        <div class="stat-val up">${formatPrice(data.v20)}</div>
-        <div class="stat-sub">${formatPct(data.pct20)} ${data.pct20 <= 0 ? 'පහළින්' : 'ඉහළින්'}</div>
+        <div class="stat-val up">${data.v20 != null ? formatPrice(data.v20) : 'N/A'}</div>
+        <div class="stat-sub">${data.pct20 != null ? formatPct(data.pct20) : '—'}</div>
       </div>
       <div class="stat-box">
         <div class="stat-label">ප්‍රධාන EMA · 200</div>
-        <div class="stat-val up">${formatPrice(data.v200)}</div>
-        <div class="stat-sub">${formatPct(data.pct200)} ${data.pct200 <= 0 ? 'පහළින්' : 'ඉහළින්'}</div>
+        <div class="stat-val up">${data.v200 != null ? formatPrice(data.v200) : 'N/A'}</div>
+        <div class="stat-sub">${data.pct200 != null ? formatPct(data.pct200) : '—'}</div>
       </div>
     </div>
 
     <section class="card">
       <div class="kv-list">
-        <div class="kv-row"><span style="color:#a16207;font-weight:700;">EMA 20</span><span class="kv-mid">${formatPrice(data.v20)}</span><span class="kv-arrow">${data.price >= data.v20 ? '↗' : '↘'}</span><span class="kv-right">${data.price >= data.v20 ? 'ඉහළින්' : 'පහළින්'} · ${formatPct(data.pct20)}</span></div>
-        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">EMA 50</span><span class="kv-mid">${formatPrice(data.v50)}</span><span class="kv-arrow">${data.price >= data.v50 ? '↗' : '↘'}</span><span class="kv-right">${data.price >= data.v50 ? 'ඉහළින්' : 'පහළින්'} · ${formatPct(data.pct50)}</span></div>
-        <div class="kv-row"><span style="color:#6d28d9;font-weight:700;">EMA 200</span><span class="kv-mid">${formatPrice(data.v200)}</span><span class="kv-arrow">→</span><span class="kv-right">${data.price >= data.v200 ? 'ඉහළින්' : 'පහළින්'} · ${formatPct(data.pct200)}</span></div>
+        <div class="kv-row"><span style="color:#a16207;font-weight:700;">EMA 20</span><span class="kv-mid">${data.v20 != null ? formatPrice(data.v20) : 'N/A'}</span><span class="kv-right">${data.pct20 != null ? formatPct(data.pct20) : '—'}</span></div>
+        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">EMA 50</span><span class="kv-mid">${data.v50 != null ? formatPrice(data.v50) : 'N/A'}</span><span class="kv-right">${data.pct50 != null ? formatPct(data.pct50) : '—'}</span></div>
+        <div class="kv-row"><span style="color:#6d28d9;font-weight:700;">EMA 200</span><span class="kv-mid">${data.v200 != null ? formatPrice(data.v200) : 'N/A'}</span><span class="kv-right">${data.pct200 != null ? formatPct(data.pct200) : '—'}</span></div>
       </div>
     </section>
 
     <section class="card">
       <div class="card-title" style="margin-bottom:4px;">අන්තිම Cross එක</div>
-      <div class="stat-sub" style="font-size:13px;">${data.lastCross.type} · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}</div>
+      <div class="stat-sub" style="font-size:13px;">${data.lastCross ? `${data.lastCross.type} · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}` : 'ලබා ගත් historical candles තුළ EMA 20/50 cross එකක් හමු නොවුණි.'}</div>
     </section>
 
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
 // PAGE 5: ICHIMOKU CLOUD
 // =========================================================================
-export function renderIchimokuPage({ coin, tf, data, layers, isLive }) {
+export function renderIchimokuPage({ coin, tf, data, layers, isLive, isStale }) {
   const pctDiff = (v) => formatPct(((v - data.price) / data.price) * 100);
   return `
     ${renderAnalysisHeader('Ichimoku Cloud', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
     ${renderLayerPills([
@@ -731,7 +727,7 @@ export function renderIchimokuPage({ coin, tf, data, layers, isLive }) {
 
     <section class="chart-card">
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
-      <div class="chart-caption">○ Tenkan, Kijun ${data.t >= data.k ? 'ඉහළට' : 'පහළට'} cross වූ තැන</div>
+      <div class="chart-caption">○ ${data.lastCross ? `${data.lastCross.type} · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}` : 'Tenkan/Kijun cross නොමැත'}</div>
     </section>
 
     <section class="card">
@@ -742,55 +738,44 @@ export function renderIchimokuPage({ coin, tf, data, layers, isLive }) {
       <ul class="insight-list">
         <li><span class="insight-ico">☁</span><span>මිල Cloud එකට ${data.aboveCloud ? 'ඉහළින් (ප්‍රවණතාව ඉහළට)' : (data.belowCloud ? 'පහළින් (ප්‍රවණතාව පහළට)' : 'ඇතුළත (තීරණාත්මක කලාපය)')}</span></li>
         <li><span class="insight-ico ${data.t >= data.k ? 'up' : 'down'}">${data.t >= data.k ? '↗' : '↘'}</span><span>Tenkan ${data.t >= data.k ? '>' : '<'} Kijun (momentum ${data.t >= data.k ? 'ඉහළට' : 'පහළට'})</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>Cloud එක ${data.aboveCloud ? 'පහළින් support එකක්' : 'ඉහළින් resistance එකක්'} විදිහට තියෙනවා</span></li>
       </ul>
     </section>
 
     <div class="grid-2">
       <div class="stat-box">
-        <div class="stat-label">ළඟම Support · Kijun</div>
+        <div class="stat-label">Kijun-sen</div>
         <div class="stat-val up">${formatPrice(data.k)}</div>
-        <div class="stat-sub">${pctDiff(data.k)} ${data.k <= data.price ? 'පහළින්' : 'ඉහළින්'}</div>
+        <div class="stat-sub">${pctDiff(data.k)}</div>
       </div>
       <div class="stat-box">
         <div class="stat-label">Cloud ඉහළ කෙළවර</div>
         <div class="stat-val up">${formatPrice(data.cloudTop)}</div>
-        <div class="stat-sub">${pctDiff(data.cloudTop)} ${data.cloudTop <= data.price ? 'පහළින්' : 'ඉහළින්'}</div>
+        <div class="stat-sub">${pctDiff(data.cloudTop)}</div>
       </div>
     </div>
 
     <section class="card">
       <div class="kv-list">
-        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">Tenkan</span><span class="kv-mid">${formatPrice(data.t)}</span><span class="kv-arrow">${data.price >= data.t ? '↗' : '↘'}</span><span class="kv-right">${data.price >= data.t ? 'ඉහළින්' : 'පහළින්'} · ${pctDiff(data.t)}</span></div>
-        <div class="kv-row"><span style="color:#a16207;font-weight:700;">Kijun</span><span class="kv-mid">${formatPrice(data.k)}</span><span class="kv-arrow">${data.price >= data.k ? '↗' : '↘'}</span><span class="kv-right">${data.price >= data.k ? 'ඉහළින්' : 'පහළින්'} · ${pctDiff(data.k)}</span></div>
-        <div class="kv-row"><span style="color:#15803d;font-weight:700;">Senkou A</span><span class="kv-mid">${formatPrice(data.sA)}</span><span class="kv-arrow">→</span><span class="kv-right">${data.price >= data.sA ? 'ඉහළින්' : 'පහළින්'} · ${pctDiff(data.sA)}</span></div>
-        <div class="kv-row"><span style="color:#15803d;font-weight:700;">Senkou B</span><span class="kv-mid">${formatPrice(data.sB)}</span><span class="kv-arrow">→</span><span class="kv-right">${data.price >= data.sB ? 'ඉහළින්' : 'පහළින්'} · ${pctDiff(data.sB)}</span></div>
-        <div class="kv-row"><span style="color:#6d28d9;font-weight:700;">Chikou</span><span class="kv-mid">${data.chikouBull ? 'මිලට ඉහළින්' : 'මිලට පහළින්'}</span><span class="kv-arrow">${data.chikouBull ? '↗' : '↘'}</span><span class="kv-right ${data.chikouBull ? 'up' : 'down'}">${data.chikouBull ? 'Bullish' : 'Bearish'}</span></div>
+        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">Tenkan</span><span class="kv-mid">${formatPrice(data.t)}</span><span class="kv-right">${pctDiff(data.t)}</span></div>
+        <div class="kv-row"><span style="color:#a16207;font-weight:700;">Kijun</span><span class="kv-mid">${formatPrice(data.k)}</span><span class="kv-right">${pctDiff(data.k)}</span></div>
+        <div class="kv-row"><span style="color:#15803d;font-weight:700;">Senkou A</span><span class="kv-mid">${formatPrice(data.sA)}</span><span class="kv-right">${pctDiff(data.sA)}</span></div>
+        <div class="kv-row"><span style="color:#15803d;font-weight:700;">Senkou B</span><span class="kv-mid">${formatPrice(data.sB)}</span><span class="kv-right">${pctDiff(data.sB)}</span></div>
+        <div class="kv-row"><span style="color:#6d28d9;font-weight:700;">Chikou</span><span class="kv-mid">${data.chikouBull == null ? 'N/A' : (data.chikouBull ? 'මිලට ඉහළින්' : 'මිලට පහළින්')}</span><span class="kv-right ${data.chikouBull ? 'up' : 'down'}">${data.chikouBull == null ? '—' : (data.chikouBull ? 'Bullish' : 'Bearish')}</span></div>
       </div>
     </section>
 
-    <section class="card">
-      <div class="card-title" style="margin-bottom:4px;">අන්තිම සංඥාව</div>
-      <div class="stat-sub" style="font-size:13px;">${data.lastCross.type} · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}</div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">මුල් වතාවද? මෙහෙම බලන්න</div>
-      <div class="guide-box" style="margin-bottom:7px;">මිල Cloud එකට ඉහළ නම් Long bias</div>
-      <div class="guide-box">Cloud එක තද (thick) නම් support/resistance ශක්තිමත්</div>
-    </section>
-
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
-// PAGE 6: RSI (14)
+// PAGE 6: RSI (14) — Bullish & Bearish Divergence
 // =========================================================================
-export function renderRSIPage({ coin, tf, data, layers, isLive }) {
+export function renderRSIPage({ coin, tf, data, layers, isLive, isStale }) {
   const r = Math.round(data.current);
   return `
     ${renderAnalysisHeader('RSI (14)', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
     ${renderLayerPills([
@@ -801,7 +786,7 @@ export function renderRSIPage({ coin, tf, data, layers, isLive }) {
 
     <section class="chart-card">
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
-      <div class="chart-caption">○ ${data.divergence.type === 'Bullish' ? 'Bullish divergence: මිල පහළ low එකක්, RSI ඉහළ low එකක්' : 'RSI 70 Overbought / 30 Oversold කලාප'}</div>
+      <div class="chart-caption">○ ${data.divergence ? `${data.divergence.type} RSI divergence detected (${data.divergence.candlesAgo} candles ago)` : 'RSI 70 Overbought / 30 Oversold කලාප'}</div>
     </section>
 
     <section class="card">
@@ -810,9 +795,9 @@ export function renderRSIPage({ coin, tf, data, layers, isLive }) {
         <span class="badge badge-${data.badgeType}">${data.badge}</span>
       </div>
       <ul class="insight-list">
-        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>RSI ${r} (${r > 70 ? '70ට ඉහළින් — overbought' : (r < 30 ? '30ට පහළින් — oversold' : '30 සහ 70 අතර, overbought/oversold නෑ')})</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>RSI ${r} (${r >= 70 ? 'Overbought' : (r <= 30 ? 'Oversold' : '30 සහ 70 අතර')})</span></li>
         <li><span class="insight-ico ${r >= 50 ? 'up' : 'down'}">${r >= 50 ? '↗' : '↘'}</span><span>RSI 50 ට ${r >= 50 ? 'ඉහළයි (momentum ඉහළට)' : 'පහළයි (momentum පහළට)'}</span></li>
-        <li><span class="insight-ico">⇄</span><span>${data.divergence.type === 'Bullish' ? `${tf} candles ${data.divergence.candlesAgo}කට පෙර Bullish divergence එකක් ආවා` : 'දැන් ප්‍රබල divergence එකක් පෙන්වන්නේ නැත'}</span></li>
+        <li><span class="insight-ico">⇄</span><span>${data.divergence ? `${data.divergence.type} Divergence detected (${tf} candles ${data.divergence.candlesAgo}කට පෙර)` : 'දැන් confirmed RSI divergence එකක් නොමැත'}</span></li>
       </ul>
     </section>
 
@@ -837,24 +822,14 @@ export function renderRSIPage({ coin, tf, data, layers, isLive }) {
       </div>
     </section>
 
-    <section class="card">
-      <div class="card-title" style="margin-bottom:4px;">අන්තිම Divergence</div>
-      <div class="stat-sub" style="font-size:13px;">${data.divergence.type === 'Bullish' ? 'Bullish · මිල පහළ low එකක් හැදුවා, RSI ඉහළ low එකක් හැදුවා.' : 'ප්‍රබල reversal divergence එකක් තවම confirm වී නැත.'}</div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">මුල් වතාවද? මෙහෙම බලන්න</div>
-      <div class="guide-box">RSI &gt; 70 නම් overbought (මිල පහළට එන්න පුළුවන්), &lt; 30 නම් oversold (මිල ඉහළට එන්න පුළුවන්)</div>
-    </section>
-
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
 // PAGE 7: MACD (12, 26, 9)
 // =========================================================================
-export function renderMACDPage({ coin, tf, data, layers, isLive }) {
+export function renderMACDPage({ coin, tf, data, layers, isLive, isStale }) {
   const fmtM = (v) => {
     const abs = Math.abs(v);
     if (abs >= 10) return v.toFixed(1);
@@ -863,6 +838,7 @@ export function renderMACDPage({ coin, tf, data, layers, isLive }) {
   };
   return `
     ${renderAnalysisHeader('MACD (12, 26, 9)', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
     ${renderLayerPills([
@@ -873,7 +849,7 @@ export function renderMACDPage({ coin, tf, data, layers, isLive }) {
 
     <section class="chart-card">
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
-      <div class="chart-caption">○ ${data.lastCross.type} crossover: MACD, Signal line එකට ${data.lastCross.type === 'Bullish' ? 'ඉහළට' : 'පහළට'} cross වූ තැන</div>
+      <div class="chart-caption">○ ${data.lastCross ? `${data.lastCross.type} crossover · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}` : 'මෑත කාලීන crossover එකක් නොමැත'}</div>
     </section>
 
     <section class="card">
@@ -884,7 +860,7 @@ export function renderMACDPage({ coin, tf, data, layers, isLive }) {
       <ul class="insight-list">
         <li><span class="insight-ico ${data.bullish ? 'up' : 'down'}">${data.bullish ? '↗' : '↘'}</span><span>MACD, Signal line එකට ${data.bullish ? 'ඉහළින් (momentum ඉහළට)' : 'පහළින් (momentum පහළට)'}</span></li>
         <li><span class="insight-ico ${data.h >= 0 ? 'up' : 'down'}">▮</span><span>Histogram ${data.h >= 0 ? 'කොළ' : 'රතු'} පාටයි, ${data.histGrowing ? 'වැඩි වෙමින් පවතී' : 'අඩු වෙමින් පවතී'}</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>MACD, zero line එකටත් ${data.aboveZero ? 'ඉහළින් (දිගුකාලීන bias ඉහළට)' : 'පහළින් (දිගුකාලීන bias පහළට)'}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>MACD, zero line එකටත් ${data.aboveZero ? 'ඉහළින්' : 'පහළින්'}</span></li>
       </ul>
     </section>
 
@@ -901,37 +877,20 @@ export function renderMACDPage({ coin, tf, data, layers, isLive }) {
       </div>
     </div>
 
-    <section class="card">
-      <div class="kv-list">
-        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">MACD</span><span class="kv-mid">${fmtM(data.m)}</span><span class="kv-arrow">${data.bullish ? '↗' : '↘'}</span><span class="kv-right">${data.bullish ? 'ඉහළට' : 'පහළට'}</span></div>
-        <div class="kv-row"><span style="color:#a16207;font-weight:700;">Signal</span><span class="kv-mid">${fmtM(data.s)}</span><span class="kv-arrow">${data.aboveZero ? '↗' : '↘'}</span><span class="kv-right">${data.aboveZero ? 'ඉහළට' : 'පහළට'}</span></div>
-        <div class="kv-row"><span style="color:#15803d;font-weight:700;">Histogram</span><span class="kv-mid">${data.h >= 0 ? '+' : ''}${fmtM(data.h)}</span><span class="kv-arrow">→</span><span class="kv-right">${data.histGrowing ? 'වැඩි වෙනවා' : 'අඩු වෙනවා'}</span></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:4px;">අන්තිම Crossover එක</div>
-      <div class="stat-sub" style="font-size:13px;">${data.lastCross.type} · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}</div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">මුල් වතාවද? මෙහෙම බලන්න</div>
-      <div class="guide-box">MACD, Signal line එක ඉහළට කැපුවොත් Bullish සංඥාවක්. පහළට කැපුවොත් Bearish සංඥාවක්.</div>
-    </section>
-
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
 // PAGE 8: BOLLINGER BANDS (20, 2)
 // =========================================================================
-export function renderBollingerPage({ coin, tf, data, layers, isLive }) {
+export function renderBollingerPage({ coin, tf, data, layers, isLive, isStale }) {
   const pctU = ((data.u - data.price) / data.price) * 100;
   const pctL = ((data.l - data.price) / data.price) * 100;
   const pctM = ((data.m - data.price) / data.price) * 100;
   return `
     ${renderAnalysisHeader('Bollinger Bands (20, 2)', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
     ${renderLayerPills([
@@ -951,9 +910,9 @@ export function renderBollingerPage({ coin, tf, data, layers, isLive }) {
         <span class="badge badge-${data.badgeType}">${data.badge}</span>
       </div>
       <ul class="insight-list">
-        <li><span class="insight-ico">↔</span><span>${data.expanding ? 'Bands හැකිලිලා (Squeeze) තිබුණා, දැන් ආයෙත් ඇරෙනවා' : 'Bands හැකිලිලා (Squeeze) — ලොකු move එකක් ළඟයි'}</span></li>
-        <li><span class="insight-ico ${data.price >= data.m ? 'up' : 'down'}">${data.price >= data.m ? '↗' : '↘'}</span><span>මිල Middle band එකට ${data.price >= data.m ? 'ඉහළින් (momentum ඉහළට)' : 'පහළින් (momentum පහළට)'}</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>Volatility (Bandwidth ${data.bandwidth.toFixed(1)}%)</span></li>
+        <li><span class="insight-ico">↔</span><span>${data.expanding ? 'Bands ඇරෙමින් පවතී' : 'Bands හැකිලිලා (Squeeze)'}</span></li>
+        <li><span class="insight-ico ${data.price >= data.m ? 'up' : 'down'}">${data.price >= data.m ? '↗' : '↘'}</span><span>මිල Middle band එකට ${data.price >= data.m ? 'ඉහළින්' : 'පහළින්'}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>Bandwidth: ${data.bandwidth.toFixed(1)}% · %B: ${data.pctB.toFixed(2)}</span></li>
       </ul>
     </section>
 
@@ -961,44 +920,35 @@ export function renderBollingerPage({ coin, tf, data, layers, isLive }) {
       <div class="stat-box">
         <div class="stat-label">Upper band</div>
         <div class="stat-val down">${formatPrice(data.u)}</div>
-        <div class="stat-sub">${formatPct(pctU)} ඉහළින්</div>
+        <div class="stat-sub">${formatPct(pctU)}</div>
       </div>
       <div class="stat-box">
         <div class="stat-label">Lower band</div>
         <div class="stat-val up">${formatPrice(data.l)}</div>
-        <div class="stat-sub">${formatPct(pctL)} පහළින්</div>
+        <div class="stat-sub">${formatPct(pctL)}</div>
       </div>
     </div>
 
     <section class="card">
       <div class="kv-list">
         <div class="kv-row"><span style="color:#a16207;font-weight:700;">Middle (SMA 20)</span><span class="kv-mid">${formatPrice(data.m)}</span><span class="kv-right">${formatPct(pctM)}</span></div>
-        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">Bandwidth</span><span class="kv-mid">${data.bandwidth.toFixed(1)}%</span><span class="kv-right">${data.expanding ? 'ඉහළ යනවා' : 'හැකිලෙනවා'}</span></div>
-        <div class="kv-row"><span style="color:#6d28d9;font-weight:700;">%B</span><span class="kv-mid">${data.pctB.toFixed(2)}</span><span class="kv-right">${data.pctB > 0.7 ? 'Upper එක ළඟයි' : (data.pctB < 0.3 ? 'Lower එක ළඟයි' : 'මැද')}</span></div>
+        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">Bandwidth</span><span class="kv-mid">${data.bandwidth.toFixed(1)}%</span><span class="kv-right">${data.expanding ? 'Expanding' : 'Compressing'}</span></div>
+        <div class="kv-row"><span style="color:#6d28d9;font-weight:700;">%B</span><span class="kv-mid">${data.pctB.toFixed(2)}</span><span class="kv-right">${data.pctB > 0.7 ? 'Upper' : (data.pctB < 0.3 ? 'Lower' : 'Mid')}</span></div>
       </div>
     </section>
 
-    <section class="card">
-      <div class="card-title" style="margin-bottom:4px;">අන්තිම Squeeze එක</div>
-      <div class="stat-sub" style="font-size:13px;">Bandwidth ${data.minBw.toFixed(1)}% (candles 35ක අඩුම අගය). ${formatCandlesAgoSi(data.squeezeAgo, tf)} අවසන් වුණා.</div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">මුල් වතාවද? මෙහෙම බලන්න</div>
-      <div class="guide-box">Bands හැකිලුණාම ලොකු move එකක් එන්න පුළුවන්, දිශාව කලින් කියන්න බෑ — breakout candle එක close වෙනකම් ඉන්න.</div>
-    </section>
-
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
 // PAGE 9: VOLUME PROFILE (VPVR) & VWAP
 // =========================================================================
-export function renderVPVRPage({ coin, tf, data, layers, isLive }) {
+export function renderVPVRPage({ coin, tf, data, layers, isLive, isStale }) {
   const pct = (v) => formatPct(((v - data.price) / data.price) * 100);
   return `
     ${renderAnalysisHeader('Volume Profile and VWAP', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
     ${renderLayerPills([
@@ -1010,7 +960,7 @@ export function renderVPVRPage({ coin, tf, data, layers, isLive }) {
     <section class="chart-card">
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-legend">
-        <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> POC (වැඩිම volume)</span>
+        <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> POC</span>
         <span class="legend-item"><span class="legend-line" style="background:#7c3aed"></span> VWAP</span>
         <span class="legend-item"><span class="legend-line" style="background:#3b82f6"></span> Value Area</span>
       </div>
@@ -1023,8 +973,8 @@ export function renderVPVRPage({ coin, tf, data, layers, isLive }) {
       </div>
       <ul class="insight-list">
         <li><span class="insight-ico ${data.price >= data.poc ? 'up' : 'down'}">${data.price >= data.poc ? '↗' : '↘'}</span><span>මිල POC (${formatPrice(data.poc)}) එකට ${data.price >= data.poc ? 'ඉහළින්' : 'පහළින්'}</span></li>
-        <li><span class="insight-ico ${data.price >= data.currentVwap ? 'up' : 'down'}">${data.price >= data.currentVwap ? '↗' : '↘'}</span><span>මිල VWAP එකට ${data.price >= data.currentVwap ? 'ඉහළින් (සාමාන්‍ය ගනුදෙනු මිලට වඩා ඉහළයි)' : 'පහළින් (සාමාන්‍ය ගනුදෙනු මිලට වඩා පහළයි)'}</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>Value Area: ${formatPrice(data.val)} සිට ${formatPrice(data.vah)} දක්වා</span></li>
+        <li><span class="insight-ico ${data.price >= data.currentVwap ? 'up' : 'down'}">${data.price >= data.currentVwap ? '↗' : '↘'}</span><span>මිල VWAP (${formatPrice(data.currentVwap)}) එකට ${data.price >= data.currentVwap ? 'ඉහළින්' : 'පහළින්'}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◦</span><span>Value Area (70%): ${formatPrice(data.val)} – ${formatPrice(data.vah)}</span></li>
       </ul>
     </section>
 
@@ -1032,44 +982,26 @@ export function renderVPVRPage({ coin, tf, data, layers, isLive }) {
       <div class="stat-box">
         <div class="stat-label">POC</div>
         <div class="stat-val" style="color:#a16207">${formatPrice(data.poc)}</div>
-        <div class="stat-sub">${pct(data.poc)} ${data.poc <= data.price ? 'පහළින්' : 'ඉහළින්'}</div>
+        <div class="stat-sub">${pct(data.poc)}</div>
       </div>
       <div class="stat-box">
         <div class="stat-label">VWAP</div>
         <div class="stat-val" style="color:#6d28d9">${formatPrice(data.currentVwap)}</div>
-        <div class="stat-sub">${pct(data.currentVwap)} ${data.currentVwap <= data.price ? 'පහළින්' : 'ඉහළින්'}</div>
+        <div class="stat-sub">${pct(data.currentVwap)}</div>
       </div>
     </div>
 
-    <section class="card">
-      <div class="kv-list">
-        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">VAH</span><span class="kv-mid">${formatPrice(data.vah)}</span><span class="kv-right">${pct(data.vah)} ${data.vah >= data.price ? 'ඉහළින්' : 'පහළින්'}</span></div>
-        <div class="kv-row"><span style="color:#a16207;font-weight:700;">POC</span><span class="kv-mid">${formatPrice(data.poc)}</span><span class="kv-right">${pct(data.poc)} ${data.poc >= data.price ? 'ඉහළින්' : 'පහළින්'}</span></div>
-        <div class="kv-row"><span style="color:#1d4ed8;font-weight:700;">VAL</span><span class="kv-mid">${formatPrice(data.val)}</span><span class="kv-right">${pct(data.val)} ${data.val >= data.price ? 'ඉහළින්' : 'පහළින්'}</span></div>
-        <div class="kv-row"><span style="color:#6d28d9;font-weight:700;">VWAP</span><span class="kv-mid">${formatPrice(data.currentVwap)}</span><span class="kv-right">${pct(data.currentVwap)} ${data.currentVwap >= data.price ? 'ඉහළින්' : 'පහළින්'}</span></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:4px;">Value Area (volume එකෙන් 70%)</div>
-      <div class="stat-sub" style="font-size:13px;">${formatPrice(data.val)} සිට ${formatPrice(data.vah)} දක්වා. මිල VAH එක පැන්නොත් Value Area එකෙන් එළියට breakout එකක්.</div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">මුල් වතාවද? මෙහෙම බලන්න</div>
-      <div class="guide-box">POC = වැඩිම volume එකක් trade වුණු මිල, support/resistance විදිහට වැඩ කරනවා.</div>
-    </section>
-
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
 
 // =========================================================================
 // PAGE 10: FIBONACCI RETRACEMENT & EXTENSION
 // =========================================================================
-export function renderFibPage({ coin, tf, data, isLive }) {
+export function renderFibPage({ coin, tf, data, isLive, isStale }) {
   return `
     ${renderAnalysisHeader('Fibonacci', 'Closed candles only')}
+    ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
 
@@ -1083,8 +1015,10 @@ export function renderFibPage({ coin, tf, data, isLive }) {
     </section>
 
     <section class="card">
-      <div class="card-title" style="margin-bottom:4px;">Fibonacci retracement and extension</div>
-      <div class="stat-sub" style="margin-bottom:12px;">Swing low to swing high Fib. 0.618 (Golden Pocket) is the best pullback buy zone. Extension = next target.</div>
+      <div class="card-title-row">
+        <div class="card-title">Fibonacci retracement and extension</div>
+        <span class="badge ${data.bullishImpulse ? 'badge-green' : 'badge-red'}">${data.bullishImpulse ? 'Bullish Impulse' : 'Bearish Impulse'}</span>
+      </div>
 
       <div class="grid-2" style="margin-bottom:14px;">
         <div class="stat-box-soft"><div class="stat-label">Swing low</div><div class="stat-val" style="font-size:18px;">${formatPrice(data.swingLow)}</div></div>
@@ -1112,10 +1046,8 @@ export function renderFibPage({ coin, tf, data, isLive }) {
           </div>
         `).join('')}
       </div>
-
-      <div class="stat-sub" style="margin-top:10px;">Fib levels auto-update when swing high/low changes.</div>
     </section>
 
-    ${pageFooter(isLive)}
+    ${pageFooter(isLive, isStale)}
   `;
 }
