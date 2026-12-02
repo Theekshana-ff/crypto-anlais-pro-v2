@@ -324,7 +324,7 @@ export async function fetchCryptoNews() {
 
   const sources = [
     async () => {
-      const r = await fetchWithBackoff('/api/news', 6500, 1);
+      const r = await fetchWithBackoff('/api/news', 9000, 1);
       if (r && r.ok && Array.isArray(r.news) && r.news.length) return { items: r.news, source: r.source || 'Live News' };
       throw new Error(r?.error || 'Proxy news unavailable');
     },
