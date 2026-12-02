@@ -1,0 +1,25 @@
+{
+  "name": "crypto-anlais-pro",
+  "version": "2.0.0",
+  "description": "CryptoAnlais Pro v2 — Complete 10-Method Crypto Technical Analysis Web App with Live Coin Auto-Detect, 4-Tier Coin Logos, Interactive OHLC Crosshair & Sinhala Insights (Vercel, GitHub & Termux Ready)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "keywords": [
+    "crypto",
+    "technical-analysis",
+    "smc",
+    "ict",
+    "vpvr",
+    "fibonacci",
+    "binance",
+    "vercel",
+    "termux"
+  ],
+  "license": "MIT"
+}
