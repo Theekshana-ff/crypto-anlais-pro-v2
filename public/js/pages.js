@@ -620,6 +620,15 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
       </div>
       ${data.setup.status === 'NO TRADE' ? `
         <div class="info-note"><span class="info-ico">i</span><span><b>NO TRADE:</b> ${escapeHtml(data.setup.reason)}</span></div>
+        ${data.setup.reference ? `
+          <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">Reference Levels (${data.setup.reference.direction} · Not Confirmed — Wait for Alignment)</div>
+          <div class="grid-2" style="opacity:0.82;">
+            <div class="stat-box-soft"><div class="stat-label">Ref Entry Zone</div><div class="stat-val-sm">${formatPrice(data.setup.reference.entryLow)} – ${formatPrice(data.setup.reference.entryHigh)}</div></div>
+            <div class="stat-box-soft"><div class="stat-label">Ref Stop Loss</div><div class="stat-val-sm down">${formatPrice(data.setup.reference.stopLoss)}</div></div>
+            <div class="stat-box-soft"><div class="stat-label">Ref TP1 / TP2</div><div class="stat-val-sm up">${formatPrice(data.setup.reference.tp1)} / ${formatPrice(data.setup.reference.tp2)}</div></div>
+            <div class="stat-box-soft"><div class="stat-label">Ref RR (TP1 / TP2)</div><div class="stat-val-sm">1:${data.setup.reference.rr1} / 1:${data.setup.reference.rr2}</div></div>
+          </div>
+        ` : ''}
       ` : `
         <div class="grid-2">
           <div class="stat-box-soft"><div class="stat-label">Entry Zone (${data.setup.status})</div><div class="stat-val-sm">${formatPrice(data.setup.entryLow)} – ${formatPrice(data.setup.entryHigh)}</div></div>
@@ -648,11 +657,11 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         </div>
         <div class="calc-field">
           <label>Entry Price</label>
-          <input id="rc-entry" type="number" step="any" class="calc-input" value="${data.setup.entryMid ? Number(data.setup.entryMid.toFixed(6)) : Number(data.price.toFixed(6))}" />
+          <input id="rc-entry" type="number" step="any" class="calc-input" value="${(data.setup.entryMid || data.setup.reference?.entryMid) ? Number((data.setup.entryMid || data.setup.reference.entryMid).toFixed(6)) : Number(data.price.toFixed(6))}" />
         </div>
         <div class="calc-field">
           <label>Stop Loss Price</label>
-          <input id="rc-sl" type="number" step="any" class="calc-input" value="${data.setup.stopLoss ? Number(data.setup.stopLoss.toFixed(6)) : Number((data.price * 0.98).toFixed(6))}" />
+          <input id="rc-sl" type="number" step="any" class="calc-input" value="${(data.setup.stopLoss || data.setup.reference?.stopLoss) ? Number((data.setup.stopLoss || data.setup.reference.stopLoss).toFixed(6)) : Number((data.price * 0.98).toFixed(6))}" />
         </div>
       </div>
       <div class="grid-2" id="rc-output">

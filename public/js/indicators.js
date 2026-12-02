@@ -508,6 +508,7 @@ export function analyzeSMC(candles, mtfMap = {}) {
       tp2: null,
       rr1: null,
       rr2: null,
+      reference: bestCandidate.geometryValid ? bestCandidate : null,
       checks: bestCandidate.checks
     };
   }
