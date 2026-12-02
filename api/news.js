@@ -153,6 +153,33 @@ async function fetchRss(name, url) {
   return { source: name, news: items };
 }
 
+
+async function fetchCryptoCurrencyCv() {
+  const raw = await fetchText('https://cryptocurrency.cv/api/news?limit=12', 4500);
+  const data = JSON.parse(raw);
+  const list = Array.isArray(data?.articles) ? data.articles : (Array.isArray(data) ? data : []);
+  const items = list
+    .filter(n => n && n.title && isSafeHttpUrl(n.link || n.url))
+    .slice(0, 12)
+    .map(n => {
+      const url = (n.link || n.url).trim();
+      const pubRaw = n.pubDate || n.publishedAt || n.date;
+      const pubTs = pubRaw ? Math.floor(Date.parse(pubRaw) / 1000) : Math.floor(Date.now() / 1000);
+      return {
+        id: url,
+        title: String(n.title).trim(),
+        body: stripTags(n.description || n.summary || '').slice(0, 170),
+        url,
+        source: String(n.source || n.sourceName || 'Crypto News').trim(),
+        published_on: Number.isFinite(pubTs) ? pubTs : Math.floor(Date.now() / 1000),
+        categories: detectCoinTag(n.title),
+        imageurl: isSafeHttpUrl(n.image || n.imageUrl || n.thumbnail) ? String(n.image || n.imageUrl || n.thumbnail).trim() : ''
+      };
+    });
+  if (!items.length) throw new Error('cryptocurrency.cv empty');
+  return { source: 'Live Aggregator', news: items };
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=180, stale-while-revalidate=120');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -164,6 +191,7 @@ module.exports = async function handler(req, res) {
   // Race all authentic live news sources in parallel — fastest valid feed wins in <1.5s!
   try {
     const result = await Promise.any([
+      fetchCryptoCurrencyCv(),
       fetchCoinMarketCap(),
       fetchCryptoCompare(),
       fetchRss('Cointelegraph', 'https://cointelegraph.com/rss'),
