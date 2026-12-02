@@ -268,3 +268,221 @@ body.dark .badge-gray { background: #334155; color: #e2e8f0; }
   color: var(--text);
   margin-bottom: 3px;
 }
+
+/* =====================================================================
+   v2.2 Pro Upgrades: Watchlist, Confluence, Risk Calc, Alerts, Scanner, Zoom
+   ===================================================================== */
+.star-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--text-muted);
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.star-btn.starred {
+  color: #f59e0b;
+  border-color: #fcd34d;
+  background: #fefce8;
+}
+body.dark .star-btn.starred {
+  background: rgba(245, 158, 11, 0.18);
+}
+
+.chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+.zoom-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+.zoom-btn {
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card-soft);
+  color: var(--text-sec);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.zoom-btn:hover {
+  border-color: var(--blue-border);
+  color: var(--blue);
+}
+
+.ws-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  margin-right: 4px;
+  animation: pulseDot 1.6s infinite;
+}
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.conf-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--border-soft);
+  margin: 8px 0 10px;
+}
+.conf-seg-bull { background: var(--green); }
+.conf-seg-neut { background: #9ca3af; }
+.conf-seg-bear { background: var(--red); }
+
+.conf-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.conf-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--card-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.calc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.calc-field label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+.calc-input {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--card-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+.calc-input:focus {
+  border-color: var(--blue);
+}
+
+.tz-toggle-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--blue-border);
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.alert-form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.alert-btn {
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: none;
+  background: var(--blue);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.alert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--card-soft);
+  border: 1px solid var(--border-soft);
+  font-size: 12.5px;
+  margin-top: 6px;
+}
+.alert-del {
+  background: none;
+  border: none;
+  color: var(--red);
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.toast-container {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 320px;
+}
+.toast {
+  background: var(--card);
+  border: 1px solid var(--blue);
+  border-left: 4px solid var(--blue);
+  border-radius: 12px;
+  padding: 10px 13px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18);
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.scanner-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.scanner-table th, .scanner-table td {
+  padding: 9px 7px;
+  border-bottom: 1px solid var(--border-soft);
+  text-align: left;
+}
+.scanner-table th {
+  font-weight: 700;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+.scanner-table tbody tr {
+  cursor: pointer;
+}
+.scanner-table tbody tr:hover {
+  background: var(--blue-soft);
+}
