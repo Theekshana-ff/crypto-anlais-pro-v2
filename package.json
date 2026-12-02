@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.2.0",
-  "description": "CryptoAnlais Pro v2.2 — 10-Method Crypto Technical Analysis Web App with Confluence Score, Watchlist, Risk Calculator, SLST Kill Zones, WebSocket Live Price, Alerts, Market Scanner, Chart Zoom/Pan & PWA",
+  "version": "2.3.0",
+  "description": "CryptoAnlais Pro v2.3 — Risk-Aware Multi-Timeframe Crypto Technical Analysis Platform with Entry Proximity Engine, ATR SL/TP, Weighted Confluence, Rule-Based Intelligence & Walk-Forward Backtester",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -18,6 +18,7 @@
     "ict",
     "vpvr",
     "fibonacci",
+    "backtesting",
     "binance",
     "pwa",
     "vercel",

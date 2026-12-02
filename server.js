@@ -19,16 +19,27 @@ const MIME = {
   '.webp': 'image/webp'
 };
 
-const VALID_INTERVALS = new Set(['15m', '1h', '4h', '1d']);
+const VALID_INTERVALS = new Set(['5m', '15m', '1h', '4h', '1d']);
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
+const IP_REGEX = /^[0-9a-fA-F:.]{3,45}$/;
 
-// Simple sliding-window in-memory rate limiter for /api/*
+// Sliding-window in-memory rate limiter for /api/*
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX = 120;
+const RATE_LIMIT_MAX = 140;
 const rateStore = new Map();
 
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string') {
+    const candidate = xff.split(',')[0].trim();
+    if (IP_REGEX.test(candidate)) return candidate;
+  }
+  const remote = String(req.socket?.remoteAddress || 'local').replace(/^::ffff:/, '');
+  return IP_REGEX.test(remote) ? remote : 'local';
+}
+
 function checkRateLimit(req, res) {
-  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local').split(',')[0].trim();
+  const ip = getClientIp(req);
   const now = Date.now();
   let bucket = rateStore.get(ip);
   if (!bucket || now - bucket.start > RATE_LIMIT_WINDOW_MS) {
@@ -72,12 +83,69 @@ function isSafeHttpUrl(rawUrl) {
   }
 }
 
-function fetchJson(url, timeoutMs = 7500) {
+function stripTags(str) {
+  return String(str || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseRssItems(xml, sourceName) {
+  const items = [];
+  const matches = xml.match(/<item[\s\S]*?<\/item>/gi) || [];
+  for (const block of matches.slice(0, 10)) {
+    const titleM = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const linkM = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
+    const descM = block.match(/<description[^>]*>([\s\S]*?)<\/description>/i);
+    const dateM = block.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i);
+
+    const title = stripTags(titleM ? titleM[1] : '');
+    const url = stripTags(linkM ? linkM[1] : '');
+    const body = stripTags(descM ? descM[1] : '').slice(0, 170);
+    const pubTs = dateM ? Math.floor(Date.parse(stripTags(dateM[1])) / 1000) : Math.floor(Date.now() / 1000);
+
+    if (title && isSafeHttpUrl(url)) {
+      let cat = 'BTC';
+      const uTitle = title.toUpperCase();
+      if (uTitle.includes('ETH') || uTitle.includes('ETHEREUM')) cat = 'ETH';
+      else if (uTitle.includes('SOL') || uTitle.includes('SOLANA')) cat = 'SOL';
+      else if (uTitle.includes('XRP') || uTitle.includes('RIPPLE')) cat = 'XRP';
+      else if (uTitle.includes('BNB')) cat = 'BNB';
+
+      items.push({
+        id: url,
+        title,
+        body,
+        url,
+        source: sourceName,
+        published_on: Number.isFinite(pubTs) ? pubTs : Math.floor(Date.now() / 1000),
+        categories: cat,
+        imageurl: ''
+      });
+    }
+  }
+  return items;
+}
+
+function fetchRaw(url, timeoutMs = 7500) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
-      headers: { 'User-Agent': 'CryptoAnlaisPro/2.1', 'Accept': 'application/json' },
+      headers: { 'User-Agent': 'CryptoAnlaisPro/2.3', 'Accept': 'application/json, application/rss+xml, text/xml' },
       timeout: timeoutMs
     }, (res) => {
+      if (res.statusCode === 429 || res.statusCode === 418) {
+        const retryAfter = parseInt(res.headers['retry-after'] || '2', 10);
+        res.resume();
+        const err = new Error(`RATE_LIMIT_${res.statusCode}`);
+        err.retryAfterMs = Math.min(Math.max(retryAfter, 1), 10) * 1000;
+        return reject(err);
+      }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         res.resume();
         return reject(new Error(`HTTP ${res.statusCode}`));
@@ -90,28 +158,27 @@ function fetchJson(url, timeoutMs = 7500) {
           reject(new Error('Response too large'));
         }
       });
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); }
-        catch (e) { reject(e); }
-      });
+      res.on('end', () => resolve(data));
     });
     req.on('error', reject);
     req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
   });
 }
 
-async function fetchWithRetry(urls, validator, retriesPerUrl = 1) {
+async function fetchJsonWithBackoff(urls, validator, retriesPerUrl = 2) {
   let lastErr;
   for (const u of urls) {
     for (let attempt = 0; attempt <= retriesPerUrl; attempt++) {
       try {
-        const data = await fetchJson(u, 7500);
+        const raw = await fetchRaw(u, 7500);
+        const data = JSON.parse(raw);
         if (!validator || validator(data)) return data;
         throw new Error('Upstream validation failed');
       } catch (e) {
         lastErr = e;
         if (attempt < retriesPerUrl) {
-          await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
+          const delay = e.retryAfterMs || (300 * Math.pow(2, attempt));
+          await new Promise(r => setTimeout(r, delay));
         }
       }
     }
@@ -131,6 +198,7 @@ function validateKlineRow(k) {
   if (![openTime, open, high, low, close, vol, closeTime].every(Number.isFinite)) return false;
   if (open <= 0 || high <= 0 || low <= 0 || close <= 0 || vol < 0) return false;
   if (high < Math.max(open, close) || low > Math.min(open, close)) return false;
+  if (closeTime < openTime) return false;
   return true;
 }
 
@@ -157,12 +225,12 @@ const server = http.createServer(async (req, res) => {
     if (!checkRateLimit(req, res)) return;
   }
 
-  // 1. Live Crypto News Proxy (CryptoCompare)
+  // 1. Live Crypto News Proxy (CryptoCompare + authentic live RSS fallback)
   if (pathname === '/api/news') {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=180');
     try {
-      const data = await fetchWithRetry(
+      const data = await fetchJsonWithBackoff(
         ['https://min-api.cryptocompare.com/data/v2/news/?lang=EN'],
         (d) => d && Array.isArray(d.Data) && d.Data.length > 0,
         1
@@ -180,21 +248,41 @@ const server = http.createServer(async (req, res) => {
           categories: String(n.categories || 'BTC').split('|')[0].trim() || 'BTC',
           imageurl: isSafeHttpUrl(n.imageurl) ? n.imageurl.trim() : ''
         }));
-      res.writeHead(200);
-      res.end(JSON.stringify({ ok: true, source: 'cryptocompare', fetchedAt: Date.now(), news: items }));
-    } catch (_) {
-      res.writeHead(502);
-      res.end(JSON.stringify({ ok: false, source: 'cryptocompare', error: 'Live crypto news unavailable', news: [] }));
+      if (items.length > 0) {
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, source: 'cryptocompare', fetchedAt: Date.now(), news: items }));
+        return;
+      }
+    } catch (_) {}
+
+    const rssSources = [
+      { name: 'Cointelegraph', url: 'https://cointelegraph.com/rss' },
+      { name: 'CoinDesk', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/' },
+      { name: 'Decrypt', url: 'https://decrypt.co/feed' }
+    ];
+    for (const src of rssSources) {
+      try {
+        const xml = await fetchRaw(src.url, 6000);
+        const items = parseRssItems(xml, src.name);
+        if (items.length > 0) {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, source: src.name, fetchedAt: Date.now(), news: items }));
+          return;
+        }
+      } catch (_) {}
     }
+
+    res.writeHead(502);
+    res.end(JSON.stringify({ ok: false, source: 'none', error: 'Live crypto news unavailable', news: [] }));
     return;
   }
 
-  // 2. Live Binance 24h Tickers Proxy (All USDT Coins)
+  // 2. Live Binance 24h Tickers Proxy
   if (pathname === '/api/tickers') {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=20');
     try {
-      const data = await fetchWithRetry([
+      const data = await fetchJsonWithBackoff([
         'https://data-api.binance.vision/api/v3/ticker/24hr',
         'https://api.binance.com/api/v3/ticker/24hr',
         'https://api1.binance.com/api/v3/ticker/24hr'
@@ -236,7 +324,7 @@ const server = http.createServer(async (req, res) => {
     const rawInterval = (urlObj.searchParams.get('interval') || '4h').toLowerCase().trim();
     if (!VALID_INTERVALS.has(rawInterval)) {
       res.writeHead(400);
-      res.end(JSON.stringify({ ok: false, error: 'Invalid interval parameter. Allowed: 15m, 1h, 4h, 1d.' }));
+      res.end(JSON.stringify({ ok: false, error: 'Invalid interval parameter. Allowed: 5m, 15m, 1h, 4h, 1d.' }));
       return;
     }
 
@@ -244,14 +332,14 @@ const server = http.createServer(async (req, res) => {
     const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 50), 500) : 250;
 
     try {
-      const data = await fetchWithRetry([
+      const data = await fetchJsonWithBackoff([
         `https://data-api.binance.vision/api/v3/klines?symbol=${rawSymbol}&interval=${rawInterval}&limit=${limit}`,
         `https://api.binance.com/api/v3/klines?symbol=${rawSymbol}&interval=${rawInterval}&limit=${limit}`,
         `https://api1.binance.com/api/v3/klines?symbol=${rawSymbol}&interval=${rawInterval}&limit=${limit}`
-      ], (d) => Array.isArray(d) && d.length >= 40 && d.every(validateKlineRow), 1);
+      ], (d) => Array.isArray(d) && d.length >= 40 && d.filter(validateKlineRow).length >= 40, 2);
 
       res.writeHead(200);
-      res.end(JSON.stringify(data));
+      res.end(JSON.stringify(data.filter(validateKlineRow)));
     } catch (_) {
       res.writeHead(502);
       res.end(JSON.stringify({ ok: false, error: 'Klines unavailable' }));
@@ -295,11 +383,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`
-================================================`);
-  console.log(`  CryptoAnlais Pro v2.2 is running!`);
+  console.log(`\n================================================`);
+  console.log(`  CryptoAnlais Pro v2.3 is running!`);
   console.log(`  Local / Termux URL : http://localhost:${PORT}`);
   console.log(`  Press CTRL + C to stop`);
-  console.log(`================================================
-`);
+  console.log(`================================================\n`);
 });
