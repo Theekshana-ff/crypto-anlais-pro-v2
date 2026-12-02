@@ -1,4 +1,4 @@
-const VALID_INTERVALS = new Set(['15m', '1h', '4h', '1d']);
+const VALID_INTERVALS = new Set(['5m', '15m', '1h', '4h', '1d']);
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
 
 function validateKlineRow(k) {
@@ -13,17 +13,24 @@ function validateKlineRow(k) {
   if (![openTime, open, high, low, close, vol, closeTime].every(Number.isFinite)) return false;
   if (open <= 0 || high <= 0 || low <= 0 || close <= 0 || vol < 0) return false;
   if (high < Math.max(open, close) || low > Math.min(open, close)) return false;
+  if (closeTime < openTime) return false;
   return true;
 }
 
-async function fetchWithTimeout(url, timeoutMs = 7000) {
+async function fetchWithTimeout(url, timeoutMs = 7500) {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'CryptoAnlaisPro/2.1', 'Accept': 'application/json' }
+      headers: { 'User-Agent': 'CryptoAnlaisPro/2.3', 'Accept': 'application/json' }
     });
+    if (res.status === 429 || res.status === 418) {
+      const retryAfter = parseInt(res.headers.get('retry-after') || '2', 10);
+      const err = new Error(`RATE_LIMIT_${res.status}`);
+      err.retryAfterMs = Math.min(Math.max(retryAfter, 1), 10) * 1000;
+      throw err;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -46,7 +53,7 @@ export default async function handler(req, res) {
 
   const interval = String(req.query.interval || '4h').toLowerCase().trim();
   if (!VALID_INTERVALS.has(interval)) {
-    return res.status(400).json({ ok: false, error: 'Invalid interval parameter. Allowed: 15m, 1h, 4h, 1d.' });
+    return res.status(400).json({ ok: false, error: 'Invalid interval parameter. Allowed: 5m, 15m, 1h, 4h, 1d.' });
   }
 
   const parsedLimit = parseInt(String(req.query.limit || '250'), 10);
@@ -59,14 +66,20 @@ export default async function handler(req, res) {
   ];
 
   for (const u of urls) {
-    for (let attempt = 0; attempt <= 1; attempt++) {
+    for (let attempt = 0; attempt <= 2; attempt++) {
       try {
-        const data = await fetchWithTimeout(u, 7000);
-        if (Array.isArray(data) && data.length >= 40 && data.every(validateKlineRow)) {
-          return res.status(200).json(data);
+        const data = await fetchWithTimeout(u, 7500);
+        if (Array.isArray(data) && data.length >= 40) {
+          const valid = data.filter(validateKlineRow);
+          if (valid.length >= 40) {
+            return res.status(200).json(valid);
+          }
         }
-      } catch (_) {
-        if (attempt === 0) await new Promise(r => setTimeout(r, 250));
+      } catch (err) {
+        if (attempt < 2) {
+          const backoff = err.retryAfterMs || (300 * Math.pow(2, attempt));
+          await new Promise(r => setTimeout(r, backoff));
+        }
       }
     }
   }
