@@ -10,11 +10,13 @@ import {
   renderMAChart, renderIchimokuChart, renderRSIChart, renderMACDChart,
   renderBollingerChart, renderVPVRChart, renderFibChart, attachChartInspector
 } from './charts.js';
+import { runMarketIntelligence } from './intelligence.js';
+import { runBacktest } from './backtest.js';
 import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
   renderHomePage, renderZonesPage, renderSMCPage, renderPatternsPage,
   renderMAPage, renderIchimokuPage, renderRSIPage, renderMACDPage,
-  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage
+  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage
 } from './pages.js';
 
 function loadJsonLS(key, fallback) {
@@ -37,7 +39,8 @@ const state = {
   chartPan: 0,
   wsConnected: false,
   candles: [],
-  mtf: { '1D': null, '4H': null, '1H': null, '15m': null },
+  mtf: { '1D': null, '4H': null, '1H': null, '15m': null, '5m': null },
+  dataQuality: { isLive: false, isStale: false, valid: false },
   isLive: false,
   isStale: false,
   dataSource: 'loading',
@@ -252,7 +255,7 @@ async function selectCoin(pair) {
 }
 
 async function selectTimeframe(tf) {
-  if (!['15m', '1H', '4H', '1D'].includes(tf)) return;
+  if (!['5m', '15m', '1H', '4H', '1D'].includes(tf)) return;
   state.tf = tf;
   state.chartPan = 0;
   localStorage.setItem('ca_tf', tf);
@@ -313,6 +316,7 @@ async function loadAndRender() {
   state.isLive = klineRes.isLive;
   state.isStale = !!klineRes.isStale;
   state.dataSource = klineRes.dataSource || 'unknown';
+  state.dataQuality = klineRes.dataQuality || { isLive: state.isLive, isStale: state.isStale, valid: state.isLive && !state.isStale };
   if (klineRes.livePrice > 0) coin.price = klineRes.livePrice;
 
   if (state.route === 'home' && !state.newsState.loaded) {
@@ -320,16 +324,17 @@ async function loadAndRender() {
     state.newsState = { ...res, loaded: true };
   }
 
-  if (state.route === 'smc') {
-    const tfs = ['1D', '4H', '1H', '15m'];
+  if (state.route === 'smc' || state.route === 'home') {
+    const tfs = ['1D', '4H', '1H', '15m', '5m'];
     const results = await Promise.all(
       tfs.map(tf => (tf === state.tf ? Promise.resolve(klineRes) : fetchCandles(state.pair, tf, 90)))
     );
     state.mtf = {
-      '1D': results[0].candles,
-      '4H': results[1].candles,
-      '1H': results[2].candles,
-      '15m': results[3].candles
+      '1D': results[0].isLive && !results[0].isStale ? results[0].candles : null,
+      '4H': results[1].isLive && !results[1].isStale ? results[1].candles : null,
+      '1H': results[2].isLive && !results[2].isStale ? results[2].candles : null,
+      '15m': results[3].isLive && !results[3].isStale ? results[3].candles : null,
+      '5m': results[4].isLive && !results[4].isStale ? results[4].candles : null
     };
   }
 
@@ -377,6 +382,12 @@ function renderCurrentView() {
     bindViewEvents();
     return;
   }
+  if (state.route === 'backtest') {
+    const bt = runBacktest(candles);
+    appEl.innerHTML = renderBacktestPage({ coin, tf: state.tf, bt, ...meta });
+    bindViewEvents();
+    return;
+  }
 
   if (!candles.length) return;
 
@@ -385,11 +396,13 @@ function renderCurrentView() {
 
   switch (state.route) {
     case 'home': {
-      const confluence = analyzeConfluence(candles);
+      const confluence = analyzeConfluence(candles, state.mtf, state.dataQuality);
+      const intelligence = runMarketIntelligence(candles, state.mtf, state.dataQuality, state.newsState);
       html = renderHomePage({
         coin, tf: state.tf, candles, ...meta,
         newsState: state.newsState,
         confluence,
+        intelligence,
         watchlist: state.watchlist,
         alerts: state.alerts,
         wsConnected: state.wsConnected
@@ -404,7 +417,7 @@ function renderCurrentView() {
       break;
     }
     case 'smc': {
-      const data = analyzeSMC(candles, state.mtf);
+      const data = analyzeSMC(candles, state.mtf, state.dataQuality);
       html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, kzTz: state.kzTz, ...meta });
       drawFn = (cv) => renderSMCChart(cv, candles, data, state.layers.smc);
       break;
@@ -681,7 +694,7 @@ async function init() {
   setInterval(async () => {
     await loadAllTickers();
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;
-    if (state.route !== 'scanner') await loadAndRender();
+    if (state.route !== 'scanner' && state.route !== 'backtest') await loadAndRender();
   }, 45000);
 }
 

@@ -1,5 +1,5 @@
 // =========================================================================
-// MATH & HELPER FUNCTIONS (Closed Candles Only — No Repaint)
+// MATH & HELPER FUNCTIONS (Closed Candles Only — Zero Look-Ahead)
 // =========================================================================
 
 export function calcSMA(values, period) {
@@ -18,7 +18,6 @@ export function calcEMA(values, period) {
   const out = new Array(values.length).fill(null);
   if (!Array.isArray(values) || period <= 0) return out;
 
-  // Find first valid non-null contiguous window of length `period`
   let firstValid = -1;
   let count = 0;
   for (let i = 0; i < values.length; i++) {
@@ -49,6 +48,62 @@ export function calcEMA(values, period) {
   return out;
 }
 
+export function calcATR(candles, period = 14) {
+  const out = new Array(candles.length).fill(null);
+  if (!Array.isArray(candles) || candles.length <= period) return out;
+
+  const tr = new Array(candles.length).fill(0);
+  for (let i = 0; i < candles.length; i++) {
+    if (i === 0) {
+      tr[i] = candles[i].high - candles[i].low;
+    } else {
+      const h = candles[i].high;
+      const l = candles[i].low;
+      const pc = candles[i - 1].close;
+      tr[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    }
+  }
+
+  let sum = 0;
+  for (let i = 1; i <= period; i++) sum += tr[i];
+  let prev = sum / period;
+  out[period] = prev;
+
+  for (let i = period + 1; i < candles.length; i++) {
+    prev = (prev * (period - 1) + tr[i]) / period;
+    out[i] = prev;
+  }
+  return out;
+}
+
+export function analyzeVolume(candles, period = 20) {
+  if (!Array.isArray(candles) || candles.length < period + 2) {
+    return { insufficientData: true, current: null, avg: null, rvol: null, zScore: null, isAnomaly: false, trend: 'Unavailable' };
+  }
+  const vols = candles.map(c => c.volume);
+  const recent = vols.slice(-period - 1, -1);
+  const current = vols[vols.length - 1];
+  const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
+  const variance = recent.reduce((a, b) => a + Math.pow(b - avg, 2), 0) / recent.length;
+  const std = Math.sqrt(variance);
+  const rvol = avg > 0 ? current / avg : 1;
+  const zScore = std > 0 ? (current - avg) / std : 0;
+  const isAnomaly = rvol >= 1.8 || zScore >= 2.0;
+  const lastC = candles[candles.length - 1];
+  const buyPressure = lastC.close >= lastC.open;
+
+  return {
+    insufficientData: false,
+    current,
+    avg,
+    rvol: Number(rvol.toFixed(2)),
+    zScore: Number(zScore.toFixed(2)),
+    isAnomaly,
+    buyPressure,
+    trend: isAnomaly ? (buyPressure ? 'Bullish Volume Spike' : 'Bearish Volume Spike') : (rvol < 0.6 ? 'Low Volume' : 'Normal Volume')
+  };
+}
+
 export function findPivots(candles, left = 3, right = 3) {
   const highs = [];
   const lows = [];
@@ -67,10 +122,60 @@ export function findPivots(candles, left = 3, right = 3) {
   return { highs, lows };
 }
 
+// Proper UTC calendar boundaries for PDH/PDL and PWH/PWL
+export function calcUtcKeyLevels(candles, d1Candles = null) {
+  const source = (Array.isArray(d1Candles) && d1Candles.length >= 10) ? d1Candles : candles;
+  if (!Array.isArray(source) || source.length < 2) {
+    return { pdh: null, pdl: null, pwh: null, pwl: null, method: 'insufficient' };
+  }
+
+  const lastTime = source[source.length - 1].time;
+  const dt = new Date(lastTime);
+  const currentDayStartUtc = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
+  const prevDayStartUtc = currentDayStartUtc - 24 * 60 * 60 * 1000;
+
+  // ISO week starts Monday 00:00 UTC
+  const dayOfWeek = (dt.getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
+  const currentWeekStartUtc = currentDayStartUtc - dayOfWeek * 24 * 60 * 60 * 1000;
+  const prevWeekStartUtc = currentWeekStartUtc - 7 * 24 * 60 * 60 * 1000;
+
+  const prevDayCandles = source.filter(c => c.time >= prevDayStartUtc && c.time < currentDayStartUtc);
+  const prevWeekCandles = source.filter(c => c.time >= prevWeekStartUtc && c.time < currentWeekStartUtc);
+
+  let pdh = null, pdl = null, pwh = null, pwl = null;
+  if (prevDayCandles.length > 0) {
+    pdh = Math.max(...prevDayCandles.map(c => c.high));
+    pdl = Math.min(...prevDayCandles.map(c => c.low));
+  } else if (Array.isArray(d1Candles) && d1Candles.length >= 2) {
+    pdh = d1Candles[d1Candles.length - 2].high;
+    pdl = d1Candles[d1Candles.length - 2].low;
+  }
+
+  if (prevWeekCandles.length > 0) {
+    pwh = Math.max(...prevWeekCandles.map(c => c.high));
+    pwl = Math.min(...prevWeekCandles.map(c => c.low));
+  } else if (Array.isArray(d1Candles) && d1Candles.length >= 8) {
+    const pw = d1Candles.slice(-8, -1);
+    pwh = Math.max(...pw.map(c => c.high));
+    pwl = Math.min(...pw.map(c => c.low));
+  }
+
+  return {
+    pdh,
+    pdl,
+    pwh,
+    pwl,
+    method: (prevDayCandles.length > 0 && prevWeekCandles.length > 0) ? 'utc-calendar' : 'fallback-d1'
+  };
+}
+
 // =========================================================================
 // 1. SUPPORT & RESISTANCE + SUPPLY / DEMAND ZONES
 // =========================================================================
 export function analyzeZones(candles) {
+  if (!Array.isArray(candles) || candles.length < 20) {
+    return { insufficientData: true, price: 0, supply: null, demand: null, brokenSupport: null, distRes: 0, distSup: 0, rangePos: 0.5, positionBadge: 'Insufficient Data', badgeType: 'gray', pivots: { highs: [], lows: [] } };
+  }
   const recent = candles.slice(-90);
   const last = recent[recent.length - 1];
   const price = last.close;
@@ -103,6 +208,7 @@ export function analyzeZones(candles) {
   else if (rangePos < 0.28) { positionBadge = 'Demand ළඟ'; badgeType = 'green'; }
 
   return {
+    insufficientData: false,
     price,
     supply: { low: supActualLow, high: supHigh, status: supStatus, index: supplyPivot.index },
     demand: { low: demLow, high: demActualHigh, status: demStatus, index: demandPivot.index },
@@ -117,23 +223,41 @@ export function analyzeZones(candles) {
 }
 
 // =========================================================================
-// 2. SMART MONEY CONCEPTS (SMC) / ICT + MULTI-TIMEFRAME + ENTRY ENGINE
+// 2. MULTI-TIMEFRAME ENGINE (1D, 4H, 1H, 15m, 5m)
 // =========================================================================
 
-// Independent Timeframe Bias Validator — NEVER assumes missing timeframe is Bullish
+// Independent Timeframe Validator — NEVER treats missing/insufficient data as Bullish or Bearish
 export function evaluateTimeframeBias(tfCandles) {
   if (!Array.isArray(tfCandles) || tfCandles.length < 55) {
-    return { status: 'Unavailable', valid: false, reason: 'Insufficient closed candles' };
+    return {
+      status: 'Unavailable',
+      valid: false,
+      emaAligned: false,
+      structureDir: 'Unavailable',
+      momentum: 'Unavailable',
+      rsi: null,
+      reason: 'Insufficient closed candles (min 55 required)'
+    };
   }
   const closes = tfCandles.map(c => c.close);
   const e20 = calcEMA(closes, 20);
   const e50 = calcEMA(closes, 50);
+  const rsiRes = analyzeRSI(tfCandles, 14);
   const idx = closes.length - 1;
   const c = closes[idx];
   const v20 = e20[idx];
   const v50 = e50[idx];
-  if (v20 == null || v50 == null) {
-    return { status: 'Unavailable', valid: false, reason: 'EMA unavailable' };
+
+  if (v20 == null || v50 == null || rsiRes.insufficientData) {
+    return {
+      status: 'Unavailable',
+      valid: false,
+      emaAligned: false,
+      structureDir: 'Unavailable',
+      momentum: 'Unavailable',
+      rsi: null,
+      reason: 'Indicator seed incomplete'
+    };
   }
 
   const { highs, lows } = findPivots(tfCandles.slice(-60), 2, 2);
@@ -142,17 +266,78 @@ export function evaluateTimeframeBias(tfCandles) {
   const lh = highs.length >= 2 && highs[highs.length - 1].price < highs[highs.length - 2].price;
   const ll = lows.length >= 2 && lows[lows.length - 1].price < lows[lows.length - 2].price;
 
-  if (c > v20 && v20 > v50 && (hh || hl)) return { status: 'Bullish', valid: true };
-  if (c < v20 && v20 < v50 && (lh || ll)) return { status: 'Bearish', valid: true };
-  if (c > v20 && v20 > v50) return { status: 'Bullish', valid: true };
-  if (c < v20 && v20 < v50) return { status: 'Bearish', valid: true };
-  return { status: 'Neutral', valid: true };
+  let structureDir = 'Ranging';
+  if (hh && hl) structureDir = 'Bullish';
+  else if (lh && ll) structureDir = 'Bearish';
+  else if (hh || hl) structureDir = 'Bullish';
+  else if (lh || ll) structureDir = 'Bearish';
+
+  const emaBull = c > v20 && v20 > v50;
+  const emaBear = c < v20 && v20 < v50;
+  const momentum = rsiRes.current > 53 ? 'Bullish' : (rsiRes.current < 47 ? 'Bearish' : 'Neutral');
+
+  let status = 'Neutral';
+  if (emaBull && structureDir !== 'Bearish') status = 'Bullish';
+  else if (emaBear && structureDir !== 'Bullish') status = 'Bearish';
+
+  return {
+    status,
+    valid: true,
+    emaAligned: emaBull || emaBear,
+    structureDir,
+    momentum,
+    rsi: Number(rsiRes.current.toFixed(1)),
+    reason: 'OK'
+  };
 }
 
-export function analyzeSMC(candles, mtfMap = {}) {
+// =========================================================================
+// 3. SMC / ICT + ENTRY PROXIMITY + ATR SL/TP ENGINE
+// =========================================================================
+
+export function validateEntryProximity(price, zoneLow, zoneHigh, atr) {
+  if (!Number.isFinite(price) || !Number.isFinite(zoneLow) || !Number.isFinite(zoneHigh) || zoneHigh < zoneLow) {
+    return { state: 'INVALID', distancePct: Infinity, distanceAtr: Infinity, inZone: false, nearZone: false };
+  }
+  if (price >= zoneLow && price <= zoneHigh) {
+    return { state: 'IN_ZONE', distancePct: 0, distanceAtr: 0, inZone: true, nearZone: true };
+  }
+  const dist = price < zoneLow ? (zoneLow - price) : (price - zoneHigh);
+  const distancePct = (dist / price) * 100;
+  const safeAtr = (atr && Number.isFinite(atr) && atr > 0) ? atr : price * 0.01;
+  const distanceAtr = dist / safeAtr;
+
+  // Near zone if within 1.2 ATR and <= 1.8% away
+  const nearZone = distanceAtr <= 1.2 && distancePct <= 1.8;
+  return {
+    state: nearZone ? 'NEAR_ZONE' : 'DISTANT',
+    distancePct: Number(distancePct.toFixed(2)),
+    distanceAtr: Number(distanceAtr.toFixed(2)),
+    inZone: false,
+    nearZone
+  };
+}
+
+export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, isStale: false, valid: true }) {
+  if (!Array.isArray(candles) || candles.length < 40) {
+    return {
+      insufficientData: true,
+      price: 0,
+      swingHigh: 0,
+      swingLow: 0,
+      eq: 0,
+      pctInRange: 50,
+      setup: { status: 'NO TRADE', direction: 'NONE', signalsDisabled: true, reason: 'Insufficient closed candles (min 40 required).', checks: [] },
+      bias: { d1: 'Unavailable', h4: 'Unavailable', h1: 'Unavailable', m15: 'Unavailable', m5: 'Unavailable', htfBias: 'Unavailable', ltfConfirm: 'Unavailable', trendAligned: false, hasConflict: false, missingTimeframes: ['1D', '4H', '1H', '15m', '5m'] }
+    };
+  }
+
   const recent = candles.slice(-80);
   const last = recent[recent.length - 1];
+  const prev = recent[recent.length - 2];
   const price = last.close;
+  const atrSeries = calcATR(candles, 14);
+  const currentAtr = atrSeries[atrSeries.length - 1] ?? (price * 0.012);
   const { highs, lows } = findPivots(recent, 3, 2);
 
   const swingHighObj = highs.length
@@ -168,13 +353,12 @@ export function analyzeSMC(candles, mtfMap = {}) {
   const range = Math.max(swingHigh - swingLow, 1e-12);
   const pctInRange = Math.max(0, Math.min(100, ((price - swingLow) / range) * 100));
 
-  // OTE zones: Long OTE (61.8% - 78.6% retracement from high) & Short OTE (61.8% - 78.6% retracement from low)
   const oteLongHigh = swingHigh - range * 0.618;
   const oteLongLow = swingHigh - range * 0.786;
   const oteShortLow = swingLow + range * 0.618;
   const oteShortHigh = swingLow + range * 0.786;
 
-  // --- Authentic BOS & CHoCH Detection from Confirmed Swings ---
+  // --- Authentic BOS & CHoCH Detection from Confirmed Swing Points ---
   let structureTrend = null;
   let lastBOS = null;
   let lastCHoCH = null;
@@ -197,62 +381,81 @@ export function analyzeSMC(candles, mtfMap = {}) {
     const c = recent[i];
     if (activeHigh && c.close > activeHigh.price) {
       if (structureTrend === 'Bearish') {
-        lastCHoCH = { dir: 'Bullish', level: activeHigh.price, index: i };
+        lastCHoCH = { type: 'CHoCH', dir: 'Bullish', level: activeHigh.price, index: i };
       } else {
-        lastBOS = { dir: 'Bullish', level: activeHigh.price, index: i };
+        lastBOS = { type: 'BOS', dir: 'Bullish', level: activeHigh.price, index: i };
       }
       structureTrend = 'Bullish';
       activeHigh = null;
     } else if (activeLow && c.close < activeLow.price) {
       if (structureTrend === 'Bullish') {
-        lastCHoCH = { dir: 'Bearish', level: activeLow.price, index: i };
+        lastCHoCH = { type: 'CHoCH', dir: 'Bearish', level: activeLow.price, index: i };
       } else {
-        lastBOS = { dir: 'Bearish', level: activeLow.price, index: i };
+        lastBOS = { type: 'BOS', dir: 'Bearish', level: activeLow.price, index: i };
       }
       structureTrend = 'Bearish';
       activeLow = null;
     }
   }
 
-  // --- Genuine Order Blocks (Last opposing candle before displacement/break) ---
+  // Select the MOST RECENT valid structure event by bar index
+  let latestStructureEvent = null;
+  if (lastBOS && lastCHoCH) {
+    latestStructureEvent = lastBOS.index >= lastCHoCH.index ? lastBOS : lastCHoCH;
+  } else {
+    latestStructureEvent = lastBOS || lastCHoCH;
+  }
+
+  // --- Genuine Order Blocks (Last opposing candle before most recent break + freshness/age check) ---
   let bullishOB = null;
   let bearishOB = null;
+  const maxZoneAge = 55;
 
-  const bullBreak = (lastBOS?.dir === 'Bullish' ? lastBOS : null) || (lastCHoCH?.dir === 'Bullish' ? lastCHoCH : null);
+  const bullBreakCandidates = [lastBOS, lastCHoCH].filter(e => e && e.dir === 'Bullish').sort((a, b) => b.index - a.index);
+  const bullBreak = bullBreakCandidates[0] || null;
   if (bullBreak) {
     for (let i = bullBreak.index - 1; i >= Math.max(0, bullBreak.index - 12); i--) {
       if (recent[i].close < recent[i].open) {
         const obLow = recent[i].low;
         const obHigh = Math.max(recent[i].open, recent[i].close);
+        const age = recent.length - 1 - i;
         const after = recent.slice(bullBreak.index + 1);
         const broken = after.some(c => c.close < obLow);
         const mitigated = after.some(c => c.low <= obHigh && c.close >= obLow);
-        bullishOB = { low: obLow, high: obHigh, index: i, status: broken ? 'Broken' : (mitigated ? 'Mitigated' : 'Fresh') };
+        const outdated = age > maxZoneAge;
+        const status = broken ? 'Broken' : (outdated ? 'Outdated' : (mitigated ? 'Mitigated' : 'Fresh'));
+        bullishOB = { low: obLow, high: obHigh, index: i, age, status, valid: !broken && !outdated };
         break;
       }
     }
   }
 
-  const bearBreak = (lastBOS?.dir === 'Bearish' ? lastBOS : null) || (lastCHoCH?.dir === 'Bearish' ? lastCHoCH : null);
+  const bearBreakCandidates = [lastBOS, lastCHoCH].filter(e => e && e.dir === 'Bearish').sort((a, b) => b.index - a.index);
+  const bearBreak = bearBreakCandidates[0] || null;
   if (bearBreak) {
     for (let i = bearBreak.index - 1; i >= Math.max(0, bearBreak.index - 12); i--) {
       if (recent[i].close > recent[i].open) {
         const obHigh = recent[i].high;
         const obLow = Math.min(recent[i].open, recent[i].close);
+        const age = recent.length - 1 - i;
         const after = recent.slice(bearBreak.index + 1);
         const broken = after.some(c => c.close > obHigh);
         const mitigated = after.some(c => c.high >= obLow && c.close <= obHigh);
-        bearishOB = { low: obLow, high: obHigh, index: i, status: broken ? 'Broken' : (mitigated ? 'Mitigated' : 'Fresh') };
+        const outdated = age > maxZoneAge;
+        const status = broken ? 'Broken' : (outdated ? 'Outdated' : (mitigated ? 'Mitigated' : 'Fresh'));
+        bearishOB = { low: obLow, high: obHigh, index: i, age, status, valid: !broken && !outdated };
         break;
       }
     }
   }
 
-  // --- Genuine Fair Value Gaps (FVG) + Mitigation Tracking (NEVER fabricated) ---
+  // --- Genuine Fair Value Gaps (FVG) + Mitigation Validation ---
   let fvg = null;
   for (let i = recent.length - 1; i >= 2; i--) {
     const c1 = recent[i - 2];
     const c3 = recent[i];
+    const age = recent.length - 1 - i;
+    if (age > maxZoneAge) break;
     const after = recent.slice(i + 1);
     if (c3.low > c1.high) {
       const gapLow = c1.high;
@@ -264,7 +467,9 @@ export function analyzeSMC(candles, mtfMap = {}) {
         low: gapLow,
         high: gapHigh,
         index: i - 1,
-        status: fullMit ? 'Mitigated' : (partMit ? 'Partially Mitigated' : 'Open')
+        age,
+        status: fullMit ? 'Mitigated' : (partMit ? 'Partially Mitigated' : 'Open'),
+        valid: !fullMit
       };
       break;
     }
@@ -278,14 +483,16 @@ export function analyzeSMC(candles, mtfMap = {}) {
         low: gapLow,
         high: gapHigh,
         index: i - 1,
-        status: fullMit ? 'Mitigated' : (partMit ? 'Partially Mitigated' : 'Open')
+        age,
+        status: fullMit ? 'Mitigated' : (partMit ? 'Partially Mitigated' : 'Open'),
+        valid: !fullMit
       };
       break;
     }
   }
 
   // --- Equal Highs (EQH) / Equal Lows (EQL) & Liquidity Sweeps ---
-  const tol = price * 0.0025; // 0.25% tolerance
+  const tol = price * 0.0025;
   let eqh = null;
   for (let i = highs.length - 1; i >= 1; i--) {
     if (Math.abs(highs[i].price - highs[i - 1].price) <= tol) {
@@ -301,7 +508,6 @@ export function analyzeSMC(candles, mtfMap = {}) {
     }
   }
 
-  // Liquidity Sweep: recent candle wicks beyond prior swing high/low and closes back inside
   let bslSweep = null;
   let sslSweep = null;
   const priorHigh = highs.length >= 2 ? highs[highs.length - 2] : highs[0];
@@ -324,48 +530,44 @@ export function analyzeSMC(candles, mtfMap = {}) {
     }
   }
 
-  // --- Multi-Timeframe Analysis (1D, 4H, 1H, 15m) ---
+  // --- 5-Timeframe MTF Analysis (1D, 4H, 1H, 15m, 5m) ---
   const d1Bias = evaluateTimeframeBias(mtfMap['1D']);
   const h4Bias = evaluateTimeframeBias(mtfMap['4H']);
   const h1Bias = evaluateTimeframeBias(mtfMap['1H']);
   const m15Bias = evaluateTimeframeBias(mtfMap['15m']);
+  const m5Bias = evaluateTimeframeBias(mtfMap['5m']);
 
-  const htfList = [d1Bias.status, h4Bias.status].filter(s => s === 'Bullish' || s === 'Bearish');
-  const ltfList = [h1Bias.status, m15Bias.status].filter(s => s === 'Bullish' || s === 'Bearish');
+  const allTfEntries = [
+    ['1D', d1Bias], ['4H', h4Bias], ['1H', h1Bias], ['15m', m15Bias], ['5m', m5Bias]
+  ];
+  const missingTimeframes = allTfEntries.filter(([, b]) => !b.valid).map(([k]) => k);
 
+  const htfValidDirs = [d1Bias.status, h4Bias.status].filter(s => s === 'Bullish' || s === 'Bearish');
   let htfBias = 'Neutral / Unavailable';
   if (d1Bias.status === 'Bullish' && h4Bias.status === 'Bullish') htfBias = 'Bullish';
   else if (d1Bias.status === 'Bearish' && h4Bias.status === 'Bearish') htfBias = 'Bearish';
-  else if (htfList.length === 2 && htfList[0] !== htfList[1]) htfBias = 'Conflicted';
-  else if (htfList.length === 1) htfBias = htfList[0];
+  else if (htfValidDirs.length === 2 && htfValidDirs[0] !== htfValidDirs[1]) htfBias = 'Conflicted';
+  else if (htfValidDirs.length === 1) htfBias = htfValidDirs[0];
 
+  const ltfDirs = [h1Bias.status, m15Bias.status, m5Bias.status].filter(s => s === 'Bullish' || s === 'Bearish');
+  const ltfBullCount = ltfDirs.filter(s => s === 'Bullish').length;
+  const ltfBearCount = ltfDirs.filter(s => s === 'Bearish').length;
   let ltfConfirm = 'None';
-  if (h1Bias.status === 'Bullish' && m15Bias.status === 'Bullish') ltfConfirm = 'Bullish';
-  else if (h1Bias.status === 'Bearish' && m15Bias.status === 'Bearish') ltfConfirm = 'Bearish';
-  else if (ltfList.length === 2 && ltfList[0] !== ltfList[1]) ltfConfirm = 'Conflicted';
-  else if (ltfList.length === 1) ltfConfirm = ltfList[0];
+  if (ltfBullCount >= 2 && ltfBearCount === 0) ltfConfirm = 'Bullish';
+  else if (ltfBearCount >= 2 && ltfBullCount === 0) ltfConfirm = 'Bearish';
+  else if (ltfBullCount > 0 && ltfBearCount > 0) ltfConfirm = 'Conflicted';
+  else if (ltfBullCount === 1) ltfConfirm = 'Bullish';
+  else if (ltfBearCount === 1) ltfConfirm = 'Bearish';
 
   const trendAligned = (htfBias === 'Bullish' && ltfConfirm === 'Bullish') || (htfBias === 'Bearish' && ltfConfirm === 'Bearish');
   const hasConflict = htfBias === 'Conflicted' || (htfBias === 'Bullish' && ltfConfirm === 'Bearish') || (htfBias === 'Bearish' && ltfConfirm === 'Bullish');
 
-  // --- Key Levels (PWH, PDH, PDL, PWL) ---
-  const d1Source = Array.isArray(mtfMap['1D']) && mtfMap['1D'].length >= 8 ? mtfMap['1D'] : null;
-  let pwh, pwl, pdh, pdl;
-  if (d1Source) {
-    const prevWeek = d1Source.slice(-8, -1);
-    const prevDay = d1Source[d1Source.length - 2];
-    pwh = Math.max(...prevWeek.map(c => c.high));
-    pwl = Math.min(...prevWeek.map(c => c.low));
-    pdh = prevDay.high;
-    pdl = prevDay.low;
-  } else {
-    const last42 = candles.slice(-42);
-    const last6 = candles.slice(-12, -6);
-    pwh = Math.max(...last42.map(c => c.high));
-    pwl = Math.min(...last42.map(c => c.low));
-    pdh = last6.length ? Math.max(...last6.map(c => c.high)) : swingHigh;
-    pdl = last6.length ? Math.min(...last6.map(c => c.low)) : swingLow;
-  }
+  // --- Proper UTC Key Levels (PWH, PDH, PDL, PWL) ---
+  const keyLevels = calcUtcKeyLevels(candles, mtfMap['1D']);
+  const pwh = keyLevels.pwh ?? swingHigh;
+  const pwl = keyLevels.pwl ?? swingLow;
+  const pdh = keyLevels.pdh ?? swingHigh;
+  const pdl = keyLevels.pdl ?? swingLow;
 
   // --- Kill Zones (UTC) ---
   const nowUtc = new Date();
@@ -377,144 +579,206 @@ export function analyzeSMC(candles, mtfMap = {}) {
   else if (utcHours >= 12 && utcHours < 15) { activeKZ = 'New York kill zone (12:00 – 15:00 UTC)'; kzActive = true; }
 
   // =========================================================================
-  // INDEPENDENT LONG & SHORT ENTRY ENGINE + SL/TP VALIDATION (NEVER FORCES TRADE)
+  // INDEPENDENT LONG & SHORT SETUP + ENTRY TRIGGER + ATR SL/TP ENGINE
   // =========================================================================
-  const evalLong = () => {
-    const validStructure = structureTrend === 'Bullish' || lastBOS?.dir === 'Bullish' || lastCHoCH?.dir === 'Bullish';
-    const validLiquidity = !!sslSweep || !!eql;
-    const validZone = (bullishOB && bullishOB.status !== 'Broken') || (fvg && fvg.type === 'Bullish FVG' && fvg.status !== 'Mitigated');
-    const trendOk = htfBias === 'Bullish' && !hasConflict;
-    const inDiscount = pctInRange <= 52;
+  const evaluateDirection = (dir) => {
+    const isLong = dir === 'LONG';
+    const rejectionReasons = [];
 
-    const entryLow = bullishOB && bullishOB.status !== 'Broken' ? bullishOB.low : oteLongLow;
-    const entryHigh = bullishOB && bullishOB.status !== 'Broken' ? bullishOB.high : oteLongHigh;
+    const validStructure = latestStructureEvent && (isLong ? latestStructureEvent.dir === 'Bullish' : latestStructureEvent.dir === 'Bearish');
+    if (!validStructure) rejectionReasons.push(`Most recent structure event is not ${isLong ? 'Bullish' : 'Bearish'}.`);
+
+    const trendOk = (isLong ? htfBias === 'Bullish' : htfBias === 'Bearish') && !hasConflict;
+    if (!trendOk) rejectionReasons.push(`HTF bias (${htfBias}) does not align without conflict.`);
+
+    const validOB = isLong ? (bullishOB && bullishOB.valid ? bullishOB : null) : (bearishOB && bearishOB.valid ? bearishOB : null);
+    const validFVG = fvg && fvg.valid && (isLong ? fvg.type === 'Bullish FVG' : fvg.type === 'Bearish FVG') ? fvg : null;
+    const validZone = !!(validOB || validFVG);
+    if (!validZone) rejectionReasons.push(`No fresh/unmitigated ${isLong ? 'Bullish' : 'Bearish'} OB or FVG.`);
+
+    const validLiquidity = isLong ? (!!sslSweep || !!eql) : (!!bslSweep || !!eqh);
+
+    // Choose entry zone from valid OB > valid FVG > OTE
+    let entryLow, entryHigh, entrySource;
+    if (validOB) {
+      entryLow = validOB.low; entryHigh = validOB.high; entrySource = `${isLong ? 'Bullish' : 'Bearish'} OB (${validOB.status})`;
+    } else if (validFVG) {
+      entryLow = validFVG.low; entryHigh = validFVG.high; entrySource = `${validFVG.type} (${validFVG.status})`;
+    } else {
+      entryLow = isLong ? oteLongLow : oteShortLow;
+      entryHigh = isLong ? oteLongHigh : oteShortHigh;
+      entrySource = 'OTE Zone';
+    }
     const entryMid = (entryLow + entryHigh) / 2;
 
-    const invalidation = Math.min(swingLow, entryLow) * 0.998;
-    const tp1Candidates = [pdh, eq, swingHigh].filter(v => v > entryMid * 1.003).sort((a, b) => a - b);
-    const tp1 = tp1Candidates[0] || swingHigh;
-    const tp2Candidates = [pwh, swingHigh, eqh?.level].filter(v => v && v > tp1).sort((a, b) => a - b);
-    const tp2 = tp2Candidates[0] || Math.max(swingHigh, tp1);
+    // Entry proximity validation
+    const proximity = validateEntryProximity(price, entryLow, entryHigh, currentAtr);
 
-    const risk = entryMid - invalidation;
-    const reward1 = tp1 - entryMid;
-    const reward2 = tp2 - entryMid;
-    const geometryValid = risk > 0 && reward1 > 0 && reward2 >= reward1 && invalidation < entryMid && entryMid < tp1 && tp1 <= tp2;
-    const rr1 = geometryValid ? reward1 / risk : 0;
-    const rr2 = geometryValid ? reward2 / risk : 0;
-    const riskValid = geometryValid && rr2 >= 1.5;
+    // Structural SL with ATR buffer & ATR volatility validation
+    const atrBuffer = currentAtr * 0.25;
+    const stopLoss = isLong
+      ? Math.min(swingLow, entryLow) - atrBuffer
+      : Math.max(swingHigh, entryHigh) + atrBuffer;
+
+    const risk = isLong ? (entryMid - stopLoss) : (stopLoss - entryMid);
+    const riskInAtr = currentAtr > 0 ? risk / currentAtr : 0;
+    const atrValid = risk > 0 && riskInAtr >= 0.5 && riskInAtr <= 6.5;
+    if (!atrValid) rejectionReasons.push(`SL distance (${riskInAtr.toFixed(2)} ATR) outside valid volatility bounds (0.5–6.5 ATR).`);
+
+    // Structural TP1, TP2, TP3 (NO artificial target fabrication)
+    let tp1 = null, tp2 = null, tp3 = null;
+    if (isLong) {
+      const levels = [eq, pdh, swingHigh, pwh, eqh?.level]
+        .filter(v => Number.isFinite(v) && v > entryMid + currentAtr * 0.4)
+        .sort((a, b) => a - b);
+      const unique = [];
+      for (const lv of levels) {
+        if (!unique.length || (lv - unique[unique.length - 1]) / entryMid > 0.004) unique.push(lv);
+      }
+      tp1 = unique[0] ?? null;
+      tp2 = unique[1] ?? null;
+      tp3 = unique[2] ?? null;
+    } else {
+      const levels = [eq, pdl, swingLow, pwl, eql?.level]
+        .filter(v => Number.isFinite(v) && v < entryMid - currentAtr * 0.4)
+        .sort((a, b) => b - a);
+      const unique = [];
+      for (const lv of levels) {
+        if (!unique.length || (unique[unique.length - 1] - lv) / entryMid > 0.004) unique.push(lv);
+      }
+      tp1 = unique[0] ?? null;
+      tp2 = unique[1] ?? null;
+      tp3 = unique[2] ?? null;
+    }
+
+    const geometryValid = isLong
+      ? (risk > 0 && tp1 != null && stopLoss < entryMid && entryMid < tp1 && (tp2 == null || tp2 > tp1) && (tp3 == null || (tp2 != null && tp3 > tp2)))
+      : (risk > 0 && tp1 != null && stopLoss > entryMid && entryMid > tp1 && (tp2 == null || tp2 < tp1) && (tp3 == null || (tp2 != null && tp3 < tp2)));
+
+    if (!geometryValid) rejectionReasons.push('Invalid SL/TP directional geometry or no structural TP target available.');
+
+    const rr1 = geometryValid ? Math.abs(tp1 - entryMid) / risk : 0;
+    const rr2 = (geometryValid && tp2 != null) ? Math.abs(tp2 - entryMid) / risk : rr1;
+    const rr3 = (geometryValid && tp3 != null) ? Math.abs(tp3 - entryMid) / risk : rr2;
+
+    const rrValid = geometryValid && rr2 >= 1.5;
+    if (geometryValid && !rrValid) rejectionReasons.push(`Calculated RR (1:${rr2.toFixed(2)}) is below minimum 1:1.5.`);
+
+    // Check structural invalidation on closed candle
+    const invalidated = isLong ? (last.close < stopLoss) : (last.close > stopLoss);
+
+    // Closed-candle entry trigger confirmation inside/touching the zone
+    const touchedZone = isLong ? (last.low <= entryHigh && last.close >= entryLow) : (last.high >= entryLow && last.close <= entryHigh);
+    const directionalClose = isLong
+      ? (last.close > last.open && last.close > (prev.high + prev.low) / 2)
+      : (last.close < last.open && last.close < (prev.high + prev.low) / 2);
+    const entryTriggerConfirmed = (proximity.inZone || touchedZone) && directionalClose;
 
     const checks = [
       { label: `HTF Trend Aligned (1D: ${d1Bias.status} · 4H: ${h4Bias.status})`, ok: trendOk },
-      { label: 'Valid Bullish Structure (BOS / CHoCH)', ok: validStructure },
-      { label: 'Confirmed Liquidity Condition (SSL Sweep / EQL)', ok: validLiquidity },
-      { label: 'Valid Bullish OB or Open Bullish FVG', ok: validZone },
-      { label: 'Price in Discount / OTE Zone + Valid Risk Geometry', ok: inDiscount && riskValid }
+      { label: `Most Recent Structure (${latestStructureEvent ? `${latestStructureEvent.type} ${latestStructureEvent.dir}` : 'None'})`, ok: validStructure },
+      { label: `Fresh/Valid Zone (${entrySource})`, ok: validZone },
+      { label: `Liquidity Condition (${isLong ? 'SSL Sweep / EQL' : 'BSL Sweep / EQH'})`, ok: validLiquidity },
+      { label: `ATR Volatility & SL/TP Geometry (RR 1:${rr2.toFixed(2)})`, ok: atrValid && geometryValid && rrValid },
+      { label: `Entry Proximity (${proximity.state}, ${proximity.distancePct}% away)`, ok: proximity.inZone || proximity.nearZone },
+      { label: 'Closed-Candle Trigger Confirmation', ok: entryTriggerConfirmed }
     ];
 
-    const score = checks.filter(c => c.ok).length;
-    const qualified = validStructure && trendOk && validZone && riskValid && (validLiquidity || inDiscount);
+    // Determine 5-state lifecycle
+    let signalState = 'NO TRADE';
+    if (invalidated) {
+      signalState = 'INVALIDATED';
+      rejectionReasons.unshift('Price closed beyond structural invalidation (SL).');
+    } else if (validStructure && trendOk && validZone && atrValid && geometryValid && rrValid) {
+      if (entryTriggerConfirmed) {
+        signalState = 'ENTRY CONFIRMED';
+      } else if (proximity.inZone || proximity.nearZone) {
+        signalState = 'WAITING FOR ENTRY';
+      } else {
+        signalState = 'SETUP DETECTED';
+      }
+    }
 
     return {
-      direction: 'LONG',
-      qualified,
-      score,
+      direction: dir,
+      signalState,
+      score: checks.filter(c => c.ok).length,
+      entrySource,
       entryLow,
       entryHigh,
       entryMid,
-      stopLoss: invalidation,
+      stopLoss,
       tp1,
       tp2,
+      tp3,
       rr1: Number(rr1.toFixed(2)),
       rr2: Number(rr2.toFixed(2)),
-      geometryValid,
+      rr3: Number(rr3.toFixed(2)),
+      riskInAtr: Number(riskInAtr.toFixed(2)),
+      proximity,
+      entryTriggerConfirmed,
+      geometryValid: atrValid && geometryValid,
+      rejectionReasons,
       checks
     };
   };
 
-  const evalShort = () => {
-    const validStructure = structureTrend === 'Bearish' || lastBOS?.dir === 'Bearish' || lastCHoCH?.dir === 'Bearish';
-    const validLiquidity = !!bslSweep || !!eqh;
-    const validZone = (bearishOB && bearishOB.status !== 'Broken') || (fvg && fvg.type === 'Bearish FVG' && fvg.status !== 'Mitigated');
-    const trendOk = htfBias === 'Bearish' && !hasConflict;
-    const inPremium = pctInRange >= 48;
+  const longSetup = evaluateDirection('LONG');
+  const shortSetup = evaluateDirection('SHORT');
 
-    const entryLow = bearishOB && bearishOB.status !== 'Broken' ? bearishOB.low : oteShortLow;
-    const entryHigh = bearishOB && bearishOB.status !== 'Broken' ? bearishOB.high : oteShortHigh;
-    const entryMid = (entryLow + entryHigh) / 2;
-
-    const invalidation = Math.max(swingHigh, entryHigh) * 1.002;
-    const tp1Candidates = [pdl, eq, swingLow].filter(v => v < entryMid * 0.997).sort((a, b) => b - a);
-    const tp1 = tp1Candidates[0] || swingLow;
-    const tp2Candidates = [pwl, swingLow, eql?.level].filter(v => v && v < tp1).sort((a, b) => b - a);
-    const tp2 = tp2Candidates[0] || Math.min(swingLow, tp1);
-
-    const risk = invalidation - entryMid;
-    const reward1 = entryMid - tp1;
-    const reward2 = entryMid - tp2;
-    const geometryValid = risk > 0 && reward1 > 0 && reward2 >= reward1 && invalidation > entryMid && entryMid > tp1 && tp1 >= tp2;
-    const rr1 = geometryValid ? reward1 / risk : 0;
-    const rr2 = geometryValid ? reward2 / risk : 0;
-    const riskValid = geometryValid && rr2 >= 1.5;
-
-    const checks = [
-      { label: `HTF Trend Aligned (1D: ${d1Bias.status} · 4H: ${h4Bias.status})`, ok: trendOk },
-      { label: 'Valid Bearish Structure (BOS / CHoCH)', ok: validStructure },
-      { label: 'Confirmed Liquidity Condition (BSL Sweep / EQH)', ok: validLiquidity },
-      { label: 'Valid Bearish OB or Open Bearish FVG', ok: validZone },
-      { label: 'Price in Premium / OTE Zone + Valid Risk Geometry', ok: inPremium && riskValid }
-    ];
-
-    const score = checks.filter(c => c.ok).length;
-    const qualified = validStructure && trendOk && validZone && riskValid && (validLiquidity || inPremium);
-
-    return {
-      direction: 'SHORT',
-      qualified,
-      score,
-      entryLow,
-      entryHigh,
-      entryMid,
-      stopLoss: invalidation,
-      tp1,
-      tp2,
-      rr1: Number(rr1.toFixed(2)),
-      rr2: Number(rr2.toFixed(2)),
-      geometryValid,
-      checks
-    };
-  };
-
-  const longSetup = evalLong();
-  const shortSetup = evalShort();
+  // HARD DATA QUALITY GATE: Disable ALL actionable signals when data is simulated, stale, or invalid
+  const dataBlocked = !dataQuality || !dataQuality.isLive || dataQuality.isStale || dataQuality.valid === false;
 
   let activeSetup;
-  if (longSetup.qualified && !shortSetup.qualified) {
-    activeSetup = { status: 'LONG', ...longSetup };
-  } else if (shortSetup.qualified && !longSetup.qualified) {
-    activeSetup = { status: 'SHORT', ...shortSetup };
-  } else {
-    const bestCandidate = longSetup.score >= shortSetup.score ? longSetup : shortSetup;
+  if (dataBlocked) {
+    const blockReason = !dataQuality?.isLive
+      ? 'Trade signals disabled: Simulated fallback data is active (live Binance data required).'
+      : (dataQuality.isStale ? 'Trade signals disabled: Market data is stale.' : `Trade signals disabled: ${dataQuality.reason || 'Invalid market data'}`);
     activeSetup = {
       status: 'NO TRADE',
       direction: 'NONE',
-      reason: hasConflict
-        ? 'Market structure conflict between HTF and LTF.'
-        : 'Insufficient confluences or invalid risk/reward geometry. Waiting for closed-candle confirmation.',
-      entryLow: null,
-      entryHigh: null,
-      stopLoss: null,
-      tp1: null,
-      tp2: null,
-      rr1: null,
-      rr2: null,
-      reference: bestCandidate.geometryValid ? bestCandidate : null,
-      checks: bestCandidate.checks
+      signalsDisabled: true,
+      reason: blockReason,
+      rejectionReasons: [blockReason],
+      entryLow: null, entryHigh: null, entryMid: null, stopLoss: null, tp1: null, tp2: null, tp3: null,
+      rr1: null, rr2: null, rr3: null,
+      reference: null,
+      checks: (longSetup.score >= shortSetup.score ? longSetup : shortSetup).checks
     };
+  } else {
+    const rank = { 'ENTRY CONFIRMED': 4, 'WAITING FOR ENTRY': 3, 'SETUP DETECTED': 2, 'INVALIDATED': 1, 'NO TRADE': 0 };
+    const best = rank[longSetup.signalState] >= rank[shortSetup.signalState] ? longSetup : shortSetup;
+
+    if (rank[best.signalState] >= 2) {
+      activeSetup = {
+        status: best.signalState,
+        signalsDisabled: false,
+        reason: best.signalState === 'ENTRY CONFIRMED'
+          ? `${best.direction} closed-candle entry confirmed inside ${best.entrySource}.`
+          : (best.signalState === 'WAITING FOR ENTRY'
+            ? `${best.direction} setup near zone (${best.proximity.distancePct}% away). Waiting for closed-candle trigger.`
+            : `${best.direction} setup detected, but price is distant (${best.proximity.distancePct}% / ${best.proximity.distanceAtr} ATR from zone). Do not chase.`),
+        ...best
+      };
+    } else {
+      activeSetup = {
+        status: best.signalState, // 'NO TRADE' or 'INVALIDATED'
+        direction: 'NONE',
+        signalsDisabled: false,
+        reason: best.rejectionReasons[0] || 'Insufficient confluences for a valid trade setup.',
+        rejectionReasons: best.rejectionReasons,
+        entryLow: null, entryHigh: null, entryMid: null, stopLoss: null, tp1: null, tp2: null, tp3: null,
+        rr1: null, rr2: null, rr3: null,
+        reference: best.geometryValid ? best : null,
+        checks: best.checks
+      };
+    }
   }
 
   return {
+    insufficientData: false,
     price,
+    atr: currentAtr,
     swingHigh,
     swingLow,
     swingHighIdx: swingHighObj.index,
@@ -526,6 +790,7 @@ export function analyzeSMC(candles, mtfMap = {}) {
     oteShortLow,
     oteShortHigh,
     structureTrend: structureTrend || 'Ranging',
+    latestStructureEvent,
     bearishOB,
     bullishOB,
     fvg,
@@ -540,12 +805,15 @@ export function analyzeSMC(candles, mtfMap = {}) {
       h4: h4Bias.status,
       h1: h1Bias.status,
       m15: m15Bias.status,
+      m5: m5Bias.status,
+      details: { '1D': d1Bias, '4H': h4Bias, '1H': h1Bias, '15m': m15Bias, '5m': m5Bias },
       htfBias,
       ltfConfirm,
       trendAligned,
-      hasConflict
+      hasConflict,
+      missingTimeframes
     },
-    keyLevels: { pwh, pdh, pdl, pwl },
+    keyLevels: { pwh, pdh, pdl, pwl, method: keyLevels.method },
     utcHours,
     activeKZ,
     kzActive,
@@ -557,9 +825,12 @@ export function analyzeSMC(candles, mtfMap = {}) {
 }
 
 // =========================================================================
-// 3. CANDLESTICK & CHART PATTERNS (Closed Candles Only)
+// 4. CANDLESTICK & CHART PATTERNS (Closed Candles Only)
 // =========================================================================
 export function analyzePatterns(candles) {
+  if (!Array.isArray(candles) || candles.length < 15) {
+    return { insufficientData: true, price: 0, primaryCandle: { kind: 'Candle', name: 'Insufficient data', bias: 'Neutral', status: 'None', index: 0 }, chartPattern: { name: 'None', bias: 'Neutral', status: 'None', baseLevel: 0, neckline: 0, target: 0 }, detectedList: [], badge: 'Insufficient data' };
+  }
   const recent = candles.slice(-45);
   const last = recent[recent.length - 1];
   const detected = [];
@@ -639,6 +910,7 @@ export function analyzePatterns(candles) {
   ];
 
   return {
+    insufficientData: false,
     price: last.close,
     primaryCandle,
     chartPattern,
@@ -648,9 +920,12 @@ export function analyzePatterns(candles) {
 }
 
 // =========================================================================
-// 4. MOVING AVERAGES (True EMA 20, 50, 200)
+// 5. MOVING AVERAGES (True EMA 20, 50, 200)
 // =========================================================================
 export function analyzeMA(candles) {
+  if (!Array.isArray(candles) || candles.length < 20) {
+    return { insufficientData: true, price: 0, ema20: [], ema50: [], ema200: [], v20: null, v50: null, v200: null, pct20: null, pct50: null, pct200: null, lastCross: null, trendBadge: 'Insufficient Data', trendType: 'gray' };
+  }
   const closes = candles.map(c => c.close);
   const ema20 = calcEMA(closes, 20);
   const ema50 = calcEMA(closes, 50);
@@ -680,6 +955,7 @@ export function analyzeMA(candles) {
   const bearish = v200 != null ? (price < v200 && v20 < v50) : (v20 != null && v50 != null && price < v20 && v20 < v50);
 
   return {
+    insufficientData: false,
     price,
     ema20,
     ema50,
@@ -697,9 +973,12 @@ export function analyzeMA(candles) {
 }
 
 // =========================================================================
-// 5. ICHIMOKU CLOUD (9, 26, 52 — Properly Shifted Senkou A/B by +26)
+// 6. ICHIMOKU CLOUD (9, 26, 52 — Shifted +26)
 // =========================================================================
 export function analyzeIchimoku(candles) {
+  if (!Array.isArray(candles) || candles.length < 78) {
+    return { insufficientData: true, price: candles?.[candles.length - 1]?.close || 0, tenkan: [], kijun: [], senkouA: [], senkouB: [], chikou: [], t: null, k: null, sA: null, sB: null, cloudTop: null, cloudBot: null, aboveCloud: false, belowCloud: false, chikouBull: null, lastCross: null, badge: 'Insufficient Data', badgeType: 'gray' };
+  }
   const n = candles.length;
   const donchian = (period) => {
     const out = new Array(n).fill(null);
@@ -721,7 +1000,6 @@ export function analyzeIchimoku(candles) {
   const senkouB = new Array(n).fill(null);
   const chikou = new Array(n).fill(null);
 
-  // Shift Senkou Span A & B forward by 26 periods (standard Ichimoku Kumo displacement)
   for (let i = 0; i < n; i++) {
     const targetIdx = i + 26;
     if (targetIdx < n) {
@@ -733,12 +1011,12 @@ export function analyzeIchimoku(candles) {
 
   const idx = n - 1;
   const price = candles[idx].close;
-  const t = tenkan[idx] ?? price;
-  const k = kijun[idx] ?? price;
-  const sA = senkouA[idx] ?? ((t + k) / 2);
-  const sB = senkouB[idx] ?? k;
-  const cloudTop = Math.max(sA, sB);
-  const cloudBot = Math.min(sA, sB);
+  const t = tenkan[idx];
+  const k = kijun[idx];
+  const sA = senkouA[idx];
+  const sB = senkouB[idx];
+  const cloudTop = (sA != null && sB != null) ? Math.max(sA, sB) : null;
+  const cloudBot = (sA != null && sB != null) ? Math.min(sA, sB) : null;
   const chikouBull = idx >= 26 ? price > candles[idx - 26].close : null;
 
   let lastCross = null;
@@ -755,10 +1033,11 @@ export function analyzeIchimoku(candles) {
     }
   }
 
-  const aboveCloud = price > cloudTop;
-  const belowCloud = price < cloudBot;
+  const aboveCloud = cloudTop != null && price > cloudTop;
+  const belowCloud = cloudBot != null && price < cloudBot;
 
   return {
+    insufficientData: false,
     price,
     tenkan,
     kijun,
@@ -778,14 +1057,14 @@ export function analyzeIchimoku(candles) {
 }
 
 // =========================================================================
-// 6. RELATIVE STRENGTH INDEX (Wilder RSI 14 + Bullish & Bearish Divergence)
+// 7. RELATIVE STRENGTH INDEX (Wilder RSI 14 + Bullish & Bearish Divergence)
 // =========================================================================
 export function analyzeRSI(candles, period = 14) {
+  if (!Array.isArray(candles) || candles.length <= period) {
+    return { insufficientData: true, rsi: [], current: null, maxRsi: null, minRsi: null, toOverbought: null, toOversold: null, divergence: null, badge: 'Insufficient Data', badgeType: 'gray' };
+  }
   const closes = candles.map(c => c.close);
   const rsi = new Array(closes.length).fill(null);
-  if (closes.length <= period) {
-    return { rsi, current: 50, maxRsi: 50, minRsi: 50, toOverbought: 20, toOversold: 20, divergence: null, badge: 'සාමාන්‍ය කලාපය', badgeType: 'amber' };
-  }
 
   let gains = 0, losses = 0;
   for (let i = 1; i <= period; i++) {
@@ -807,11 +1086,10 @@ export function analyzeRSI(candles, period = 14) {
   }
 
   const validRsi = rsi.slice(-60).filter(v => v != null);
-  const current = rsi[rsi.length - 1] ?? 50;
+  const current = rsi[rsi.length - 1];
   const maxRsi = validRsi.length ? Math.max(...validRsi) : current;
   const minRsi = validRsi.length ? Math.min(...validRsi) : current;
 
-  // Pivot-based Bullish & Bearish RSI Divergence in last 36 candles
   const tail = candles.slice(-36);
   const tailRsi = rsi.slice(-36);
   const { highs, lows } = findPivots(tail, 2, 2);
@@ -842,6 +1120,7 @@ export function analyzeRSI(candles, period = 14) {
   else if (current <= 30) { badge = 'Oversold'; badgeType = 'green'; }
 
   return {
+    insufficientData: false,
     rsi,
     current,
     maxRsi,
@@ -855,9 +1134,12 @@ export function analyzeRSI(candles, period = 14) {
 }
 
 // =========================================================================
-// 7. MACD (12, 26, 9 — Signal EMA seeded only on valid MACD values)
+// 8. MACD (12, 26, 9)
 // =========================================================================
 export function analyzeMACD(candles) {
+  if (!Array.isArray(candles) || candles.length < 35) {
+    return { insufficientData: true, macdLine: [], signalLine: [], hist: [], m: null, s: null, h: null, histGrowing: false, bullish: false, aboveZero: false, lastCross: null, badge: 'Insufficient Data', badgeType: 'gray' };
+  }
   const closes = candles.map(c => c.close);
   const ema12 = calcEMA(closes, 12);
   const ema26 = calcEMA(closes, 26);
@@ -866,9 +1148,9 @@ export function analyzeMACD(candles) {
   const hist = macdLine.map((v, i) => (v != null && signalLine[i] != null ? v - signalLine[i] : null));
 
   const idx = closes.length - 1;
-  const m = macdLine[idx] ?? 0;
-  const s = signalLine[idx] ?? 0;
-  const h = hist[idx] ?? 0;
+  const m = macdLine[idx];
+  const s = signalLine[idx];
+  const h = hist[idx];
   const hPrev = hist[idx - 1] ?? 0;
 
   let lastCross = null;
@@ -886,25 +1168,29 @@ export function analyzeMACD(candles) {
   }
 
   return {
+    insufficientData: m == null || s == null,
     macdLine,
     signalLine,
     hist,
     m,
     s,
     h,
-    histGrowing: Math.abs(h) > Math.abs(hPrev),
-    bullish: m >= s,
-    aboveZero: m >= 0,
+    histGrowing: h != null ? Math.abs(h) > Math.abs(hPrev) : false,
+    bullish: m != null && s != null ? m >= s : false,
+    aboveZero: m != null ? m >= 0 : false,
     lastCross,
-    badge: m >= s ? 'Bullish momentum' : 'Bearish momentum',
-    badgeType: m >= s ? 'green' : 'red'
+    badge: m != null && s != null ? (m >= s ? 'Bullish momentum' : 'Bearish momentum') : 'Insufficient Data',
+    badgeType: m != null && s != null ? (m >= s ? 'green' : 'red') : 'gray'
   };
 }
 
 // =========================================================================
-// 8. BOLLINGER BANDS (20, 2) + SQUEEZE
+// 9. BOLLINGER BANDS (20, 2)
 // =========================================================================
 export function analyzeBollinger(candles, period = 20, mult = 2) {
+  if (!Array.isArray(candles) || candles.length < period) {
+    return { insufficientData: true, price: 0, upper: [], mid: [], lower: [], bw: [], u: null, m: null, l: null, bandwidth: null, pctB: null, minBw: null, squeezeIdx: 0, squeezeAgo: 0, expanding: false, badge: 'Insufficient Data', badgeType: 'gray' };
+  }
   const closes = candles.map(c => c.close);
   const mid = calcSMA(closes, period);
   const upper = new Array(closes.length).fill(null);
@@ -923,10 +1209,10 @@ export function analyzeBollinger(candles, period = 20, mult = 2) {
 
   const idx = closes.length - 1;
   const price = closes[idx];
-  const u = upper[idx] ?? price * 1.02;
-  const m = mid[idx] ?? price;
-  const l = lower[idx] ?? price * 0.98;
-  const bandwidth = bw[idx] ?? 0;
+  const u = upper[idx];
+  const m = mid[idx];
+  const l = lower[idx];
+  const bandwidth = bw[idx];
   const pctB = (price - l) / Math.max(u - l, 1e-12);
 
   let minBw = Infinity, minIdx = Math.max(period, idx - 10);
@@ -943,6 +1229,7 @@ export function analyzeBollinger(candles, period = 20, mult = 2) {
   else if (bandwidth <= minBw * 1.15) { badge = 'Squeeze කලාපය'; badgeType = 'purple'; }
 
   return {
+    insufficientData: false,
     price,
     upper,
     mid,
@@ -961,9 +1248,12 @@ export function analyzeBollinger(candles, period = 20, mult = 2) {
 }
 
 // =========================================================================
-// 9. VOLUME PROFILE (VPVR) & VWAP
+// 10. VOLUME PROFILE (VPVR) & VWAP
 // =========================================================================
 export function analyzeVolumeProfile(candles, binsCount = 24) {
+  if (!Array.isArray(candles) || candles.length < 15) {
+    return { insufficientData: true, recent: [], price: 0, vwap: [], currentVwap: null, bins: [], pocIdx: 0, loIdx: 0, hiIdx: 0, poc: null, vah: null, val: null, badge: 'Insufficient Data', badgeType: 'gray' };
+  }
   const recent = candles.slice(-65);
   const price = recent[recent.length - 1].close;
 
@@ -1015,6 +1305,7 @@ export function analyzeVolumeProfile(candles, binsCount = 24) {
   const buyersStrong = price >= poc && price >= currentVwap;
 
   return {
+    insufficientData: false,
     recent,
     price,
     vwap,
@@ -1032,9 +1323,12 @@ export function analyzeVolumeProfile(candles, binsCount = 24) {
 }
 
 // =========================================================================
-// 10. FIBONACCI RETRACEMENT & EXTENSION (Swing-Direction Aware)
+// 11. FIBONACCI RETRACEMENT & EXTENSION
 // =========================================================================
 export function analyzeFibonacci(candles) {
+  if (!Array.isArray(candles) || candles.length < 15) {
+    return { insufficientData: true, recent: [], price: 0, swingLow: 0, swingHigh: 0, bullishImpulse: true, retracements: [], extensions: [] };
+  }
   const recent = candles.slice(-55);
   const price = recent[recent.length - 1].close;
 
@@ -1075,6 +1369,7 @@ export function analyzeFibonacci(candles) {
       ];
 
   return {
+    insufficientData: false,
     recent,
     price,
     swingLow,
@@ -1085,84 +1380,117 @@ export function analyzeFibonacci(candles) {
   };
 }
 
-
 // =========================================================================
-// 11. ALL-IN-ONE CONFLUENCE SCORE (Aggregates Real Closed-Candle Signals)
+// 12. WEIGHTED CONFLUENCE ENGINE (Non-Overlapping Pillars — Not Win Probability)
 // =========================================================================
-export function analyzeConfluence(candles) {
+export function analyzeConfluence(candles, mtfMap = {}, dataQuality = { isLive: true, isStale: false, valid: true }) {
   if (!Array.isArray(candles) || candles.length < 60) {
-    return { bullish: 0, bearish: 0, neutral: 0, total: 0, verdict: 'Insufficient Data', badgeType: 'gray', items: [] };
+    return {
+      insufficientData: true,
+      netScore: 0,
+      bullishWeight: 0,
+      bearishWeight: 0,
+      neutralWeight: 100,
+      verdict: 'Insufficient Data',
+      badgeType: 'gray',
+      pillars: [],
+      disclaimer: 'Rule-based weighted technical index — NOT a win probability.'
+    };
   }
 
-  const zones = analyzeZones(candles);
+  const smc = analyzeSMC(candles, mtfMap, dataQuality);
   const ma = analyzeMA(candles);
-  const ichi = analyzeIchimoku(candles);
   const rsi = analyzeRSI(candles);
   const macd = analyzeMACD(candles);
   const bb = analyzeBollinger(candles);
   const vpvr = analyzeVolumeProfile(candles);
-  const fib = analyzeFibonacci(candles);
-  const pat = analyzePatterns(candles);
+  const vol = analyzeVolume(candles);
 
-  const items = [
-    {
-      name: 'Zones (S/D)',
-      signal: zones.rangePos < 0.35 ? 'Bullish' : (zones.rangePos > 0.65 ? 'Bearish' : 'Neutral'),
-      detail: zones.positionBadge
-    },
-    {
-      name: 'EMA 20/50/200',
-      signal: ma.trendType === 'green' ? 'Bullish' : (ma.trendType === 'red' ? 'Bearish' : 'Neutral'),
-      detail: ma.trendBadge
-    },
-    {
-      name: 'Ichimoku Cloud',
-      signal: ichi.aboveCloud ? 'Bullish' : (ichi.belowCloud ? 'Bearish' : 'Neutral'),
-      detail: ichi.badge
-    },
-    {
-      name: 'RSI (14)',
-      signal: rsi.current <= 35 || rsi.divergence?.type === 'Bullish' ? 'Bullish' : (rsi.current >= 65 || rsi.divergence?.type === 'Bearish' ? 'Bearish' : (rsi.current > 52 ? 'Bullish' : (rsi.current < 48 ? 'Bearish' : 'Neutral'))),
-      detail: `RSI ${Math.round(rsi.current)}`
-    },
-    {
-      name: 'MACD (12/26/9)',
-      signal: macd.bullish && macd.aboveZero ? 'Bullish' : (!macd.bullish && !macd.aboveZero ? 'Bearish' : 'Neutral'),
-      detail: macd.badge
-    },
-    {
-      name: 'Bollinger Bands',
-      signal: bb.price > bb.m && bb.expanding ? 'Bullish' : (bb.price < bb.m && bb.expanding ? 'Bearish' : 'Neutral'),
-      detail: bb.badge
-    },
-    {
-      name: 'VPVR & VWAP',
-      signal: vpvr.price >= vpvr.poc && vpvr.price >= vpvr.currentVwap ? 'Bullish' : (vpvr.price < vpvr.poc && vpvr.price < vpvr.currentVwap ? 'Bearish' : 'Neutral'),
-      detail: vpvr.badge
-    },
-    {
-      name: 'Fibonacci',
-      signal: fib.bullishImpulse ? 'Bullish' : 'Bearish',
-      detail: fib.bullishImpulse ? 'Bullish Impulse' : 'Bearish Impulse'
-    },
-    {
-      name: 'Patterns',
-      signal: pat.primaryCandle.bias === 'Bullish' ? 'Bullish' : (pat.primaryCandle.bias === 'Bearish' ? 'Bearish' : 'Neutral'),
-      detail: pat.primaryCandle.name
-    }
+  // 6 Non-Overlapping Pillars (Total Weight = 100%)
+  // 1. Market Structure (25%)
+  let structDir = 'Neutral', structReason = 'Ranging / no recent break';
+  if (smc.latestStructureEvent?.dir === 'Bullish') { structDir = 'Bullish'; structReason = `${smc.latestStructureEvent.type} Bullish`; }
+  else if (smc.latestStructureEvent?.dir === 'Bearish') { structDir = 'Bearish'; structReason = `${smc.latestStructureEvent.type} Bearish`; }
+
+  // 2. Higher Timeframe Alignment (20%)
+  let htfDir = 'Neutral', htfReason = `HTF: ${smc.bias.htfBias}`;
+  if (smc.bias.htfBias === 'Bullish' && !smc.bias.hasConflict) { htfDir = 'Bullish'; htfReason = '1D/4H Bullish aligned'; }
+  else if (smc.bias.htfBias === 'Bearish' && !smc.bias.hasConflict) { htfDir = 'Bearish'; htfReason = '1D/4H Bearish aligned'; }
+  else if (smc.bias.hasConflict) { htfDir = 'Neutral'; htfReason = 'HTF/LTF Conflict'; }
+
+  // 3. Trend / EMA Alignment (15%) — avoids double-counting Ichimoku/Fib
+  let trendDir = 'Neutral', trendReason = 'Mixed EMA stack';
+  if (ma.trendType === 'green') { trendDir = 'Bullish'; trendReason = 'Price > EMA200 & EMA20 > EMA50'; }
+  else if (ma.trendType === 'red') { trendDir = 'Bearish'; trendReason = 'Price < EMA200 & EMA20 < EMA50'; }
+
+  // 4. Momentum Pillar (15%) — combines RSI + MACD into ONE pillar to avoid double-counting
+  let momDir = 'Neutral', momReason = `RSI ${Math.round(rsi.current ?? 50)} / MACD mixed`;
+  const rsiBull = !rsi.insufficientData && (rsi.current > 53 || rsi.divergence?.type === 'Bullish');
+  const rsiBear = !rsi.insufficientData && (rsi.current < 47 || rsi.divergence?.type === 'Bearish');
+  const macdBull = !macd.insufficientData && macd.bullish;
+  const macdBear = !macd.insufficientData && !macd.bullish;
+  if (rsiBull && macdBull) { momDir = 'Bullish'; momReason = `RSI ${Math.round(rsi.current)} & MACD bullish`; }
+  else if (rsiBear && macdBear) { momDir = 'Bearish'; momReason = `RSI ${Math.round(rsi.current)} & MACD bearish`; }
+
+  // 5. Volume & Value Area (15%)
+  let volDir = 'Neutral', volReason = 'Balanced around POC/VWAP';
+  if (!vpvr.insufficientData && vpvr.price >= vpvr.poc && vpvr.price >= vpvr.currentVwap) {
+    volDir = 'Bullish'; volReason = `Above POC & VWAP (RVOL ${vol.rvol ?? '—'}x)`;
+  } else if (!vpvr.insufficientData && vpvr.price < vpvr.poc && vpvr.price < vpvr.currentVwap) {
+    volDir = 'Bearish'; volReason = `Below POC & VWAP (RVOL ${vol.rvol ?? '—'}x)`;
+  }
+
+  // 6. Volatility & Data Quality (10%)
+  let qualDir = 'Neutral', qualReason = 'Normal volatility';
+  if (!dataQuality.isLive || dataQuality.isStale) {
+    qualDir = 'Neutral'; qualReason = 'Data simulated/stale (penalized)';
+  } else if (!bb.insufficientData && bb.expanding) {
+    qualDir = bb.price >= bb.m ? 'Bullish' : 'Bearish';
+    qualReason = `Expanding BB (${bb.bandwidth.toFixed(1)}%)`;
+  }
+
+  const pillars = [
+    { name: 'Market Structure', weight: 25, signal: structDir, explanation: structReason },
+    { name: 'HTF Alignment', weight: 20, signal: htfDir, explanation: htfReason },
+    { name: 'Trend (EMA)', weight: 15, signal: trendDir, explanation: trendReason },
+    { name: 'Momentum (RSI+MACD)', weight: 15, signal: momDir, explanation: momReason },
+    { name: 'Volume & VPVR', weight: 15, signal: volDir, explanation: volReason },
+    { name: 'Volatility & Quality', weight: 10, signal: qualDir, explanation: qualReason }
   ];
 
-  const bullish = items.filter(i => i.signal === 'Bullish').length;
-  const bearish = items.filter(i => i.signal === 'Bearish').length;
-  const neutral = items.filter(i => i.signal === 'Neutral').length;
-  const total = items.length;
+  const bullishWeight = pillars.filter(p => p.signal === 'Bullish').reduce((s, p) => s + p.weight, 0);
+  const bearishWeight = pillars.filter(p => p.signal === 'Bearish').reduce((s, p) => s + p.weight, 0);
+  const neutralWeight = 100 - bullishWeight - bearishWeight;
+  const netScore = bullishWeight - bearishWeight; // -100 to +100
 
   let verdict = 'Neutral / Mixed';
   let badgeType = 'amber';
-  if (bullish >= 6 && bullish > bearish + 2) { verdict = 'Strong Bullish Confluence'; badgeType = 'green'; }
-  else if (bullish >= 5 && bullish > bearish) { verdict = 'Bullish Bias'; badgeType = 'green'; }
-  else if (bearish >= 6 && bearish > bullish + 2) { verdict = 'Strong Bearish Confluence'; badgeType = 'red'; }
-  else if (bearish >= 5 && bearish > bullish) { verdict = 'Bearish Bias'; badgeType = 'red'; }
+  if (!dataQuality.isLive || dataQuality.isStale) {
+    verdict = 'Data Quality Degraded';
+    badgeType = 'red';
+  } else if (netScore >= 45) {
+    verdict = 'Strong Bullish Confluence';
+    badgeType = 'green';
+  } else if (netScore >= 20) {
+    verdict = 'Bullish Bias';
+    badgeType = 'green';
+  } else if (netScore <= -45) {
+    verdict = 'Strong Bearish Confluence';
+    badgeType = 'red';
+  } else if (netScore <= -20) {
+    verdict = 'Bearish Bias';
+    badgeType = 'red';
+  }
 
-  return { bullish, bearish, neutral, total, verdict, badgeType, items };
+  return {
+    insufficientData: false,
+    netScore,
+    bullishWeight,
+    bearishWeight,
+    neutralWeight,
+    verdict,
+    badgeType,
+    pillars,
+    disclaimer: 'Weighted technical confluence index (not a probability of winning).'
+  };
 }

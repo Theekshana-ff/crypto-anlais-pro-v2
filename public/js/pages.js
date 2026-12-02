@@ -16,7 +16,7 @@ const METHODS_GUIDE_ROWS = [
 ];
 
 function formatCandlesAgoSi(candlesAgo, tf) {
-  const hrsPer = tf === '15m' ? 0.25 : tf === '1H' ? 1 : tf === '4H' ? 4 : 24;
+  const hrsPer = tf === '5m' ? (5/60) : tf === '15m' ? 0.25 : tf === '1H' ? 1 : tf === '4H' ? 4 : 24;
   const totalHrs = Math.max(1, Math.round(candlesAgo * hrsPer));
   if (totalHrs >= 24) {
     const days = Math.max(1, Math.round(totalHrs / 24));
@@ -37,7 +37,8 @@ export const MENU_ITEMS = [
   { id: 'bollinger', num: '8', title: 'Bollinger Bands (20, 2)', short: 'Volatility & Squeeze Breakout', cat: 'Volatility' },
   { id: 'vpvr', num: '9', title: 'Volume Profile and VWAP', short: 'VPVR, POC, VAH/VAL & VWAP', cat: 'Volume' },
   { id: 'fibonacci', num: '10', title: 'Fibonacci', short: 'Retracement (Golden Pocket) & Extension', cat: 'Math Levels' },
-  { id: 'scanner', num: '⚡', title: 'Market Scanner', short: 'Live Top Coins Scanner (RSI / Squeeze / Trend)', cat: 'Pro Tools' }
+  { id: 'scanner', num: '⚡', title: 'Market Scanner', short: 'Live Top Coins Scanner (RSI / Squeeze / Trend)', cat: 'Pro Tools' },
+  { id: 'backtest', num: '📊', title: 'Backtester', short: 'Zero-Look-Ahead Backtest & Walk-Forward', cat: 'Pro Tools' }
 ];
 
 const HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>`;
@@ -104,7 +105,7 @@ function renderCoinSearchBar(coin) {
 }
 
 function renderTimeframes(activeTf, showLayersBtn = false) {
-  const tfs = ['15m', '1H', '4H', '1D'];
+  const tfs = ['5m', '15m', '1H', '4H', '1D'];
   return `
     <div class="tf-row">
       <div class="tf-pills">
@@ -143,7 +144,7 @@ function pageFooter(isLive, isStale = false) {
 // =========================================================================
 // HOME PAGE (Preserved Design & Navigation)
 // =========================================================================
-export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, confluence, watchlist = [], alerts = [], wsConnected = false }) {
+export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, confluence, intelligence, watchlist = [], alerts = [], wsConnected = false }) {
   const topCoins = coinCatalog.slice(0, 12);
   const chgCls = coin.change >= 0 ? 'up' : 'down';
   const high24 = coin.high24h || Math.max(...candles.slice(-24).map(c => c.high));
@@ -291,28 +292,46 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
     </section>
 
 
-    ${confluence && confluence.total ? `
+    ${confluence && !confluence.insufficientData ? `
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">All-in-One Confluence Score (${tf})</div>
-        <span class="badge badge-${confluence.badgeType}">${confluence.verdict}</span>
+        <div class="card-title">Weighted Confluence Score (${tf})</div>
+        <span class="badge badge-${confluence.badgeType}">${confluence.verdict} (${confluence.netScore > 0 ? '+' : ''}${confluence.netScore})</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
-        <span class="up">Bullish: ${confluence.bullish}/${confluence.total}</span>
-        <span class="neutral-c">Neutral: ${confluence.neutral}</span>
-        <span class="down">Bearish: ${confluence.bearish}/${confluence.total}</span>
+        <span class="up">Bullish: ${confluence.bullishWeight}%</span>
+        <span class="neutral-c">Neutral: ${confluence.neutralWeight}%</span>
+        <span class="down">Bearish: ${confluence.bearishWeight}%</span>
       </div>
       <div class="conf-bar">
-        <div class="conf-seg-bull" style="width:${(confluence.bullish / confluence.total) * 100}%"></div>
-        <div class="conf-seg-neut" style="width:${(confluence.neutral / confluence.total) * 100}%"></div>
-        <div class="conf-seg-bear" style="width:${(confluence.bearish / confluence.total) * 100}%"></div>
+        <div class="conf-seg-bull" style="width:${confluence.bullishWeight}%"></div>
+        <div class="conf-seg-neut" style="width:${confluence.neutralWeight}%"></div>
+        <div class="conf-seg-bear" style="width:${confluence.bearishWeight}%"></div>
       </div>
-      <div class="conf-pills">
-        ${confluence.items.map(it => {
-          const cls = it.signal === 'Bullish' ? 'up' : (it.signal === 'Bearish' ? 'down' : 'neutral-c');
-          const dot = it.signal === 'Bullish' ? '▲' : (it.signal === 'Bearish' ? '▼' : '●');
-          return `<span class="conf-pill"><span class="${cls}">${dot}</span><span>${escapeHtml(it.name)}</span></span>`;
+      <div class="kv-list" style="margin-top:6px;">
+        ${confluence.pillars.map(p => {
+          const cls = p.signal === 'Bullish' ? 'up' : (p.signal === 'Bearish' ? 'down' : 'neutral-c');
+          return `<div class="kv-row" style="padding:6px 0;font-size:12px;"><span><b>${escapeHtml(p.name)}</b> (${p.weight}%)</span><span class="${cls}" style="font-weight:700;">${escapeHtml(p.explanation)}</span></div>`;
         }).join('')}
+      </div>
+      <div class="stat-sub" style="margin-top:6px;">${escapeHtml(confluence.disclaimer)}</div>
+    </section>
+    ` : ''}
+
+    ${intelligence && !intelligence.insufficientData ? `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Market Intelligence (${tf})</div>
+        <span class="badge badge-blue">${escapeHtml(intelligence.signalQuality.grade)}</span>
+      </div>
+      <div class="stat-sub" style="margin-bottom:8px;">Engine: ${escapeHtml(intelligence.engineType)}</div>
+      <div class="grid-2">
+        <div class="stat-box-soft"><div class="stat-label">Market Regime</div><div class="stat-val-sm">${escapeHtml(intelligence.regime)}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Trend Strength</div><div class="stat-val-sm">${intelligence.trendStrength.score}/100 · ${escapeHtml(intelligence.trendStrength.label)}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Volatility (ATR%)</div><div class="stat-val-sm">${escapeHtml(intelligence.volatility.state)} (${intelligence.volatility.atrPct}%)</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Volume Anomaly</div><div class="stat-val-sm">${escapeHtml(intelligence.volumeAnomaly.label)} (${intelligence.volumeAnomaly.rvol ?? '—'}x)</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Breakout / Trap</div><div class="stat-val-sm">${escapeHtml(intelligence.breakout.type)}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Liquidity State</div><div class="stat-val-sm">${escapeHtml(intelligence.liquidity.summary)}</div></div>
       </div>
     </section>
     ` : ''}
@@ -496,7 +515,7 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
   };
   const kzPos = Math.max(0, Math.min(99, (data.utcHours / 24) * 100));
   const klPct = (lv) => formatPct(((lv - data.price) / data.price) * 100);
-  const setupBadgeCls = data.setup.status === 'LONG' ? 'badge-green' : (data.setup.status === 'SHORT' ? 'badge-red' : 'badge-gray');
+  const setupBadgeCls = data.setup.status === 'ENTRY CONFIRMED' ? 'badge-green' : (data.setup.status === 'WAITING FOR ENTRY' ? 'badge-blue' : (data.setup.status === 'SETUP DETECTED' ? 'badge-amber' : (data.setup.status === 'INVALIDATED' ? 'badge-red' : 'badge-gray')));
 
   return `
     ${renderAnalysisHeader('SMC / ICT', 'Closed candles only')}
@@ -534,15 +553,16 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
 
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">Multi-timeframe bias (1D · 4H · 1H · 15m)</div>
+        <div class="card-title">Multi-timeframe bias (1D · 4H · 1H · 15m · 5m)</div>
         <span class="badge ${data.bias.hasConflict ? 'badge-red' : (data.bias.trendAligned ? 'badge-green' : 'badge-amber')}">${data.bias.hasConflict ? 'Conflict' : (data.bias.trendAligned ? 'Aligned' : 'Mixed')}</span>
       </div>
-      <div class="info-note"><span class="info-ico">i</span><span>HTF Bias (1D/4H): <b>${data.bias.htfBias}</b> · LTF Confirmation (1H/15m): <b>${data.bias.ltfConfirm}</b></span></div>
-      <div class="grid-4">
+      <div class="info-note"><span class="info-ico">i</span><span>HTF Bias (1D/4H): <b>${data.bias.htfBias}</b> · LTF Confirm (1H/15m/5m): <b>${data.bias.ltfConfirm}</b>${data.bias.missingTimeframes?.length ? ` · Missing: <b>${data.bias.missingTimeframes.join(', ')}</b>` : ''}</span></div>
+      <div class="grid-5">
         <div class="mtf-box" style="${mtfStyle(data.bias.d1)}"><div class="mtf-tf">1D</div><div class="mtf-val">${data.bias.d1}</div></div>
         <div class="mtf-box" style="${mtfStyle(data.bias.h4)}"><div class="mtf-tf">4H</div><div class="mtf-val">${data.bias.h4}</div></div>
         <div class="mtf-box" style="${mtfStyle(data.bias.h1)}"><div class="mtf-tf">1H</div><div class="mtf-val">${data.bias.h1}</div></div>
         <div class="mtf-box" style="${mtfStyle(data.bias.m15)}"><div class="mtf-tf">15m</div><div class="mtf-val">${data.bias.m15}</div></div>
+        <div class="mtf-box" style="${mtfStyle(data.bias.m5)}"><div class="mtf-tf">5m</div><div class="mtf-val">${data.bias.m5}</div></div>
       </div>
     </section>
 
@@ -615,28 +635,26 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
 
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">Trade Setup Engine</div>
-        <span class="badge ${setupBadgeCls}">${data.setup.status}</span>
+        <div class="card-title">Trade Setup Engine ${data.setup.direction && data.setup.direction !== 'NONE' ? `(${data.setup.direction})` : ''}</div>
+        <span class="badge ${setupBadgeCls}">${escapeHtml(data.setup.status)}</span>
       </div>
-      ${data.setup.status === 'NO TRADE' ? `
-        <div class="info-note"><span class="info-ico">i</span><span><b>NO TRADE:</b> ${escapeHtml(data.setup.reason)}</span></div>
-        ${data.setup.reference ? `
-          <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">Reference Levels (${data.setup.reference.direction} · Not Confirmed — Wait for Alignment)</div>
-          <div class="grid-2" style="opacity:0.82;">
-            <div class="stat-box-soft"><div class="stat-label">Ref Entry Zone</div><div class="stat-val-sm">${formatPrice(data.setup.reference.entryLow)} – ${formatPrice(data.setup.reference.entryHigh)}</div></div>
-            <div class="stat-box-soft"><div class="stat-label">Ref Stop Loss</div><div class="stat-val-sm down">${formatPrice(data.setup.reference.stopLoss)}</div></div>
-            <div class="stat-box-soft"><div class="stat-label">Ref TP1 / TP2</div><div class="stat-val-sm up">${formatPrice(data.setup.reference.tp1)} / ${formatPrice(data.setup.reference.tp2)}</div></div>
-            <div class="stat-box-soft"><div class="stat-label">Ref RR (TP1 / TP2)</div><div class="stat-val-sm">1:${data.setup.reference.rr1} / 1:${data.setup.reference.rr2}</div></div>
-          </div>
-        ` : ''}
-      ` : `
+      <div class="info-note"><span class="info-ico">i</span><span><b>${escapeHtml(data.setup.status)}:</b> ${escapeHtml(data.setup.reason || '')}</span></div>
+      ${data.setup.entryMid != null ? `
         <div class="grid-2">
-          <div class="stat-box-soft"><div class="stat-label">Entry Zone (${data.setup.status})</div><div class="stat-val-sm">${formatPrice(data.setup.entryLow)} – ${formatPrice(data.setup.entryHigh)}</div></div>
-          <div class="stat-box-soft"><div class="stat-label">Stop Loss (Invalidation)</div><div class="stat-val-sm down">${formatPrice(data.setup.stopLoss)}</div></div>
-          <div class="stat-box-soft"><div class="stat-label">TP1 / TP2</div><div class="stat-val-sm up">${formatPrice(data.setup.tp1)} / ${formatPrice(data.setup.tp2)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Entry Zone (${escapeHtml(data.setup.entrySource || '')})</div><div class="stat-val-sm">${formatPrice(data.setup.entryLow)} – ${formatPrice(data.setup.entryHigh)}</div><div class="stat-sub">Proximity: ${escapeHtml(data.setup.proximity?.state || '')} (${data.setup.proximity?.distancePct ?? 0}%)</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Stop Loss (ATR: ${data.setup.riskInAtr}x)</div><div class="stat-val-sm down">${formatPrice(data.setup.stopLoss)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">TP1 / TP2 / TP3</div><div class="stat-val-sm up">${formatPrice(data.setup.tp1)}${data.setup.tp2 ? ` / ${formatPrice(data.setup.tp2)}` : ''}${data.setup.tp3 ? ` / ${formatPrice(data.setup.tp3)}` : ''}</div></div>
           <div class="stat-box-soft"><div class="stat-label">Actual RR (TP1 / TP2)</div><div class="stat-val-sm">1:${data.setup.rr1} / 1:${data.setup.rr2}</div></div>
         </div>
-      `}
+      ` : (data.setup.reference && !data.setup.signalsDisabled ? `
+        <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">Reference Levels (${data.setup.reference.direction} · Unconfirmed / Rejected)</div>
+        <div class="grid-2" style="opacity:0.82;">
+          <div class="stat-box-soft"><div class="stat-label">Ref Entry Zone</div><div class="stat-val-sm">${formatPrice(data.setup.reference.entryLow)} – ${formatPrice(data.setup.reference.entryHigh)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Ref Stop Loss</div><div class="stat-val-sm down">${formatPrice(data.setup.reference.stopLoss)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Ref TP1 / TP2</div><div class="stat-val-sm up">${formatPrice(data.setup.reference.tp1)}${data.setup.reference.tp2 ? ` / ${formatPrice(data.setup.reference.tp2)}` : ''}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Ref RR (TP1 / TP2)</div><div class="stat-val-sm">1:${data.setup.reference.rr1} / 1:${data.setup.reference.rr2}</div></div>
+        </div>
+      ` : '')}
       <ul class="checklist">
         ${data.setup.checks.map(c => `<li>${c.ok ? '<span class="chk-ok">✓</span>' : '<span class="chk-no"></span>'}<span>${escapeHtml(c.label)}</span></li>`).join('')}
       </ul>
@@ -1233,6 +1251,62 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
             </tbody>
           </table>
         </div>
+      `}
+    </section>
+
+    ${pageFooter(isLive, isStale)}
+  `;
+}
+
+
+// =========================================================================
+// PRO TOOL: HISTORICAL BACKTESTING ENGINE (Zero Look-Ahead + Walk-Forward)
+// =========================================================================
+export function renderBacktestPage({ coin, tf, bt, isLive, isStale }) {
+  return `
+    ${renderAnalysisHeader('Backtester', 'Zero Look-Ahead')}
+    ${renderDataStatusBanner(isLive, isStale)}
+    ${renderCoinSearchBar(coin)}
+    ${renderTimeframes(tf, false)}
+
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Historical Backtest (${escapeHtml(coin.base)}/USDT · ${tf})</div>
+        <span class="badge badge-blue">Fees 0.1% · Slip 0.05%</span>
+      </div>
+      <div class="info-note"><span class="info-ico">i</span><span>Closed-candle bar-by-bar simulation (entries execute on next bar open; SL checked conservatively before TP). Past historical performance does not guarantee future results.</span></div>
+
+      ${bt.insufficientData ? `
+        <div class="news-unavailable"><b>Insufficient Historical Candles</b><div>Need at least 65 closed candles to run walk-forward backtest.</div></div>
+      ` : `
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="stat-box-soft"><div class="stat-label">Total Trades</div><div class="stat-val-sm">${bt.totalTrades}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Win Rate</div><div class="stat-val-sm ${bt.winRate >= 50 ? 'up' : 'down'}">${bt.winRate}%</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Profit Factor</div><div class="stat-val-sm ${bt.profitFactor >= 1 ? 'up' : 'down'}">${bt.profitFactor}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Max Drawdown</div><div class="stat-val-sm down">${bt.maxDrawdownPct}%</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Avg Realized R</div><div class="stat-val-sm">${bt.avgRR}R</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Net Return (1% Risk)</div><div class="stat-val-sm ${bt.netReturnPct >= 0 ? 'up' : 'down'}">${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%</div></div>
+        </div>
+
+        <div class="kv-list" style="margin-bottom:12px;">
+          <div class="kv-row"><span><b>Long Performance</b></span><span class="kv-mid">${bt.longStats.trades} trades · ${bt.longStats.winRate}% WR</span><span class="kv-right ${bt.longStats.pnl >= 0 ? 'up' : 'down'}">$${bt.longStats.pnl}</span></div>
+          <div class="kv-row"><span><b>Short Performance</b></span><span class="kv-mid">${bt.shortStats.trades} trades · ${bt.shortStats.winRate}% WR</span><span class="kv-right ${bt.shortStats.pnl >= 0 ? 'up' : 'down'}">$${bt.shortStats.pnl}</span></div>
+          ${bt.inSample ? `<div class="kv-row"><span><b>In-Sample (70%)</b></span><span class="kv-mid">${bt.inSample.trades} trades · PF ${bt.inSample.profitFactor}</span><span class="kv-right">${bt.inSample.netReturnPct}%</span></div>` : ''}
+          ${bt.outOfSample ? `<div class="kv-row"><span><b>Out-of-Sample (30%)</b></span><span class="kv-mid">${bt.outOfSample.trades} trades · PF ${bt.outOfSample.profitFactor}</span><span class="kv-right">${bt.outOfSample.netReturnPct}%</span></div>` : ''}
+        </div>
+
+        ${bt.walkForward && bt.walkForward.length ? `
+          <div style="font-size:13px;font-weight:700;margin-bottom:6px;">Walk-Forward Validation (3 Folds)</div>
+          <div class="kv-list">
+            ${bt.walkForward.map(w => `
+              <div class="kv-row">
+                <span>Fold ${w.fold} (${w.bars} bars)</span>
+                <span class="kv-mid">${w.trades} trades · ${w.winRate}% WR · PF ${w.profitFactor}</span>
+                <span class="kv-right ${w.netReturnPct >= 0 ? 'up' : 'down'}">${w.netReturnPct >= 0 ? '+' : ''}${w.netReturnPct}%</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
       `}
     </section>
 

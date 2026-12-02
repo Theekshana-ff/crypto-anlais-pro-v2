@@ -1,13 +1,15 @@
 import { mergeLiveTickers, getCoinByPair, sanitizeUrl } from './coins.js';
 
-const TF_MAP = {
+export const TF_MAP = {
+  '5m': '5m',
   '15m': '15m',
   '1H': '1h',
   '4H': '4h',
   '1D': '1d'
 };
 
-const TF_MS = {
+export const TF_MS = {
+  '5m': 5 * 60 * 1000,
   '15m': 15 * 60 * 1000,
   '1H': 60 * 60 * 1000,
   '4H': 4 * 60 * 60 * 1000,
@@ -17,11 +19,17 @@ const TF_MS = {
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
 const klineCache = new Map();
 
-async function fetchWithTimeout(url, ms = 7000) {
+async function fetchWithTimeout(url, ms = 7500) {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), ms);
   try {
     const res = await fetch(url, { signal: ctrl.signal, headers: { 'Accept': 'application/json' } });
+    if (res.status === 429 || res.status === 418) {
+      const retryAfter = parseInt(res.headers.get('retry-after') || '2', 10);
+      const err = new Error(`RATE_LIMIT_${res.status}`);
+      err.retryAfterMs = Math.min(Math.max(retryAfter, 1), 10) * 1000;
+      throw err;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -29,30 +37,97 @@ async function fetchWithTimeout(url, ms = 7000) {
   }
 }
 
-async function fetchWithRetry(url, ms = 7000, retries = 1) {
+async function fetchWithBackoff(url, ms = 7500, retries = 2) {
   let lastErr;
   for (let i = 0; i <= retries; i++) {
     try {
       return await fetchWithTimeout(url, ms);
     } catch (err) {
       lastErr = err;
-      if (i < retries) await new Promise(r => setTimeout(r, 300 * (i + 1)));
+      if (i < retries) {
+        const delay = err.retryAfterMs || (300 * Math.pow(2, i));
+        await new Promise(r => setTimeout(r, delay));
+      }
     }
   }
   throw lastErr;
 }
 
-function validateCandle(c) {
+export function validateCandle(c) {
   if (!c) return false;
   const nums = [c.time, c.open, c.high, c.low, c.close, c.volume];
   if (!nums.every(Number.isFinite)) return false;
   if (c.open <= 0 || c.high <= 0 || c.low <= 0 || c.close <= 0 || c.volume < 0) return false;
   if (c.high < Math.max(c.open, c.close) || c.low > Math.min(c.open, c.close)) return false;
+  if (c.closeTime != null && (!Number.isFinite(c.closeTime) || c.closeTime < c.time)) return false;
   return true;
 }
 
+/**
+ * Cleans, sorts, deduplicates, and audits a candle series for gaps, duplicates, and staleness.
+ */
+export function sanitizeAndAuditCandles(rawCandles, tf = '4H', nowMs = Date.now()) {
+  const stepMs = TF_MS[tf] || TF_MS['4H'];
+  if (!Array.isArray(rawCandles) || rawCandles.length === 0) {
+    return {
+      candles: [],
+      invalidCount: 0,
+      duplicateCount: 0,
+      missingCount: 0,
+      hasGaps: false,
+      hasDuplicates: false,
+      isStale: true,
+      valid: false
+    };
+  }
+
+  let invalidCount = 0;
+  const validRows = [];
+  for (const c of rawCandles) {
+    if (validateCandle(c)) validRows.push(c);
+    else invalidCount++;
+  }
+
+  validRows.sort((a, b) => a.time - b.time);
+
+  // Deduplicate by open timestamp
+  const deduped = [];
+  let duplicateCount = 0;
+  for (const c of validRows) {
+    if (deduped.length && deduped[deduped.length - 1].time === c.time) {
+      duplicateCount++;
+      deduped[deduped.length - 1] = c; // keep latest revision
+    } else {
+      deduped.push(c);
+    }
+  }
+
+  // Detect missing / gapped candles
+  let missingCount = 0;
+  for (let i = 1; i < deduped.length; i++) {
+    const diff = deduped[i].time - deduped[i - 1].time;
+    if (diff > stepMs * 1.5) {
+      missingCount += Math.max(1, Math.round(diff / stepMs) - 1);
+    }
+  }
+
+  const lastCandle = deduped[deduped.length - 1];
+  const lastCloseTime = lastCandle ? (lastCandle.closeTime || (lastCandle.time + stepMs)) : 0;
+  const isStale = !lastCandle || (nowMs - lastCloseTime > stepMs * 2.5);
+
+  return {
+    candles: deduped,
+    invalidCount,
+    duplicateCount,
+    missingCount,
+    hasGaps: missingCount > 0,
+    hasDuplicates: duplicateCount > 0,
+    isStale,
+    valid: deduped.length >= 40
+  };
+}
+
 export async function loadAllTickers() {
-  // Architecture: Browser -> /api/tickers -> Binance (with direct fallback only if proxy unavailable)
   const endpoints = [
     '/api/tickers',
     'https://data-api.binance.vision/api/v3/ticker/24hr',
@@ -60,9 +135,11 @@ export async function loadAllTickers() {
   ];
   for (const url of endpoints) {
     try {
-      const data = await fetchWithRetry(url, 7500, 1);
+      const data = await fetchWithBackoff(url, 7500, 1);
       if (Array.isArray(data) && data.length > 50) {
-        const valid = data.filter(t => t && typeof t.symbol === 'string' && Number.isFinite(parseFloat(t.lastPrice)) && parseFloat(t.lastPrice) > 0);
+        const valid = data.filter(
+          t => t && typeof t.symbol === 'string' && Number.isFinite(parseFloat(t.lastPrice)) && parseFloat(t.lastPrice) > 0
+        );
         if (valid.length > 50) {
           mergeLiveTickers(valid);
           return { ok: true, source: url.startsWith('/api/') ? 'proxy' : 'direct' };
@@ -70,10 +147,11 @@ export async function loadAllTickers() {
       }
     } catch (_) {}
   }
-  return { ok: false, source: 'offline' };
+  return { ok: false, source: 'offline', error: 'Unable to load live 24h tickers from Binance.' };
 }
 
-// Deterministic fallback candles ONLY when live Binance API is unreachable (clearly labeled as Simulated)
+// Deterministic fallback candles ONLY when live Binance API is unreachable.
+// All trade signals are HARD-DISABLED when simulated fallback data is active.
 function generateSimulatedCandles(pair, tf, count = 250) {
   const coin = getCoinByPair(pair);
   const targetClose = coin.price || 67420;
@@ -91,7 +169,7 @@ function generateSimulatedCandles(pair, tf, count = 250) {
 
   const raw = [];
   let p = targetClose * (0.9 + rand() * 0.12);
-  const volScale = tf === '15m' ? 0.005 : tf === '1H' ? 0.009 : tf === '4H' ? 0.015 : 0.026;
+  const volScale = tf === '5m' ? 0.003 : tf === '15m' ? 0.005 : tf === '1H' ? 0.009 : tf === '4H' ? 0.015 : 0.026;
 
   for (let i = 0; i < count; i++) {
     const wave = Math.sin(i / 14) * volScale * 0.35 + Math.cos(i / 29) * volScale * 0.25;
@@ -127,32 +205,50 @@ function generateSimulatedCandles(pair, tf, count = 250) {
 export async function fetchCandles(pair, tf = '4H', limit = 250) {
   const cleanPair = String(pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!SYMBOL_REGEX.test(cleanPair)) {
-    return { candles: [], livePrice: 0, isLive: false, isStale: false, dataSource: 'invalid', error: 'Invalid symbol', ts: Date.now() };
+    return {
+      candles: [],
+      livePrice: 0,
+      isLive: false,
+      isStale: true,
+      dataSource: 'invalid',
+      dataQuality: { isLive: false, isStale: true, hasGaps: false, hasDuplicates: false, valid: false, reason: 'Invalid symbol' },
+      error: 'Invalid symbol parameter',
+      ts: Date.now()
+    };
   }
   const interval = TF_MAP[tf];
   if (!interval) {
-    return { candles: [], livePrice: 0, isLive: false, isStale: false, dataSource: 'invalid', error: 'Invalid timeframe', ts: Date.now() };
+    return {
+      candles: [],
+      livePrice: 0,
+      isLive: false,
+      isStale: true,
+      dataSource: 'invalid',
+      dataQuality: { isLive: false, isStale: true, hasGaps: false, hasDuplicates: false, valid: false, reason: 'Invalid timeframe' },
+      error: 'Invalid timeframe parameter',
+      ts: Date.now()
+    };
   }
 
   const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 250, 50), 500);
   const cacheKey = `${cleanPair}_${interval}_${safeLimit}`;
   const cached = klineCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 25000) {
+  if (cached && Date.now() - cached.ts < 20000) {
     return cached;
   }
 
-  // Architecture: Browser -> /api/klines -> Binance (with direct fallback only if proxy fails)
   const urls = [
     `/api/klines?symbol=${cleanPair}&interval=${interval}&limit=${safeLimit}`,
     `https://data-api.binance.vision/api/v3/klines?symbol=${cleanPair}&interval=${interval}&limit=${safeLimit}`,
     `https://api.binance.com/api/v3/klines?symbol=${cleanPair}&interval=${interval}&limit=${safeLimit}`
   ];
 
+  let lastErr = null;
   for (const url of urls) {
     try {
-      const data = await fetchWithRetry(url, 7000, 1);
+      const data = await fetchWithBackoff(url, 7500, 1);
       if (Array.isArray(data) && data.length >= 40) {
-        const all = data.map(k => ({
+        const mapped = data.map(k => ({
           time: Number(k[0]),
           open: parseFloat(k[1]),
           high: parseFloat(k[2]),
@@ -160,28 +256,41 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
           close: parseFloat(k[4]),
           volume: parseFloat(k[5]),
           closeTime: Number(k[6])
-        })).filter(validateCandle);
+        }));
 
-        if (all.length >= 40) {
-          const liveCandle = all[all.length - 1];
-          const closed = all.slice(0, -1);
-          const stepMs = TF_MS[tf] || TF_MS['4H'];
-          const lastClosed = closed[closed.length - 1];
-          // Stale check: if latest closed candle is older than 2.5x timeframe duration
-          const isStale = Date.now() - lastClosed.closeTime > stepMs * 2.5;
+        const audit = sanitizeAndAuditCandles(mapped, tf, Date.now());
+        if (audit.valid && audit.candles.length >= 40) {
+          const liveCandle = audit.candles[audit.candles.length - 1];
+          // Drop currently forming candle so indicators & signals never repaint
+          const closed = audit.candles.slice(0, -1);
+          const closedAudit = sanitizeAndAuditCandles(closed, tf, Date.now());
+          const dataQuality = {
+            isLive: true,
+            isStale: closedAudit.isStale,
+            hasGaps: closedAudit.hasGaps,
+            hasDuplicates: audit.hasDuplicates,
+            duplicateCount: audit.duplicateCount,
+            missingCount: closedAudit.missingCount,
+            valid: !closedAudit.isStale && closed.length >= 40,
+            reason: closedAudit.isStale ? 'Stale market data detected' : (closedAudit.hasGaps ? `Detected ${closedAudit.missingCount} missing candle(s)` : 'OK')
+          };
           const result = {
             candles: closed,
             livePrice: liveCandle.close,
             isLive: true,
-            isStale,
+            isStale: closedAudit.isStale,
             dataSource: url.startsWith('/api/') ? 'binance-proxy' : 'binance-direct',
+            dataQuality,
+            error: null,
             ts: Date.now()
           };
           klineCache.set(cacheKey, result);
           return result;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      lastErr = err;
+    }
   }
 
   const sim = generateSimulatedCandles(cleanPair, tf, safeLimit);
@@ -191,6 +300,17 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
     isLive: false,
     isStale: false,
     dataSource: 'simulated-fallback',
+    dataQuality: {
+      isLive: false,
+      isStale: false,
+      hasGaps: false,
+      hasDuplicates: false,
+      duplicateCount: 0,
+      missingCount: 0,
+      valid: false,
+      reason: 'Simulated fallback data — live Binance API unreachable; trade signals disabled.'
+    },
+    error: lastErr ? lastErr.message : 'Live Binance API unreachable',
     ts: Date.now()
   };
   klineCache.set(cacheKey, result);
@@ -199,28 +319,30 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
 
 let cachedNews = null;
 
-// Authentic CryptoCompare news only — NEVER returns fabricated sample headlines
 export async function fetchCryptoNews() {
   if (cachedNews && Date.now() - cachedNews.ts < 180000) return cachedNews;
 
   const sources = [
     async () => {
-      const r = await fetchWithRetry('/api/news', 6000, 1);
-      if (r && r.ok && Array.isArray(r.news)) return r.news;
+      const r = await fetchWithBackoff('/api/news', 6500, 1);
+      if (r && r.ok && Array.isArray(r.news) && r.news.length) return { items: r.news, source: r.source || 'Live News' };
       throw new Error(r?.error || 'Proxy news unavailable');
     },
     async () => {
-      const r = await fetchWithRetry('https://min-api.cryptocompare.com/data/v2/news/?lang=EN', 6500, 0);
+      const r = await fetchWithBackoff('https://min-api.cryptocompare.com/data/v2/news/?lang=EN', 6500, 0);
       if (r && Array.isArray(r.Data) && r.Data.length) {
-        return r.Data.slice(0, 12).map(n => ({
-          id: String(n.id || ''),
-          title: String(n.title || '').trim(),
-          body: String(n.body || '').trim().slice(0, 180),
-          url: String(n.url || '').trim(),
-          source: String(n.source_info?.name || n.source || 'CryptoCompare').trim(),
-          published_on: Number(n.published_on) || Math.floor(Date.now() / 1000),
-          categories: String(n.categories || 'BTC').split('|')[0].trim() || 'BTC'
-        }));
+        return {
+          source: 'CryptoCompare',
+          items: r.Data.slice(0, 12).map(n => ({
+            id: String(n.id || ''),
+            title: String(n.title || '').trim(),
+            body: String(n.body || '').trim().slice(0, 180),
+            url: String(n.url || '').trim(),
+            source: String(n.source_info?.name || n.source || 'CryptoCompare').trim(),
+            published_on: Number(n.published_on) || Math.floor(Date.now() / 1000),
+            categories: String(n.categories || 'BTC').split('|')[0].trim() || 'BTC'
+          }))
+        };
       }
       throw new Error('CryptoCompare unavailable');
     }
@@ -228,43 +350,48 @@ export async function fetchCryptoNews() {
 
   for (const fn of sources) {
     try {
-      const rawItems = await fn();
-      const validItems = rawItems
+      const res = await fn();
+      const validItems = res.items
         .filter(n => n && n.title && sanitizeUrl(n.url))
         .map(n => ({ ...n, url: sanitizeUrl(n.url) }));
       if (validItems.length > 0) {
-        cachedNews = { ok: true, items: validItems, ts: Date.now(), error: null };
+        cachedNews = { ok: true, source: res.source, items: validItems, ts: Date.now(), error: null };
         return cachedNews;
       }
     } catch (_) {}
   }
 
-  return { ok: false, items: [], ts: Date.now(), error: 'Live crypto news feed is currently unavailable.' };
+  return { ok: false, source: 'none', items: [], ts: Date.now(), error: 'Live crypto news feed is currently unavailable.' };
 }
 
-
 // =========================================================================
-// LIVE BINANCE WEBSOCKET PRICE STREAM (Auto-reconnect + Clean teardown)
+// LIVE BINANCE WEBSOCKET STREAM (Exponential Backoff Reconnect + Status)
 // =========================================================================
-export function connectLivePriceStream(pair, onTick) {
+export function connectLivePriceStream(pair, onTick, onStatus = () => {}) {
   const clean = String(pair || 'BTCUSDT').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!clean.endsWith('usdt') || typeof WebSocket === 'undefined') {
+    onStatus('unavailable');
     return () => {};
   }
 
   let ws = null;
   let closed = false;
   let reconnectTimer = null;
+  let attempt = 0;
   const endpoints = [
     `wss://stream.binance.com:9443/ws/${clean}@miniTicker`,
     `wss://data-stream.binance.vision/ws/${clean}@miniTicker`
   ];
-  let epIdx = 0;
 
   const connect = () => {
     if (closed) return;
+    onStatus('connecting');
     try {
-      ws = new WebSocket(endpoints[epIdx % endpoints.length]);
+      ws = new WebSocket(endpoints[attempt % endpoints.length]);
+      ws.onopen = () => {
+        attempt = 0;
+        onStatus('connected');
+      };
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -275,7 +402,7 @@ export function connectLivePriceStream(pair, onTick) {
           const vol = parseFloat(msg.q);
           if (Number.isFinite(price) && price > 0) {
             const change = Number.isFinite(open) && open > 0 ? ((price - open) / open) * 100 : null;
-            onTick({ pair: clean.toUpperCase(), price, change, high, low, vol });
+            onTick({ pair: clean.toUpperCase(), price, change, high, low, vol, ts: Date.now() });
           }
         } catch (_) {}
       };
@@ -284,14 +411,18 @@ export function connectLivePriceStream(pair, onTick) {
       };
       ws.onclose = () => {
         if (!closed) {
-          epIdx++;
-          reconnectTimer = setTimeout(connect, 4000);
+          onStatus('disconnected');
+          attempt++;
+          const backoff = Math.min(30000, 1500 * Math.pow(2, Math.min(attempt, 4)));
+          reconnectTimer = setTimeout(connect, backoff);
         }
       };
     } catch (_) {
       if (!closed) {
-        epIdx++;
-        reconnectTimer = setTimeout(connect, 5000);
+        onStatus('disconnected');
+        attempt++;
+        const backoff = Math.min(30000, 2000 * Math.pow(2, Math.min(attempt, 4)));
+        reconnectTimer = setTimeout(connect, backoff);
       }
     }
   };
