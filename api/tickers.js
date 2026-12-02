@@ -15,7 +15,7 @@ async function fetchWithTimeout(url, timeoutMs = 7000) {
   }
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=20, stale-while-revalidate=30');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
