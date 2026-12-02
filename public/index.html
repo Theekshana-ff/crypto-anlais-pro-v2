@@ -3,15 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>CryptoAnlais — Crypto Technical Analysis Pro</title>
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>CryptoAnlais Pro — Crypto Technical Analysis</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Sinhala:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
-  <!-- Slide-out Navigation Drawer (Menu C) -->
   <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
   <aside id="nav-drawer" class="nav-drawer" aria-label="Main Menu">
     <div class="drawer-header">
@@ -19,7 +21,7 @@
         <span class="brand-dot"></span>
         <div>
           <div class="brand-title" id="drawer-site-name">CryptoAnlais</div>
-          <div class="brand-sub">10 Pro Technical Analysis Tools</div>
+          <div class="brand-sub">Pro v2.2 · 10 Analysis Tools + Scanner</div>
         </div>
       </div>
       <button id="drawer-close" class="icon-btn" aria-label="Close menu">✕</button>
@@ -30,7 +32,7 @@
     <nav class="drawer-nav" id="drawer-nav"></nav>
 
     <div class="drawer-footer">
-      <div>Closed candles · Live Binance API</div>
+      <div>Closed candles · Live Binance WS + API</div>
       <div class="drawer-disclaimer">Educational analysis · financial advice නොවෙයි</div>
       <button id="theme-toggle" class="theme-toggle-btn" type="button">
         <span>Theme</span>
@@ -39,11 +41,12 @@
     </div>
   </aside>
 
-  <!-- Main App Shell -->
+  <div id="toast-container" class="toast-container"></div>
+
   <div id="app" class="app-shell">
     <div class="loading-splash">
       <div class="spinner"></div>
-      <div>CryptoAnlais පූරණය වෙමින් පවතී...</div>
+      <div>CryptoAnlais Pro පූරණය වෙමින් පවතී...</div>
     </div>
   </div>
 

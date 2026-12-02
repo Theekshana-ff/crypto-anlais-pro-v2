@@ -1,0 +1,18 @@
+{
+  "name": "CryptoAnlais Pro — Crypto Technical Analysis",
+  "short_name": "CryptoAnlais",
+  "description": "10-Method Crypto Technical Analysis with Live Binance Data, SMC/ICT, Confluence Score, Watchlist & Risk Calculator",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
