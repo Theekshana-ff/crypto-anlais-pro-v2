@@ -1,11 +1,12 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.0.0",
-  "description": "CryptoAnlais Pro v2 — Complete 10-Method Crypto Technical Analysis Web App with Live Coin Auto-Detect, 4-Tier Coin Logos, Interactive OHLC Crosshair & Sinhala Insights (Vercel, GitHub & Termux Ready)",
+  "version": "2.1.0",
+  "description": "CryptoAnlais Pro v2 — Complete 10-Method Crypto Technical Analysis Web App with Reliable Binance Proxy, Authentic SMC/ICT Engine, MTF Validation & Security Hardening",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "test": "node tests/audit-test.mjs"
   },
   "engines": {
     "node": ">=16.0.0"
