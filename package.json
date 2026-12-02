@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.1.0",
-  "description": "CryptoAnlais Pro v2 — Complete 10-Method Crypto Technical Analysis Web App with Reliable Binance Proxy, Authentic SMC/ICT Engine, MTF Validation & Security Hardening",
+  "version": "2.2.0",
+  "description": "CryptoAnlais Pro v2.2 — 10-Method Crypto Technical Analysis Web App with Confluence Score, Watchlist, Risk Calculator, SLST Kill Zones, WebSocket Live Price, Alerts, Market Scanner, Chart Zoom/Pan & PWA",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -19,6 +19,7 @@
     "vpvr",
     "fibonacci",
     "binance",
+    "pwa",
     "vercel",
     "termux"
   ],
