@@ -403,9 +403,13 @@ setInterval(() => {
   });
 }, 15000);
 
-// Redraw chart on window resize
+// Redraw chart on window resize (ignore mobile keyboard height changes)
 let resizeTimer = null;
+let lastWidth = window.innerWidth;
 window.addEventListener('resize', () => {
+  if (window.innerWidth === lastWidth) return;
+  lastWidth = window.innerWidth;
+  if (document.activeElement?.matches('[data-coin-search="1"]')) return;
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     if (state.candles.length) renderCurrentView();
@@ -426,10 +430,13 @@ async function init() {
   await loadAndRender();
   // Enrich all 400+ Binance USDT coins & live news in background
   const updated = await loadAllTickers();
-  if (updated) renderCurrentView();
-  // Auto-refresh prices/candles every 45s
+  if (updated && !document.activeElement?.matches('[data-coin-search="1"]')) {
+    renderCurrentView();
+  }
+  // Auto-refresh prices/candles every 45s (skip if typing in search)
   setInterval(async () => {
     await loadAllTickers();
+    if (document.activeElement?.matches('[data-coin-search="1"]')) return;
     await loadAndRender();
   }, 45000);
 }
