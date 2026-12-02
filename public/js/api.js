@@ -322,25 +322,75 @@ let cachedNews = null;
 export async function fetchCryptoNews() {
   if (cachedNews && Date.now() - cachedNews.ts < 180000) return cachedNews;
 
+  const detectTag = (txt) => {
+    const u = String(txt || '').toUpperCase();
+    if (u.includes('ETH') || u.includes('ETHEREUM')) return 'ETH';
+    if (u.includes('SOL') || u.includes('SOLANA')) return 'SOL';
+    if (u.includes('XRP') || u.includes('RIPPLE')) return 'XRP';
+    if (u.includes('BNB')) return 'BNB';
+    if (u.includes('DOGE')) return 'DOGE';
+    return 'BTC';
+  };
+
   const sources = [
     async () => {
-      const r = await fetchWithBackoff('/api/news', 9000, 1);
+      const r = await fetchWithBackoff('/api/news', 6500, 0);
       if (r && r.ok && Array.isArray(r.news) && r.news.length) return { items: r.news, source: r.source || 'Live News' };
       throw new Error(r?.error || 'Proxy news unavailable');
     },
     async () => {
-      const r = await fetchWithBackoff('https://min-api.cryptocompare.com/data/v2/news/?lang=EN', 6500, 0);
+      const r = await fetchWithBackoff('https://cryptocurrency.cv/api/news?limit=12', 6000, 0);
+      const list = Array.isArray(r?.articles) ? r.articles : (Array.isArray(r) ? r : []);
+      if (list.length) {
+        return {
+          source: 'Live Crypto Feed',
+          items: list.slice(0, 12).map(n => ({
+            id: String(n.link || n.url || ''),
+            title: String(n.title || '').trim(),
+            body: String(n.description || n.summary || '').replace(/<[^>]+>/g, ' ').trim().slice(0, 170),
+            url: String(n.link || n.url || '').trim(),
+            source: String(n.source || 'Crypto News').trim(),
+            published_on: Math.floor(Date.parse(n.pubDate || n.publishedAt || '') / 1000) || Math.floor(Date.now() / 1000),
+            categories: detectTag(n.title),
+            imageurl: String(n.image || n.imageUrl || n.thumbnail || '').trim()
+          }))
+        };
+      }
+      throw new Error('cryptocurrency.cv empty');
+    },
+    async () => {
+      const r = await fetchWithBackoff('https://api.rss2json.com/v1/api.json?rss_url=https://cointelegraph.com/rss', 6000, 0);
+      if (r && r.status === 'ok' && Array.isArray(r.items) && r.items.length) {
+        return {
+          source: 'Cointelegraph',
+          items: r.items.slice(0, 12).map(n => ({
+            id: String(n.guid || n.link || ''),
+            title: String(n.title || '').trim(),
+            body: String(n.description || '').replace(/<[^>]+>/g, ' ').trim().slice(0, 170),
+            url: String(n.link || '').trim(),
+            source: 'Cointelegraph',
+            published_on: Math.floor(Date.parse(n.pubDate || '') / 1000) || Math.floor(Date.now() / 1000),
+            categories: detectTag(n.title),
+            imageurl: String(n.thumbnail || n.enclosure?.link || '').trim()
+          }))
+        };
+      }
+      throw new Error('rss2json empty');
+    },
+    async () => {
+      const r = await fetchWithBackoff('https://min-api.cryptocompare.com/data/v2/news/?lang=EN', 6000, 0);
       if (r && Array.isArray(r.Data) && r.Data.length) {
         return {
           source: 'CryptoCompare',
           items: r.Data.slice(0, 12).map(n => ({
             id: String(n.id || ''),
             title: String(n.title || '').trim(),
-            body: String(n.body || '').trim().slice(0, 180),
+            body: String(n.body || '').trim().slice(0, 170),
             url: String(n.url || '').trim(),
             source: String(n.source_info?.name || n.source || 'CryptoCompare').trim(),
             published_on: Number(n.published_on) || Math.floor(Date.now() / 1000),
-            categories: String(n.categories || 'BTC').split('|')[0].trim() || 'BTC'
+            categories: String(n.categories || 'BTC').split('|')[0].trim() || detectTag(n.title),
+            imageurl: String(n.imageurl || '').trim()
           }))
         };
       }
@@ -353,7 +403,7 @@ export async function fetchCryptoNews() {
       const res = await fn();
       const validItems = res.items
         .filter(n => n && n.title && sanitizeUrl(n.url))
-        .map(n => ({ ...n, url: sanitizeUrl(n.url) }));
+        .map(n => ({ ...n, url: sanitizeUrl(n.url), imageurl: sanitizeUrl(n.imageurl) || '' }));
       if (validItems.length > 0) {
         cachedNews = { ok: true, source: res.source, items: validItems, ts: Date.now(), error: null };
         return cachedNews;
