@@ -1,6 +1,27 @@
+const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
+
+async function fetchWithTimeout(url, timeoutMs = 7000) {
+  const ctrl = new AbortController();
+  const id = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'CryptoAnlaisPro/2.1', 'Accept': 'application/json' }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(id);
+  }
+}
+
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 's-maxage=25, stale-while-revalidate');
+  res.setHeader('Cache-Control', 's-maxage=20, stale-while-revalidate=30');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  }
 
   const urls = [
     'https://data-api.binance.vision/api/v3/ticker/24hr',
@@ -9,13 +30,12 @@ export default async function handler(req, res) {
   ];
 
   for (const u of urls) {
-    try {
-      const r = await fetch(u);
-      if (r.ok) {
-        const data = await r.json();
+    for (let attempt = 0; attempt <= 1; attempt++) {
+      try {
+        const data = await fetchWithTimeout(u, 7000);
         if (Array.isArray(data) && data.length > 50) {
           const usdt = data
-            .filter(t => t.symbol && t.symbol.endsWith('USDT'))
+            .filter(t => t && typeof t.symbol === 'string' && SYMBOL_REGEX.test(t.symbol))
             .map(t => ({
               symbol: t.symbol,
               lastPrice: t.lastPrice,
@@ -23,12 +43,15 @@ export default async function handler(req, res) {
               quoteVolume: t.quoteVolume,
               highPrice: t.highPrice,
               lowPrice: t.lowPrice
-            }));
+            }))
+            .filter(t => Number.isFinite(parseFloat(t.lastPrice)) && parseFloat(t.lastPrice) > 0);
           return res.status(200).json(usdt);
         }
+      } catch (_) {
+        if (attempt === 0) await new Promise(r => setTimeout(r, 250));
       }
-    } catch (_) {}
+    }
   }
 
-  return res.status(502).json({ error: 'Upstream tickers unavailable' });
+  return res.status(502).json({ ok: false, error: 'Upstream tickers unavailable' });
 }
