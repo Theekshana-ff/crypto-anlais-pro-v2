@@ -11,7 +11,10 @@ import {
   renderBollingerChart, renderVPVRChart, renderFibChart, attachChartInspector
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
-import { MTF_TIMEFRAMES, MTF_METHODS, buildMTFMatrix } from './mtf.js';
+import {
+  MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport,
+  normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
+} from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
@@ -48,6 +51,12 @@ const state = {
   wsConnected: false,
   candles: [],
   mtf: { '1D': null, '4H': null, '1H': null, '15m': null, '5m': null },
+  mtfTfs: [],          // timeframes the current MTF analysis uses (applied)
+  mtfPending: [],      // chips being edited, applied with the Analyze button
+  mtfFocus: null,      // timeframe shown in the chart and SMC / ICT insights
+  mtfHistory: [],
+  mtfHistoryOpen: false,
+  mtfRecordNext: false,
   dataQuality: { isLive: false, isStale: false, valid: false },
   isLive: false,
   isStale: false,
@@ -55,7 +64,7 @@ const state = {
   newsState: { ok: false, items: [], error: null, loaded: false },
   scannerState: { loading: false, rows: [], tf: null },
   mtfMethod: (MTF_METHODS.some(m => m.id === lsGet('ca_mtfmethod')) ? lsGet('ca_mtfmethod') : 'all'),
-  mtfData: null,      // { pair, matrix, loadedAt } for the Multi-Timeframe Bias page
+  mtfData: null,      // { pair, tfs, tfData, matrix, loadedAt } for the Multi-Timeframe Bias page
   mtfReq: 0,          // request counter: late responses for an old coin are dropped
   layersOpen: false,
   layers: {
@@ -241,16 +250,18 @@ function renderDrawer() {
 }
 
 function parseHashRoute() {
-  const raw = (location.hash || '#home').replace(/^#\/?/, '').trim();
+  const raw = (location.hash || '#home').replace(/^#\/?/, '').split('?')[0].trim();
   return MENU_ITEMS.some(m => m.id === raw) ? raw : 'home';
 }
 
-function navigate(routeId) {
+function navigate(routeId, opts = {}) {
   if (!MENU_ITEMS.some(m => m.id === routeId)) routeId = 'home';
   state.route = routeId;
   state.layersOpen = false;
-  if (location.hash !== `#${routeId}`) {
-    history.replaceState(null, '', `#${routeId}`);
+  state.mtfRecordNext = routeId === 'mtf' || !!opts.record;
+  const target = routeId === 'mtf' ? mtfHash() : `#${routeId}`;
+  if (location.hash !== target) {
+    history.replaceState(null, '', target);
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
   loadAndRender();
@@ -262,6 +273,7 @@ async function selectCoin(pair) {
   state.chartPan = 0;
   lsSet('ca_pair', pair);
   startLiveStream(pair);
+  if (state.route === 'mtf') { state.mtfRecordNext = true; syncMtfHash(); }
   await loadAndRender();
 }
 
@@ -311,27 +323,96 @@ async function runMarketScanner() {
   if (state.route === 'scanner') renderCurrentView();
 }
 
-async function loadMTF() {
+// ---- Multi-Timeframe Bias: selection, history, deep links ----
+const MTF_HIST_KEY = 'ca_mtf_hist';
+function initMtfSelection() {
+  const saved = normalizeTfs(loadJsonLS('ca_mtf_tfs', null));
+  state.mtfTfs = saved.length >= MTF_MIN_SELECT ? saved : [...MTF_DEFAULT_TFS];
+  state.mtfPending = [...state.mtfTfs];
+  const f = lsGet('ca_mtf_focus');
+  state.mtfFocus = MTF_ALL_TFS.includes(f) ? f : null;
+  const h = loadJsonLS(MTF_HIST_KEY, []);
+  state.mtfHistory = Array.isArray(h) ? h.filter(x => x && Number.isFinite(x.t)).slice(0, 30) : [];
+}
+function resolveMtfFocus(tfs) {
+  if (state.mtfFocus && tfs.includes(state.mtfFocus)) return state.mtfFocus;
+  return tfs.includes('1H') ? '1H' : tfs[Math.floor(tfs.length / 2)];
+}
+function saveMtfSelection() {
+  lsSet('ca_mtf_tfs', JSON.stringify(state.mtfTfs));
+  if (state.mtfFocus) lsSet('ca_mtf_focus', state.mtfFocus);
+}
+function mtfHash() { return buildMtfHash(state.pair, state.mtfTfs, resolveMtfFocus(state.mtfTfs)); }
+function syncMtfHash() {
+  if (state.route !== 'mtf') return;
+  const h = mtfHash();
+  if (location.hash !== h) history.replaceState(null, '', h);
+}
+// Apply #mtf?pair=..&tf=..&focus=.. . Returns true when something changed.
+function applyMtfHashParams() {
+  const q = parseMtfHash(location.hash);
+  if (!q) return false;
+  let changed = false;
+  if (q.pair && q.pair !== state.pair) {
+    state.pair = q.pair; lsSet('ca_pair', q.pair); startLiveStream(q.pair); changed = true;
+  }
+  if (q.tfs && !sameTfs(q.tfs, state.mtfTfs)) {
+    state.mtfTfs = q.tfs; state.mtfPending = [...q.tfs]; changed = true;
+  }
+  if (q.focus && q.focus !== state.mtfFocus) { state.mtfFocus = q.focus; changed = true; }
+  if (changed) saveMtfSelection();
+  return changed;
+}
+// Open the MTF page for a coin with a timeframe picked elsewhere (home / scanner). The timeframe is added to the
+// selection when it is missing and becomes the chart / insights timeframe.
+function openMTF(pair, tf) {
+  if (PAIR_RE.test(String(pair || ''))) {
+    state.pair = pair; lsSet('ca_pair', pair); startLiveStream(pair);
+  }
+  const next = withTimeframe(state.mtfTfs, tf);
+  if (next.length >= MTF_MIN_SELECT) { state.mtfTfs = next; state.mtfPending = [...next]; }
+  if (MTF_ALL_TFS.includes(tf)) state.mtfFocus = tf;
+  saveMtfSelection();
+  navigate('mtf', { record: true });
+}
+function recordMtfHistory(summary) {
+  const coin = getCoinByPair(state.pair);
+  const entry = {
+    t: Date.now(), pair: state.pair, base: coin.base, tfs: [...state.mtfTfs], method: state.mtfMethod,
+    dir: summary.reliable ? summary.direction : 'Unavailable', conf: summary.confidence
+  };
+  const prev = state.mtfHistory[0];
+  // Same result as the previous entry within one minute is not worth another row.
+  if (prev && prev.pair === entry.pair && prev.dir === entry.dir && prev.conf === entry.conf && sameTfs(prev.tfs, entry.tfs) && entry.t - prev.t < 60000) return;
+  state.mtfHistory = [entry, ...state.mtfHistory].slice(0, 30);
+  lsSet(MTF_HIST_KEY, JSON.stringify(state.mtfHistory));
+}
+
+async function loadMTF({ record = false } = {}) {
   const token = ++state.mtfReq;
   const pair = state.pair;
-  // Show the loading card only when there is nothing for THIS coin yet; otherwise keep the old data while refreshing.
-  if (!state.mtfData || state.mtfData.pair !== pair) {
+  const tfs = [...state.mtfTfs];
+  // Show the loading card only when there is nothing for THIS coin and these timeframes yet; otherwise keep the old data while refreshing.
+  if (!state.mtfData || state.mtfData.pair !== pair || !sameTfs(state.mtfData.tfs, tfs)) {
     state.mtfData = null;
     renderCurrentView();
   }
-  const results = await Promise.all(MTF_TIMEFRAMES.map(tf => fetchCandles(pair, tf, 250)));
-  if (token !== state.mtfReq || state.route !== 'mtf' || pair !== state.pair) return;
+  const results = await Promise.all(tfs.map(tf => fetchCandles(pair, tf, 250)));
+  if (token !== state.mtfReq || state.route !== 'mtf' || pair !== state.pair || !sameTfs(tfs, state.mtfTfs)) return;
   const tfData = {};
-  MTF_TIMEFRAMES.forEach((tf, i) => { tfData[tf] = results[i]; });
-  state.mtfData = { pair, matrix: buildMTFMatrix(tfData), loadedAt: Date.now() };
-  const live = results[results.length - 1];
-  if (live && live.isLive && live.livePrice > 0) getCoinByPair(pair).price = live.livePrice;
+  tfs.forEach((tf, i) => { tfData[tf] = results[i]; });
+  state.mtfData = { pair, tfs, tfData, matrix: buildMTFMatrix(tfData, Date.now(), tfs), loadedAt: Date.now() };
+  const liveRes = results.find(r => r && r.isLive && r.livePrice > 0);
+  if (liveRes) getCoinByPair(pair).price = liveRes.livePrice;
+  if (record) recordMtfHistory(summarizeMTF(state.mtfData.matrix, state.mtfMethod));
+  syncMtfHash();
   renderCurrentView();
 }
 
 async function loadAndRender() {
   if (state.route === 'mtf') {
-    await loadMTF();
+    const rec = state.mtfRecordNext; state.mtfRecordNext = false;
+    await loadMTF({ record: rec });
     return;
   }
   if (state.route === 'scanner') {
@@ -441,8 +522,27 @@ function renderCurrentView() {
 
   if (state.route === 'mtf') {
     const md = state.mtfData && state.mtfData.pair === state.pair ? state.mtfData : null;
-    appEl.innerHTML = renderMTFPage({ coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null });
+    const focus = resolveMtfFocus(md ? md.tfs : state.mtfTfs);
+    let report = null;
+    if (md) {
+      const summary = summarizeMTF(md.matrix, state.mtfMethod);
+      report = buildFocusReport(md.tfData, focus, summary);
+    }
+    appEl.innerHTML = renderMTFPage({
+      coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null,
+      tfs: state.mtfTfs, pending: state.mtfPending, focusTf: focus, report,
+      history: state.mtfHistory, historyOpen: state.mtfHistoryOpen
+    });
     bindViewEvents();
+    const mtfCanvas = document.getElementById('mtf-chart');
+    if (mtfCanvas) {
+      const fc = md && md.tfData[focus];
+      if (report && report.ok && fc && fc.candles.length) {
+        requestAnimationFrame(() => renderHomeChart(mtfCanvas, fc.candles, 48, 0));
+      } else if (mtfCanvas.parentElement) {
+        mtfCanvas.parentElement.style.display = 'none';
+      }
+    }
     return;
   }
 
@@ -582,7 +682,61 @@ function bindViewEvents() {
     renderCurrentView();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }));
-  appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF(); }));
+  appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF({ record: true }); }));
+
+  // Multi-Timeframe Bias: manual timeframes, presets, focus, history, links from other pages
+  const keepScroll = (fn) => { const y = window.scrollY; fn(); window.scrollTo({ top: y, behavior: 'instant' }); };
+  appEl.querySelectorAll('[data-mtf-tf-toggle]').forEach(btn => btn.addEventListener('click', () => {
+    const tf = btn.dataset.mtfTfToggle;
+    if (!MTF_ALL_TFS.includes(tf)) return;
+    const cur = new Set(state.mtfPending);
+    if (cur.has(tf)) cur.delete(tf);
+    else if (cur.size < MTF_MAX_TFS) cur.add(tf);
+    else { showToast('Timeframes', `Maximum ${MTF_MAX_TFS} timeframes.`); return; }
+    state.mtfPending = normalizeTfs([...cur]);
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-mtf-preset]').forEach(sel => sel.addEventListener('change', () => {
+    const tfs = normalizeTfs(String(sel.value || '').split(','));
+    if (tfs.length < MTF_MIN_SELECT) return;
+    state.mtfPending = tfs;
+    state.mtfTfs = [...tfs];
+    saveMtfSelection();
+    state.mtfRecordNext = true;
+    syncMtfHash();
+    loadAndRender();
+  }));
+  appEl.querySelectorAll('[data-action="mtf-analyze"]').forEach(btn => btn.addEventListener('click', () => {
+    const tfs = normalizeTfs(state.mtfPending);
+    if (tfs.length < MTF_MIN_SELECT) { showToast('Timeframes', `Pick at least ${MTF_MIN_SELECT} timeframes.`); return; }
+    state.mtfTfs = tfs;
+    state.mtfPending = [...tfs];
+    saveMtfSelection();
+    syncMtfHash();
+    loadMTF({ record: true });
+  }));
+  appEl.querySelectorAll('[data-mtf-focus]').forEach(btn => btn.addEventListener('click', () => {
+    const tf = btn.dataset.mtfFocus;
+    if (!MTF_ALL_TFS.includes(tf) || tf === state.mtfFocus) return;
+    state.mtfFocus = tf;
+    saveMtfSelection();
+    syncMtfHash();
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-action="mtf-history-toggle"]').forEach(btn => btn.addEventListener('click', () => {
+    state.mtfHistoryOpen = !state.mtfHistoryOpen;
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-action="mtf-history-clear"]').forEach(btn => btn.addEventListener('click', () => {
+    state.mtfHistory = [];
+    lsSet(MTF_HIST_KEY, '[]');
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-mtf-open]').forEach(btn => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const [pair, tf] = String(btn.dataset.mtfOpen || '').split('|');
+    openMTF(pair, tf);
+  }));
 
   // Watchlist star toggle
   appEl.querySelectorAll('[data-toggle-star]').forEach(btn => {
@@ -770,12 +924,17 @@ window.addEventListener('hashchange', () => {
   const next = parseHashRoute();
   if (next !== state.route) {
     state.route = next;
+    if (next === 'mtf') applyMtfHashParams();
+    loadAndRender();
+  } else if (next === 'mtf' && applyMtfHashParams()) {
     loadAndRender();
   }
 });
 
 async function init() {
+  initMtfSelection();
   state.route = parseHashRoute();
+  if (state.route === 'mtf') { applyMtfHashParams(); state.mtfRecordNext = true; }
   startLiveStream(state.pair);
   await loadAndRender();
   const tickerRes = await loadAllTickers();

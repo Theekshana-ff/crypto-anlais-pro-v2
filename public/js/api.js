@@ -3,17 +3,29 @@ import { mergeLiveTickers, getCoinByPair, sanitizeUrl } from './coins.js';
 export const TF_MAP = {
   '5m': '5m',
   '15m': '15m',
+  '30m': '30m',
   '1H': '1h',
+  '2H': '2h',
   '4H': '4h',
-  '1D': '1d'
+  '6H': '6h',
+  '12H': '12h',
+  '1D': '1d',
+  '3D': '3d',
+  '1W': '1w'
 };
 
 export const TF_MS = {
   '5m': 5 * 60 * 1000,
   '15m': 15 * 60 * 1000,
+  '30m': 30 * 60 * 1000,
   '1H': 60 * 60 * 1000,
+  '2H': 2 * 60 * 60 * 1000,
   '4H': 4 * 60 * 60 * 1000,
-  '1D': 24 * 60 * 60 * 1000
+  '6H': 6 * 60 * 60 * 1000,
+  '12H': 12 * 60 * 60 * 1000,
+  '1D': 24 * 60 * 60 * 1000,
+  '3D': 3 * 24 * 60 * 60 * 1000,
+  '1W': 7 * 24 * 60 * 60 * 1000
 };
 
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
@@ -169,7 +181,7 @@ function generateSimulatedCandles(pair, tf, count = 250) {
 
   const raw = [];
   let p = targetClose * (0.9 + rand() * 0.12);
-  const volScale = tf === '5m' ? 0.003 : tf === '15m' ? 0.005 : tf === '1H' ? 0.009 : tf === '4H' ? 0.015 : 0.026;
+  const volScale = Math.min(0.06, 0.003 * Math.pow(stepMs / (5 * 60 * 1000), 0.38));
 
   for (let i = 0; i < count; i++) {
     const wave = Math.sin(i / 14) * volScale * 0.35 + Math.cos(i / 29) * volScale * 0.25;
