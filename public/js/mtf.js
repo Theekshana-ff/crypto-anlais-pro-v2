@@ -459,6 +459,7 @@ export function buildFocusReport(tfData, focusTf, summary) {
   else if (!setup || setup.signalsDisabled) levelsNote = (setup && setup.reason) || 'Signals disabled.';
   else if (setup.direction !== wantDir) levelsNote = `No ${wantDir} setup on ${focusTf} right now. ${setup.reason || ''}`.trim();
   else levels = {
+    confirmed: true,
     tf: focusTf,
     status: setup.status,
     entryType: setup.entryType,
@@ -469,7 +470,28 @@ export function buildFocusReport(tfData, focusTf, summary) {
     tp2: setup.tp2 != null ? setup.tp2 : setup.tp1,
     rr1: setup.rr1, rr2: setup.rr2
   };
-  return { focusTf, ok: true, insights, suggestion: { headline, sub, tone: tone2, levels, levelsNote, direction: dir } };
+  // No confirmed setup: still show a clearly labelled, UNCONFIRMED plan when the SMC engine can draw valid levels
+  // (zone, stop beyond the sweep / zone, structural targets) for the bias direction. The missing conditions are listed.
+  let plan = null;
+  if (!levels && wantDir && summary.reliable && !summary.conflict) {
+    const ref = wantDir === 'LONG' ? smc.longSetup : smc.shortSetup;
+    if (ref && ref.geometryValid && ref.tp1 != null && Number.isFinite(ref.stopLoss) && Number.isFinite(ref.entryLow)) {
+      plan = {
+        confirmed: false,
+        tf: focusTf,
+        status: ref.signalState,
+        entryType: 'LIMIT',
+        entryLow: Math.min(ref.entryLow, ref.entryHigh),
+        entryHigh: Math.max(ref.entryLow, ref.entryHigh),
+        stopLoss: ref.stopLoss,
+        tp1: ref.tp1,
+        tp2: ref.tp2 != null ? ref.tp2 : ref.tp1,
+        rr1: ref.rr1, rr2: ref.rr2,
+        why: (ref.rejectionReasons || []).slice(0, 3)
+      };
+    }
+  }
+  return { focusTf, ok: true, insights, suggestion: { headline, sub, tone: tone2, levels: levels || plan, levelsNote, direction: dir } };
 }
 
 // ---------------------------------------------------------------------------

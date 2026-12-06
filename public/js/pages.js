@@ -1644,12 +1644,15 @@ function renderMTFSummaryAndSuggestion(summary, report, focusTf) {
           ${sg.sub ? `<div class="mtf-sugg-sub">${escapeHtml(sg.sub)}</div>` : ''}
         </div>
         ${lv ? `
-          <div class="kv-list" style="margin-top:10px;">
+          <div style="margin-top:10px;"><span class="mtf-plan-tag ${lv.confirmed ? 'mtf-plan-ok' : 'mtf-plan-warn'}">${lv.confirmed ? `✔ Confirmed setup · ${escapeHtml(lv.tf.toUpperCase())}` : `⚠ Unconfirmed plan · ${escapeHtml(lv.tf.toUpperCase())}`}</span></div>
+          <div class="kv-list">
             <div class="kv-row"><span>Entry Zone</span><b>${fp(lv.entryLow)} – ${fp(lv.entryHigh)}</b></div>
             <div class="kv-row"><span>Stop Loss</span><b class="down">${fp(lv.stopLoss)}</b></div>
             <div class="kv-row"><span>Take Profit</span><b class="up">${lv.tp1 === lv.tp2 ? fp(lv.tp1) : `${fp(lv.tp1)} – ${fp(lv.tp2)}`}</b></div>
           </div>
-          <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">From the SMC setup on ${escapeHtml(lv.tf.toUpperCase())}: ${escapeHtml(lv.status)} · ${escapeHtml(lv.entryType || '')} · RR ≈ 1:${lv.rr1} / 1:${lv.rr2} after fees. Check the Backtester grade on the SMC page before acting.</div>
+          <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">SMC levels on ${escapeHtml(lv.tf.toUpperCase())}: ${escapeHtml(lv.status)} · ${escapeHtml(lv.entryType || '')} · RR ≈ 1:${lv.rr1} / 1:${lv.rr2} after fees. Check the Backtester grade on the SMC page before acting.</div>
+          ${!lv.confirmed && lv.why && lv.why.length ? `<ul class="mtf-plan-why">${lv.why.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul><div class="mtf-dim" style="font-size:11.5px;margin-top:4px;">Not a signal yet: wait until these conditions are met. Use a limit order at the zone, never chase.</div>` : ''}
+          <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Tap another timeframe row in the results to get the entry plan for that timeframe.</div>
         ` : `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">i</span><span>${escapeHtml(sg.levelsNote || 'No entry, stop-loss or targets: no valid setup right now.')} Levels are only shown when the SMC engine finds a valid setup that matches the bias.</span></div>`}
       ` : `<div class="mtf-dim" style="font-size:13px;">No suggestion: ${escapeHtml(report ? report.reason : 'no data')}.</div>`}
       <div class="mtf-dim" style="font-size:11px;margin-top:8px;">Educational analysis only. Not financial advice.</div>
