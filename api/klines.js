@@ -99,5 +99,36 @@ module.exports = async function handler(req, res) {
     }
   }
 
+    // Multi-exchange fallback: Bybit v5 & OKX v5 (normalized to Binance kline array format)
+  const BYBIT_INT = { '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '6h': '360', '12h': '720', '1d': 'D', '3d': 'D', '1w': 'W' };
+  const OKX_INT = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H', '6h': '6H', '12h': '12H', '1d': '1D', '3d': '3D', '1w': '1W' };
+  const STEP_MS = { '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '2h': 7200000, '4h': 14400000, '6h': 21600000, '12h': 43200000, '1d': 86400000, '3d': 259200000, '1w': 604800000 };
+  const stepMs = STEP_MS[interval] || 14400000;
+
+  if (BYBIT_INT[interval] && interval !== '3d') {
+    try {
+      const bUrl = `https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${BYBIT_INT[interval]}&limit=${Math.min(limit, 1000)}`;
+      const bData = await fetchWithTimeout(bUrl, 4000);
+      const list = bData && bData.result && Array.isArray(bData.result.list) ? bData.result.list : [];
+      if (list.length >= 40) {
+        const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
+        if (norm.length >= 40) return res.status(200).json(norm);
+      }
+    } catch (_) {}
+  }
+
+  if (OKX_INT[interval]) {
+    try {
+      const instId = symbol.replace(/USDT$/, '-USDT');
+      const oUrl = `https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=${OKX_INT[interval]}&limit=${Math.min(limit, 300)}`;
+      const oData = await fetchWithTimeout(oUrl, 4000);
+      const list = oData && Array.isArray(oData.data) ? oData.data : [];
+      if (list.length >= 40) {
+        const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
+        if (norm.length >= 40) return res.status(200).json(norm);
+      }
+    } catch (_) {}
+  }
+
   return res.status(502).json({ ok: false, error: 'Upstream klines unavailable' });
 }
