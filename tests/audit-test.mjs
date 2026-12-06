@@ -15,7 +15,8 @@ import { renderReliabilityCard, renderTrustBanner, renderMTFPage, MENU_ITEMS } f
 import {
   MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, tfUsability, buildMTFMatrix, summarizeMTF, alignRows,
   MTF_ALL_TFS, MTF_MAX_TFS, MTF_PRESETS, weightOf, splitGroups, normalizeTfs, withTimeframe, parseMtfHash, buildMtfHash,
-  buildFocusReport, buildMarketSummary, biasStrength
+  buildFocusReport, buildMarketSummary, biasStrength, buildTradePlans, pickBestPlan, planGeometryOk,
+  buildAllMethodPlans, buildChartOverlay, PLAN_METHODS
 } from '../public/js/mtf.js';
 import { TF_MAP, TF_MS } from '../public/js/api.js';
 const require = createRequire(import.meta.url);
@@ -519,6 +520,107 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
   assert.ok(html.includes('Selection changed'), 'pending selection differing from applied is flagged');
   const loadingHtml = renderMTFPage({ coin, method: 'all', loading: true, tfs: upTfs, pending: upTfs });
   assert.ok(loadingHtml.includes('data-mtf-tf-toggle="5m"'), 'controls are usable while loading');
+
+  // ---- v2.8: Entry / SL / TP for every timeframe ----
+  {
+    const tp = buildTradePlans(upData, sumUp);
+    assert.equal(tp.plans.length, upTfs.length, 'one plan row per selected timeframe');
+    assert.deepEqual(tp.plans.map(p => p.tf), upTfs, 'plans keep the selected timeframe order');
+    for (const p of tp.plans) {
+      if (!p.ok) { assert.ok(p.reason && p.reason.length > 0, `${p.tf}: no levels always gives a reason`); assert.equal(p.entryLow, undefined, 'no invented numbers'); continue; }
+      assert.ok(planGeometryOk(p), `${p.tf}: levels pass the independent geometry check`);
+      if (p.direction === 'LONG') assert.ok(p.stopLoss < p.entryLow && p.tp1 > p.entryHigh, `${p.tf} LONG: SL below, TP above`);
+      else assert.ok(p.stopLoss > p.entryHigh && p.tp1 < p.entryLow, `${p.tf} SHORT: SL above, TP below`);
+      assert.ok(p.rr1 >= 1.0, `${p.tf}: TP1 pays at least 1:1 after fees`);
+    }
+    if (tp.best) assert.ok(tp.best.ok && tp.best.tier !== 'plan' && !tp.best.counterBias, 'best pick is a ready, non-counter-bias plan');
+    // bad geometry is rejected
+    assert.equal(planGeometryOk({ direction: 'LONG', entryLow: 100, entryHigh: 101, entryPrice: 100.5, stopLoss: 102, tp1: 110, rr1: 2 }), false, 'SL above a long entry');
+    assert.equal(planGeometryOk({ direction: 'SHORT', entryLow: 100, entryHigh: 101, entryPrice: 100.5, stopLoss: 105, tp1: 102, rr1: 2 }), false, 'TP above a short entry');
+    assert.equal(planGeometryOk({ direction: 'LONG', entryLow: 100, entryHigh: 101, entryPrice: 100.5, stopLoss: 98, tp1: 110, tp2: 105, rr1: 2 }), false, 'TP2 below TP1');
+    assert.equal(planGeometryOk({ direction: 'LONG', entryLow: 100, entryHigh: 101, entryPrice: 100.5, stopLoss: 98, tp1: 101.5, rr1: 0.4 }), false, 'RR under 1:1');
+    assert.equal(planGeometryOk({ direction: 'LONG', entryLow: 100, entryHigh: 101, entryPrice: 100.5, stopLoss: 98, tp1: 104, tp2: 108, rr1: 1.3 }), true);
+    // not usable data never gets levels
+    const simPlans = buildTradePlans(simAll, summarizeMTF(buildMTFMatrix(simAll, Date.now(), upTfs), 'all'));
+    assert.ok(simPlans.plans.every(p => !p.ok), 'simulated data gives no levels on any timeframe');
+    assert.equal(simPlans.best, null);
+    // best pick ordering
+    const mk = (tf, tier, aligned, checksOk, rr2) => ({ tf, ok: true, tier, aligned, counterBias: false, checksOk, rr2 });
+    assert.equal(pickBestPlan([mk('1H', 'plan', true, 7, 3), mk('4H', 'detected', false, 5, 2)]).tf, '4H', 'unconfirmed plans are never the best pick');
+    assert.equal(pickBestPlan([mk('1H', 'waiting', false, 6, 2), mk('4H', 'waiting', true, 6, 2)]).tf, '4H', 'bias-aligned wins a tie');
+    assert.equal(pickBestPlan([{ tf: '1H', ok: true, tier: 'confirmed', counterBias: true, checksOk: 8, rr2: 3 }]), null, 'counter-bias is never the best pick');
+    assert.equal(pickBestPlan([]), null);
+    // page shows the new card without undefined / NaN
+    const html28 = renderMTFPage({ coin, method: 'all', matrix, loadedAt: Date.now(), tfs: upTfs, pending: upTfs, focusTf: '1H', report: rep, tradePlans: tp, history: [] });
+    assert.ok(html28.includes('Entry · SL · TP · by method &amp; timeframe'), 'page has the per-method plan card');
+    assert.ok(!html28.includes('undefined') && !html28.includes('NaN'), 'v2.8 page has no undefined/NaN');
+    assert.equal((html28.match(/class="plan-card /g) || []).length, upTfs.length, 'one card per timeframe');
+    const html28b = renderMTFPage({ coin, method: 'all', matrix: buildMTFMatrix(simAll, Date.now(), upTfs), tfs: upTfs, pending: upTfs, focusTf: '1H', tradePlans: simPlans, history: [] });
+    assert.ok(html28b.includes('No valid levels') || !html28b.includes('plan-card'), 'unusable data shows no numbers');
+  }
+
+  // ---- v2.9: Entry / SL / TP for SMC, ICT and Fibonacci + chart overlay ----
+  {
+    const sets = buildAllMethodPlans(upData, sumUp);
+    assert.deepEqual(PLAN_METHODS.map(m => m.id), ['smc', 'ict', 'fib']);
+    for (const m of ['smc', 'ict', 'fib']) {
+      assert.equal(sets[m].plans.length, upTfs.length, `${m}: one plan row per timeframe`);
+      for (const p of sets[m].plans) {
+        assert.equal(p.method, m, 'plan is tagged with its method');
+        if (!p.ok) { assert.ok(p.reason && p.reason.length, `${m} ${p.tf}: reason instead of numbers`); assert.equal(p.entryLow, undefined); continue; }
+        assert.ok(planGeometryOk(p), `${m} ${p.tf}: geometry ok`);
+        assert.ok([p.entryLow, p.entryHigh, p.entryPrice, p.stopLoss, p.tp1, p.rr1].every(Number.isFinite), `${m} ${p.tf}: all numbers finite`);
+        assert.ok(p.rr1 >= 1.0, `${m} ${p.tf}: TP1 >= 1:1 after fees`);
+      }
+      if (sets[m].best) assert.ok(sets[m].best.tier !== 'plan' && !sets[m].best.counterBias, `${m}: best is a ready, non-counter-bias plan`);
+    }
+    // 150-run random stress test: no invalid level set for any method
+    const rngf = (seed) => { let x = seed >>> 0; return () => (x = (x * 1664525 + 1013904223) >>> 0) / 4294967296; };
+    const rw = (n, seed, stepMs) => {
+      const r = rngf(seed); let pr = 100; const out = []; const end = Math.floor(Date.now() / stepMs) * stepMs; let drift = 0;
+      for (let i = 0; i < n; i++) {
+        if (i % 40 === 0) drift = (r() - 0.5) * 0.9;
+        const o = pr, c = Math.max(1, o + drift + (r() - 0.5) * 2.4);
+        out.push({ time: end - (n - i) * stepMs, open: o, high: Math.max(o, c) + r() * 0.9, low: Math.min(o, c) - r() * 0.9, close: c, volume: 100 + r() * 50 }); pr = c;
+      }
+      return out;
+    };
+    const stressTfs = ['5m', '15m', '1H', '4H', '1D'];
+    const stressMins = { '5m': 5, '15m': 15, '1H': 60, '4H': 240, '1D': 1440 };
+    let okCount = { smc: 0, ict: 0, fib: 0 }, invalid = 0;
+    for (let seed = 1; seed <= 150; seed++) {
+      const d = {};
+      stressTfs.forEach((tf, i) => { d[tf] = { candles: rw(249, seed * 31 + i, stressMins[tf] * 60000), isLive: true, isStale: false, dataSource: 'binance-proxy', dataQuality: {} }; });
+      const sm = summarizeMTF(buildMTFMatrix(d, Date.now(), stressTfs), 'all');
+      const all = buildAllMethodPlans(d, sm);
+      for (const m of ['smc', 'ict', 'fib']) for (const p of all[m].plans) {
+        if (!p.ok) continue;
+        okCount[m]++;
+        if (!planGeometryOk(p)) invalid++;
+      }
+    }
+    assert.equal(invalid, 0, '0 invalid level sets across 150 random runs and 3 methods');
+    assert.ok(okCount.ict > 0 && okCount.fib > 0, 'ICT and Fibonacci produce plans on random data');
+    // simulated data: no levels and no overlay for any method
+    const simSets = buildAllMethodPlans(simAll, summarizeMTF(buildMTFMatrix(simAll, Date.now(), upTfs), 'all'));
+    for (const m of ['smc', 'ict', 'fib']) assert.ok(simSets[m].plans.every(p => !p.ok) && simSets[m].best === null, `${m}: simulated data gives no levels`);
+    assert.equal(buildChartOverlay(simAll, '1H'), null, 'no overlay on unusable data');
+    // overlay uses absolute candle indexes inside the candle array
+    const ovl = buildChartOverlay(upData, '1H');
+    assert.ok(ovl && ovl.n === upData['1H'].candles.length, 'overlay for usable data');
+    for (const ev of [ovl.bos, ovl.choch]) if (ev) assert.ok(ev.index >= 0 && ev.index < ovl.n && Number.isFinite(ev.level), 'BOS / CHoCH index in range');
+    for (const z of [...ovl.obs, ovl.fvg].filter(Boolean)) assert.ok(z.low <= z.high && z.index >= 0 && z.index < ovl.n, 'zones in range');
+    if (ovl.fib) assert.ok(ovl.fib.gp.low < ovl.fib.gp.high && ovl.fib.levels.length === 3, 'golden pocket band and levels');
+    // page renders method tabs, matrix, chart layer chips; no undefined / NaN
+    const html29 = renderMTFPage({ coin, method: 'all', matrix, loadedAt: Date.now(), tfs: upTfs, pending: upTfs, focusTf: '1H', report: rep, planSets: sets, planMethod: 'ict', chartLayers: { bos: true, choch: true, ob: true, fvg: true, gp: true, fib: true, liq: false, plan: true }, history: [] });
+    assert.ok(!html29.includes('undefined') && !html29.includes('NaN'), 'v2.9 page has no undefined/NaN');
+    for (const needle of ['data-mtf-plan-method="ict"', 'data-mtf-plan-method="fib"', 'data-mtf-layer="choch"', 'data-mtf-layer="gp"', 'Method × timeframe', 'ICT checks']) {
+      if (needle === 'ICT checks' && !sets.ict.plans.some(p => p.ok)) continue;
+      assert.ok(html29.includes(needle), `v2.9 page has: ${needle}`);
+    }
+    // old call style (tradePlans only) still renders
+    assert.ok(renderMTFPage({ coin, method: 'all', matrix, loadedAt: Date.now(), tfs: upTfs, pending: upTfs, focusTf: '1H', report: rep, tradePlans: buildTradePlans(upData, sumUp), history: [] }).includes('Entry · SL · TP'));
+  }
 }
 
-console.log('ALL v2.7 AUDIT TESTS PASSED SUCCESSFULLY!');
+console.log('ALL v2.9 AUDIT TESTS PASSED SUCCESSFULLY!');
