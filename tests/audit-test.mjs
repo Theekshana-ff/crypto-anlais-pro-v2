@@ -13,8 +13,11 @@ import { createRequire } from 'node:module';
 import { evaluateSignalReliability, wilsonInterval } from '../public/js/reliability.js';
 import { renderReliabilityCard, renderTrustBanner, renderMTFPage, MENU_ITEMS } from '../public/js/pages.js';
 import {
-  MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, tfUsability, buildMTFMatrix, summarizeMTF, alignRows
+  MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, tfUsability, buildMTFMatrix, summarizeMTF, alignRows,
+  MTF_ALL_TFS, MTF_MAX_TFS, MTF_PRESETS, weightOf, splitGroups, normalizeTfs, withTimeframe, parseMtfHash, buildMtfHash,
+  buildFocusReport, buildMarketSummary, biasStrength
 } from '../public/js/mtf.js';
+import { TF_MAP, TF_MS } from '../public/js/api.js';
 const require = createRequire(import.meta.url);
 
 function makeCandles(count = 250, { start = 100, trend = 0.25, amp = 2.2, stepMs = 3600_000, nowMs = Date.now() } = {}) {
@@ -415,4 +418,107 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
   assert.ok(MTF_METHOD_IDS.length === 9);
 }
 
-console.log('ALL v2.6 AUDIT TESTS PASSED SUCCESSFULLY!');
+
+// ---------------------------------------------------------------------------
+// v2.7 Multi-Timeframe Bias: manual timeframes, confidence, focus report, deep links
+// ---------------------------------------------------------------------------
+{
+  const mins = { '5m': 5, '15m': 15, '30m': 30, '1H': 60, '2H': 120, '4H': 240, '6H': 360, '12H': 720, '1D': 1440, '3D': 4320, '1W': 10080 };
+  const walk = (count, drift, stepMs, seed) => {
+    let st = seed;
+    const rnd = () => { st = (st * 1664525 + 1013904223) % 4294967296; return st / 4294967296; };
+    const out = []; let p = 100; const end = Math.floor(Date.now() / stepMs) * stepMs;
+    for (let i = 0; i < count; i++) {
+      const open = p; const close = open * (1 + drift + (rnd() - 0.5) * 0.03);
+      const high = Math.max(open, close) * (1 + rnd() * 0.008); const low = Math.min(open, close) * (1 - rnd() * 0.008);
+      const time = end - (count - i) * stepMs;
+      out.push({ time, closeTime: time + stepMs - 1, open, high, low, close, volume: 1000 + rnd() * 500 }); p = close;
+    }
+    return out;
+  };
+  const feedFor = (tfs, drift) => {
+    const d = {};
+    tfs.forEach((tf, i) => { d[tf] = { candles: walk(249, drift, mins[tf] * 60000, 11 + i), isLive: true, isStale: false, dataSource: 'binance-proxy', dataQuality: {} }; });
+    return d;
+  };
+
+  // every selectable timeframe has an API interval and a duration, in ascending order
+  MTF_ALL_TFS.forEach(tf => { assert.ok(TF_MAP[tf] && TF_MS[tf], `${tf} is wired to the data layer`); });
+  assert.deepEqual([...MTF_ALL_TFS], [...MTF_ALL_TFS].sort((a, b) => TF_MS[a] - TF_MS[b]));
+  // weights: classic five unchanged, longer timeframe always weighs more, none out of range
+  assert.equal(weightOf('1D'), 30); assert.equal(weightOf('5m'), 10);
+  for (let i = 1; i < MTF_ALL_TFS.length; i++) assert.ok(weightOf(MTF_ALL_TFS[i]) >= weightOf(MTF_ALL_TFS[i - 1]), 'weights rise with timeframe length');
+  // selection helpers
+  assert.deepEqual(normalizeTfs(['1D', 'bogus', '5m', '5m', '4H']), ['5m', '4H', '1D']);
+  assert.equal(normalizeTfs(MTF_ALL_TFS).length, MTF_MAX_TFS, 'selection is capped');
+  assert.ok(withTimeframe(['5m', '15m'], '4H').includes('4H'), 'a timeframe from another page is added');
+  assert.equal(withTimeframe(normalizeTfs(MTF_ALL_TFS), '1W').includes('1W'), true, 'full selection still gets the requested timeframe');
+  assert.deepEqual(splitGroups(['5m', '15m', '30m', '1H', '4H', '12H', '1D']).htf, ['1D', '12H', '4H']);
+  assert.deepEqual(splitGroups(['1D', '4H', '1H', '15m', '5m']).htf, ['1D', '4H'], 'classic split is unchanged');
+  MTF_PRESETS.forEach(p => p.options.forEach(o => { assert.equal(normalizeTfs(o).length, o.length, 'preset only uses known timeframes'); }));
+
+  // custom selections
+  for (const tfs of [['15m', '30m', '1H', '4H'], ['1H', '4H', '12H', '1D'], ['5m', '15m', '30m', '1H', '4H', '12H', '1D'], ['4H', '1D']]) {
+    const m = buildMTFMatrix(feedFor(tfs, 0.004), Date.now(), tfs);
+    assert.deepEqual(m.tfs, tfs);
+    const s = summarizeMTF(m, 'all');
+    assert.equal(s.rows.length, tfs.length);
+    assert.equal(s.coverage, 100);
+    assert.ok(s.rows.every(r => r.dir !== 'Unavailable'));
+  }
+  const upTfs = ['5m', '15m', '30m', '1H', '4H', '12H', '1D'];
+  const up = summarizeMTF(buildMTFMatrix(feedFor(upTfs, 0.004), Date.now(), upTfs), 'smc');
+  assert.equal(up.direction, 'Bullish');
+  assert.ok(Number.isInteger(up.confidence) && up.confidence > 0 && up.confidence <= 100, 'confidence is a whole percent');
+  const dn = summarizeMTF(buildMTFMatrix(feedFor(upTfs, -0.004), Date.now(), upTfs), 'smc');
+  assert.equal(dn.direction, 'Bearish');
+  // confidence is never given without a reliable directional bias
+  const simAll = {}; upTfs.forEach(tf => { simAll[tf] = { candles: walk(249, 0.004, mins[tf] * 60000, 3), isLive: false }; });
+  const bad = summarizeMTF(buildMTFMatrix(simAll, Date.now(), upTfs), 'all');
+  assert.equal(bad.confidence, null); assert.equal(bad.direction, 'None');
+  // only 2 of 7 usable = not reliable
+  const partial = feedFor(upTfs, 0.004); upTfs.slice(0, 5).forEach(tf => { partial[tf] = { candles: [], isLive: false }; });
+  const sp = summarizeMTF(buildMTFMatrix(partial, Date.now(), upTfs), 'all');
+  assert.equal(sp.reliable, false); assert.equal(sp.confidence, null);
+  // strength bar values
+  assert.equal(biasStrength({ dir: 'Bullish', score: 1 }), 100);
+  assert.equal(biasStrength({ dir: 'Neutral', score: 0 }), 50);
+  assert.equal(biasStrength({ dir: 'Unavailable', score: 0 }), null);
+
+  // focus report: insights, summary, suggestion never invent levels
+  const upData = feedFor(upTfs, 0.004);
+  const sumUp = summarizeMTF(buildMTFMatrix(upData, Date.now(), upTfs), 'all');
+  const rep = buildFocusReport(upData, '1H', sumUp);
+  assert.equal(rep.ok, true);
+  assert.deepEqual(rep.insights.map(i => i.label), ['BOS', 'CHoCH', 'FVG', 'Order Blocks', 'Liquidity']);
+  if (rep.suggestion.levels) {
+    const lv = rep.suggestion.levels;
+    assert.ok(lv.entryLow <= lv.entryHigh && lv.stopLoss < lv.entryLow && lv.tp1 > lv.entryHigh, 'a buy setup has SL below and TP above entry');
+  } else assert.ok(rep.suggestion.levelsNote.length > 0, 'no setup gives a reason instead of numbers');
+  assert.equal(buildFocusReport(simAll, '1H', bad).ok, false, 'simulated focus data gives no report');
+  const ms = buildMarketSummary(sumUp);
+  assert.ok(['Low', 'Medium', 'High'].includes(ms.risk));
+  assert.equal(buildMarketSummary(bad).risk, 'High');
+
+  // deep links
+  const h = buildMtfHash('ETHUSDT', ['1H', '4H'], '4H');
+  assert.deepEqual(parseMtfHash(h), { pair: 'ETHUSDT', tfs: ['1H', '4H'], focus: '4H' });
+  assert.equal(parseMtfHash('#mtf'), null);
+  assert.equal(parseMtfHash('#mtf?pair=BAD/PAIR&tf=zz').pair, null, 'bad pair is dropped');
+  assert.equal(parseMtfHash('#mtf?pair=BTCUSDT&tf=1H').tfs, null, 'fewer than 2 valid timeframes is dropped');
+
+  // page rendering with the new controls
+  const coin = { base: 'BTC', name: 'Bitcoin', pair: 'BTCUSDT', price: 100, change: 1 };
+  const matrix = buildMTFMatrix(upData, Date.now(), upTfs);
+  const html = renderMTFPage({ coin, method: 'all', matrix, loadedAt: Date.now(), tfs: upTfs, pending: ['1H', '4H'], focusTf: '1H', report: rep,
+    history: [{ t: Date.now(), base: 'BTC', dir: 'Bullish', conf: 92, tfs: upTfs }], historyOpen: false });
+  assert.ok(!html.includes('undefined') && !html.includes('NaN'), 'v2.7 page has no undefined/NaN');
+  for (const needle of ['Timeframe Presets', 'Custom Timeframes', 'Final MTF Bias', 'Timeframe Analysis Results', 'SMC &amp; ICT Insights', 'Market Summary', 'Trading Suggestion', 'Analysis History', 'data-action="mtf-analyze"', 'data-mtf-tf-toggle="12H"']) {
+    assert.ok(html.includes(needle), `page has: ${needle}`);
+  }
+  assert.ok(html.includes('Selection changed'), 'pending selection differing from applied is flagged');
+  const loadingHtml = renderMTFPage({ coin, method: 'all', loading: true, tfs: upTfs, pending: upTfs });
+  assert.ok(loadingHtml.includes('data-mtf-tf-toggle="5m"'), 'controls are usable while loading');
+}
+
+console.log('ALL v2.7 AUDIT TESTS PASSED SUCCESSFULLY!');
