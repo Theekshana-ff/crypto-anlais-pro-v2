@@ -21,16 +21,23 @@ function stripTags(str) {
     .trim();
 }
 
+// Whole-word matching: "Canada" must not tag ADA, "solution" must not tag SOL, "method" must not tag ETH.
+const COIN_TAG_RULES = [
+  ['ETH', /\b(ETH|ETHEREUM)\b/],
+  ['SOL', /\b(SOL|SOLANA)\b/],
+  ['XRP', /\b(XRP|RIPPLE)\b/],
+  ['BNB', /\b(BNB|BINANCE)\b/],
+  ['DOGE', /\b(DOGE|DOGECOIN)\b/],
+  ['ADA', /\b(ADA|CARDANO)\b/],
+  ['TON', /\b(TON|TONCOIN)\b/],
+  ['SUI', /\bSUI\b/]
+];
+
 function detectCoinTag(text) {
   const u = String(text || '').toUpperCase();
-  if (u.includes('ETH') || u.includes('ETHEREUM')) return 'ETH';
-  if (u.includes('SOL') || u.includes('SOLANA')) return 'SOL';
-  if (u.includes('XRP') || u.includes('RIPPLE')) return 'XRP';
-  if (u.includes('BNB') || u.includes('BINANCE')) return 'BNB';
-  if (u.includes('DOGE') || u.includes('DOGECOIN')) return 'DOGE';
-  if (u.includes('ADA') || u.includes('CARDANO')) return 'ADA';
-  if (u.includes('TON') || u.includes('TONCOIN')) return 'TON';
-  if (u.includes('SUI')) return 'SUI';
+  for (const [tag, re] of COIN_TAG_RULES) {
+    if (re.test(u)) return tag;
+  }
   return 'BTC';
 }
 
@@ -204,3 +211,6 @@ module.exports = async function handler(req, res) {
     return res.status(502).json({ ok: false, source: 'none', error: 'Live crypto news unavailable', news: [] });
   }
 };
+
+module.exports.detectCoinTag = detectCoinTag;
+module.exports.parseRssItems = parseRssItems;

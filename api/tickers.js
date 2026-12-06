@@ -6,7 +6,7 @@ async function fetchWithTimeout(url, timeoutMs = 7000) {
   try {
     const res = await fetch(url, {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'CryptoAnlaisPro/2.1', 'Accept': 'application/json' }
+      headers: { 'User-Agent': 'CryptoAnlaisPro/2.5', 'Accept': 'application/json' }
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();

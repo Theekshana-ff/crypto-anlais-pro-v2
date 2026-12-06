@@ -17,13 +17,18 @@ function validateKlineRow(k) {
   return true;
 }
 
+// Vercel kills functions around 10s on the default plan, so the whole handler works inside one budget
+// and answers with a clean 502 instead of a platform timeout.
+const TOTAL_BUDGET_MS = 8500;
+const GEO_BLOCKED = new Set([403, 451]);
+
 async function fetchWithTimeout(url, timeoutMs = 7500) {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'CryptoAnlaisPro/2.3', 'Accept': 'application/json' }
+      headers: { 'User-Agent': 'CryptoAnlaisPro/2.5', 'Accept': 'application/json' }
     });
     if (res.status === 429 || res.status === 418) {
       const retryAfter = parseInt(res.headers.get('retry-after') || '2', 10);
@@ -31,7 +36,11 @@ async function fetchWithTimeout(url, timeoutMs = 7500) {
       err.retryAfterMs = Math.min(Math.max(retryAfter, 1), 10) * 1000;
       throw err;
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
     return await res.json();
   } finally {
     clearTimeout(id);
@@ -65,10 +74,15 @@ module.exports = async function handler(req, res) {
     `https://api1.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`
   ];
 
+  const started = Date.now();
+  const remaining = () => TOTAL_BUDGET_MS - (Date.now() - started);
+
+  outer:
   for (const u of urls) {
-    for (let attempt = 0; attempt <= 2; attempt++) {
+    for (let attempt = 0; attempt <= 1; attempt++) {
+      if (remaining() < 800) break outer;
       try {
-        const data = await fetchWithTimeout(u, 7500);
+        const data = await fetchWithTimeout(u, Math.min(4000, remaining()));
         if (Array.isArray(data) && data.length >= 40) {
           const valid = data.filter(validateKlineRow);
           if (valid.length >= 40) {
@@ -76,9 +90,10 @@ module.exports = async function handler(req, res) {
           }
         }
       } catch (err) {
-        if (attempt < 2) {
-          const backoff = err.retryAfterMs || (300 * Math.pow(2, attempt));
-          await new Promise(r => setTimeout(r, backoff));
+        if (GEO_BLOCKED.has(err.status)) break; // region-blocked host: retrying will not help, try the next one
+        if (attempt < 1) {
+          const backoff = Math.min(err.retryAfterMs || 300, Math.max(0, remaining() - 1000));
+          if (backoff > 0) await new Promise(r => setTimeout(r, backoff));
         }
       }
     }
