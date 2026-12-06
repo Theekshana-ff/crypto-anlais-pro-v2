@@ -654,7 +654,12 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
     const post = await fetch(`http://127.0.0.1:${port}/api/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'bad', chatId: '1', text: 'x' }) });
     assert.equal(post.status, 400, 'POST /api/telegram reaches the handler');
     const get = await fetch(`http://127.0.0.1:${port}/api/telegram`);
-    assert.equal(get.status, 405, 'GET /api/telegram is not allowed');
+    assert.equal(get.status, 405, 'GET /api/telegram without ?status is not allowed');
+    const st = await (await fetch(`http://127.0.0.1:${port}/api/telegram?status=1`)).json();
+    assert.equal(st.ok, true, 'telegram status endpoint answers');
+    assert.equal(st.envConfigured, false, 'env not configured by default');
+    const noCred = await fetch(`http://127.0.0.1:${port}/api/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'x' }) });
+    assert.equal(noCred.status, 400, 'POST without credentials and without env is a 400');
     const badJson = await fetch(`http://127.0.0.1:${port}/api/telegram`, { method: 'POST', body: '{nope' });
     assert.equal(badJson.status, 400, 'invalid JSON body is a 400');
     const big = await fetch(`http://127.0.0.1:${port}/api/telegram`, { method: 'POST', body: 'x'.repeat(20000) }).catch(() => ({ status: 413 }));
