@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.4.0",
-  "description": "CryptoAnlais Pro v2.3 — Risk-Aware Multi-Timeframe Crypto Technical Analysis Platform with Entry Proximity Engine, ATR SL/TP, Weighted Confluence, Rule-Based Intelligence & Walk-Forward Backtester",
+  "version": "2.5.0",
+  "description": "CryptoAnlais Pro v2.5: multi-timeframe crypto technical analysis with SMC trade setups, backtester and a Signal Reliability grade",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -9,7 +9,7 @@
     "test": "node tests/audit-test.mjs"
   },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   },
   "keywords": [
     "crypto",
