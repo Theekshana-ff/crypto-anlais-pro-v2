@@ -176,7 +176,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`\n================================================`);
-  console.log(`  CryptoAnlais Pro v2.5 is running!`);
+  console.log(`  CryptoAnlais Pro v2.6 is running!`);
   console.log(`  URL : http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   if (HOST === '127.0.0.1') console.log(`  (this device only. Use HOST=0.0.0.0 to share on your network)`);
   console.log(`  Press CTRL + C to stop`);
