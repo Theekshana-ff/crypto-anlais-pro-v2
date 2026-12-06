@@ -695,3 +695,53 @@ console.log('ALL v2.9 AUDIT TESTS PASSED SUCCESSFULLY!');
   const vj = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
   assert.ok(JSON.stringify(vj).includes('https://fapi.binance.com'), 'CSP allows the Futures fallback host');
 }
+
+// v2.9.5: MTF forecast engine + card
+{
+  const { buildMTFForecast, forecastTimeframe, FORECAST_HORIZON } = await import('../public/js/forecast.js');
+  const rngF = (seed) => { let s = seed; return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; };
+  const walkF = (n, drift, step, seed) => {
+    const r = rngF(seed); const end = Date.now(); let p = 100; const out = [];
+    for (let i = 0; i < n; i++) {
+      const open = p; const close = p * (1 + drift + (r() - 0.5) * 0.02);
+      const high = Math.max(open, close) * (1 + r() * 0.006); const low = Math.min(open, close) * (1 - r() * 0.006);
+      const time = end - (n - i) * step; out.push({ time, closeTime: time + step - 1, open, high, low, close, volume: 1000 }); p = close;
+    }
+    return out;
+  };
+  const STEPF = { '1D': 864e5, '4H': 144e5, '1H': 36e5, '15m': 9e5, '5m': 3e5 };
+  const feedF = (drift) => { const d = {}; Object.keys(STEPF).forEach((tf, i) => { d[tf] = { candles: walkF(249, drift, STEPF[tf], 11 + i), isLive: true, isStale: false, dataSource: 'binance-proxy', dataQuality: {} }; }); return d; };
+
+  for (const drift of [0.004, -0.004, 0]) {
+    const f = buildMTFForecast(feedF(drift), Object.keys(STEPF), '1H');
+    assert.equal(f.ok, true, 'forecast builds');
+    assert.equal(f.horizon, FORECAST_HORIZON);
+    for (const r of f.perTf) {
+      assert.ok(r.upProb >= 0.35 && r.upProb <= 0.65, 'probability stays inside 35-65%');
+      assert.ok(Math.abs(r.upProb + r.downProb - 1) < 1e-9, 'up + down = 100%');
+      assert.ok(r.range2.lo < r.range1.lo && r.range1.lo < r.price && r.price < r.range1.hi && r.range1.hi < r.range2.hi, 'ranges are nested around price');
+      if (r.resistance != null) assert.ok(r.resistance > r.price, 'resistance is above price');
+      if (r.support != null) assert.ok(r.support < r.price, 'support is below price');
+      if (r.bias === 'Bullish' && r.invalidation != null) assert.ok(r.invalidation < r.price, 'bullish invalidation is below price');
+      if (r.bias === 'Bearish' && r.invalidation != null) assert.ok(r.invalidation > r.price, 'bearish invalidation is above price');
+    }
+    assert.ok(f.overall.confidence === 'Low' || f.overall.confidence === 'Medium', 'confidence is never High');
+    if (drift > 0) assert.ok(f.overall.upProb > 0.5, 'uptrend leans up');
+    if (drift < 0) assert.ok(f.overall.upProb < 0.5, 'downtrend leans down');
+  }
+  // unusable data is never forecast
+  assert.equal(forecastTimeframe('1H', { candles: walkF(30, 0, STEPF['1H'], 1), isLive: true, isStale: false }).ok, false, 'too few candles: no forecast');
+  assert.equal(forecastTimeframe('1H', { candles: walkF(249, 0, STEPF['1H'], 1), isLive: true, isStale: true }).ok, false, 'stale data: no forecast');
+  const one = buildMTFForecast({ '1H': feedF(0)['1H'] }, ['1H'], '1H');
+  assert.equal(one.ok, false, 'a single timeframe is not enough');
+  // the page renders the card, and a failed forecast renders a clear message instead of numbers
+  const { MTF_TIMEFRAMES: tfsF, buildMTFMatrix: bm } = await import('../public/js/mtf.js');
+  const dF = feedF(0.004);
+  const matrixF = bm(dF, Date.now(), tfsF);
+  const coinF = { base: 'BTC', pair: 'BTCUSDT', name: 'Bitcoin' };
+  const html = renderMTFPage({ coin: coinF, method: 'all', matrix: matrixF, tfs: tfsF, focusTf: '1H', forecast: buildMTFForecast(dF, tfsF, '1H') });
+  assert.ok(html.includes('Forecast') && html.includes('Likely range'), 'forecast card is on the MTF page');
+  assert.ok(html.includes('not a guarantee'), 'forecast card carries the disclaimer');
+  const html2 = renderMTFPage({ coin: coinF, method: 'all', matrix: matrixF, tfs: tfsF, focusTf: '1H', forecast: { ok: false, reason: 'Needs at least 2 usable timeframes', perTf: [] } });
+  assert.ok(html2.includes('Needs at least 2 usable timeframes') && !html2.includes('Likely range'), 'failed forecast shows the reason only');
+}
