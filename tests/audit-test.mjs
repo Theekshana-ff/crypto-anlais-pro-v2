@@ -6,9 +6,9 @@ import {
   calcUtcKeyLevels
 } from '../public/js/indicators.js';
 import { runMarketIntelligence } from '../public/js/intelligence.js';
-import { runBacktest } from '../public/js/backtest.js';
+import { runBacktest, runSMCBacktest } from '../public/js/backtest.js';
 import { sanitizeAndAuditCandles, validateCandle } from '../public/js/api.js';
-import { escapeHtml, sanitizeUrl } from '../public/js/coins.js';
+import { escapeHtml, sanitizeUrl, mergeLiveTickers, getTopCoins, hasLiveTickers } from '../public/js/coins.js';
 
 function makeCandles(count = 250, { start = 100, trend = 0.25, amp = 2.2, stepMs = 3600_000, nowMs = Date.now() } = {}) {
   const out = [];
@@ -125,5 +125,82 @@ assert.ok(bt.inSample != null && bt.outOfSample != null && bt.walkForward.length
 assert.equal(escapeHtml('<img src=x onerror=alert(1)>'), '&lt;img src=x onerror=alert(1)&gt;');
 assert.equal(sanitizeUrl('javascript:alert(1)'), null);
 assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegraph.com/news');
+
+// 14. Today's Top Coins are dynamic, live-only, liquid and exclude stablecoins
+{
+  assert.equal(hasLiveTickers(), false);
+  const tk = (symbol, p, ch, v) => ({ symbol, lastPrice: String(p), priceChangePercent: String(ch), quoteVolume: String(v), highPrice: String(p * 1.02), lowPrice: String(p * 0.98) });
+  mergeLiveTickers([
+    tk('BTCUSDT', 90000, 0.5, 3e10), tk('ETHUSDT', 3000, -1, 1e10), tk('USDCUSDT', 1, 0, 5e9),
+    tk('AAAUSDT', 2, 22, 8e7), tk('BBBUSDT', 1, -18, 5e7), tk('CCCUSDT', 3, 4, 3e7), tk('DDDUSDT', 3, 60, 1e5),
+    tk('EEEUSDT', 3, 9, 9e7), tk('FFFUSDT', 3, 7, 4e7), tk('GGGUSDT', 3, 3, 2.5e7), tk('HHHUSDT', 3, -6, 6e7)
+  ]);
+  assert.equal(hasLiveTickers(), true);
+  const hot = getTopCoins('hot', 12).map(c => c.base);
+  assert.equal(hot[0], 'AAA'); assert.equal(hot[1], 'BBB');
+  assert.ok(!hot.includes('USDC'), 'stablecoins must never be ranked');
+  assert.ok(!hot.includes('DDD'), 'illiquid coins must never be ranked');
+  assert.ok(!hot.includes('SOL'), 'hard-coded sample coins must not appear when live data exists');
+  assert.equal(getTopCoins('gainers', 3)[0].base, 'AAA');
+  assert.equal(getTopCoins('losers', 3)[0].base, 'BBB');
+  assert.equal(getTopCoins('volume', 3)[0].base, 'BTC');
+}
+
+// 15. SMC engine invariants on 6,000 random market windows: no signal may violate the entry/SL/TP rules
+{
+  let seed = 4242; const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const gen = (n) => { const out = []; let p = 100, drift = 0; const step = 900000, t0 = Date.now() - n * step;
+    for (let i = 0; i < n; i++) { if (i % 60 === 0) drift = (rnd() - 0.5) * 0.004; const o = p, c = Math.max(1, o * (1 + drift + (rnd() - 0.5) * 0.02));
+      out.push({ time: t0 + i * step, closeTime: t0 + i * step + step - 1, open: o, high: Math.max(o, c) * (1 + rnd() * 0.008), low: Math.min(o, c) * (1 - rnd() * 0.008), close: c, volume: 1000 }); p = c; }
+    return out; };
+  const dq = { isLive: true, isStale: false, valid: true };
+  let actionable = 0;
+  for (let k = 0; k < 60; k++) {
+    const all = gen(700);
+    for (let end = 300; end < 700; end += 4) {
+      const c = all.slice(0, end);
+      const r = analyzeSMC(c, { '1D': c, '4H': c, '1H': c, '15m': c, '5m': c }, dq);
+      const s = r.setup;
+      if (!['ENTRY CONFIRMED', 'WAITING FOR ENTRY', 'SETUP DETECTED'].includes(s.status)) continue;
+      actionable++;
+      const L = s.direction === 'LONG';
+      assert.ok(L ? (s.stopLoss < s.entryPrice && s.entryPrice < s.tp1) : (s.stopLoss > s.entryPrice && s.entryPrice > s.tp1), 'SL / entry / TP1 ordering');
+      assert.ok(Math.abs(s.entryPrice - s.stopLoss) / r.atr <= 3.5001, 'SL must not be wider than 3.5 ATR');
+      assert.ok(Math.abs(s.entryPrice - s.stopLoss) / r.atr >= 0.7999, 'SL must not be tighter than 0.8 ATR');
+      assert.ok(s.rr1 >= 1.0 && s.rr2 >= 1.5, 'RR after fees must be >= 1:1 (TP1) and >= 1:1.5 (TP2)');
+      assert.ok(L ? !!r.sslSweep : !!r.bslSweep, 'a liquidity sweep is mandatory');
+      if (s.entryType === 'MARKET') assert.equal(s.entryPrice, r.price, 'market entry is the real current price');
+    }
+  }
+  assert.ok(actionable > 0, 'the engine should still produce some setups');
+}
+
+// 16. SMC backtest mechanics (deterministic scripted signals): fills, SL, TP1 -> BE -> TP2, same-bar stop, expiry, fees
+{
+  const mk = (arr) => arr.map((x, i) => ({ time: i * 900000, closeTime: i * 900000 + 899999, open: x[0], high: x[1], low: x[2], close: x[3], volume: 1 }));
+  const flat = Array.from({ length: 160 }, () => [100, 100.5, 99.5, 100]);
+  const run = (script, setup, opts = {}) => {
+    const candles = mk([...flat, ...script]);
+    const analyze = (win) => ({ setup: candles.findIndex(c => c.time === win[win.length - 1].time) === 159 ? setup : { status: 'NO TRADE', direction: 'NONE' } });
+    return runSMCBacktest(candles, { analyze, warmup: 120, riskPct: 0.01, feeRate: 0, slippageRate: 0, ...opts });
+  };
+  const LIM = { status: 'WAITING FOR ENTRY', direction: 'LONG', entryType: 'LIMIT', entryPrice: 98, stopLoss: 96, tp1: 102, tp2: 106 };
+  let r = run([[100, 100.2, 97.9, 98.5], [98.5, 102.5, 98.4, 102], [102, 106.5, 101.8, 106]], LIM);
+  assert.ok(Math.abs(r.trades[0].realizedR - 3) < 1e-9, 'TP1 + TP2 = +3R');
+  r = run([[100, 100.2, 97.9, 98.5], [98.5, 102.5, 98.4, 102], [102, 102.2, 97.5, 98]], LIM);
+  assert.ok(Math.abs(r.trades[0].realizedR - 1) < 1e-9, 'TP1 then break-even = +1R');
+  r = run([[100, 100.2, 97.9, 98.5], [98.5, 98.6, 95.5, 96]], LIM);
+  assert.ok(Math.abs(r.trades[0].realizedR + 1) < 1e-9, 'stop = -1R');
+  r = run([[100, 100.2, 95.5, 97]], LIM);
+  assert.ok(Math.abs(r.trades[0].realizedR + 1) < 1e-9, 'fill + stop in the same bar is treated as stopped');
+  r = run([[100, 101, 99, 100.5], [100.5, 103, 100, 102]], LIM);
+  assert.equal(r.totalTrades, 0, 'unfilled limit = no trade');
+  r = run(Array.from({ length: 40 }, () => [100, 100.5, 99.5, 100]), LIM);
+  assert.equal(r.totalTrades, 0, 'limit order expires');
+  r = run([[100, 100.4, 95.5, 96]], { status: 'ENTRY CONFIRMED', direction: 'SHORT', entryType: 'MARKET', entryPrice: 100, stopLoss: 102, tp1: 96, tp2: null });
+  assert.ok(Math.abs(r.trades[0].realizedR - 2) < 1e-9, 'short TP1-only = +2R');
+  r = run([[100, 100.2, 97.9, 98.5], [98.5, 98.6, 95.5, 96]], LIM, { feeRate: 0.001 });
+  assert.ok(r.trades[0].realizedR < -1, 'fees make a stop loss slightly worse than -1R');
+}
 
 console.log('ALL v2.3 AUDIT TESTS PASSED SUCCESSFULLY!');
