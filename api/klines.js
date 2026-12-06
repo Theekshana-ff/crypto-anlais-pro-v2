@@ -57,7 +57,7 @@ module.exports = async function handler(req, res) {
   }
 
   const parsedLimit = parseInt(String(req.query.limit || '250'), 10);
-  const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 50), 500) : 250;
+  const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 50), 1000) : 250;
 
   const urls = [
     `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`,
