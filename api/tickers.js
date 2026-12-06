@@ -16,7 +16,7 @@ async function fetchWithTimeout(url, timeoutMs = 7000) {
 }
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Cache-Control', 's-maxage=20, stale-while-revalidate=30');
+  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -45,6 +45,7 @@ module.exports = async function handler(req, res) {
               lowPrice: t.lowPrice
             }))
             .filter(t => Number.isFinite(parseFloat(t.lastPrice)) && parseFloat(t.lastPrice) > 0);
+          res.setHeader('Cache-Control', 's-maxage=20, stale-while-revalidate=30');
           return res.status(200).json(usdt);
         }
       } catch (_) {

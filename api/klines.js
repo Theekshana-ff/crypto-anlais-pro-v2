@@ -48,7 +48,7 @@ async function fetchWithTimeout(url, timeoutMs = 7500) {
 }
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20');
+  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -62,7 +62,7 @@ module.exports = async function handler(req, res) {
 
   const interval = String(req.query.interval || '4h').toLowerCase().trim();
   if (!VALID_INTERVALS.has(interval)) {
-    return res.status(400).json({ ok: false, error: 'Invalid interval parameter. Allowed: 5m, 15m, 1h, 4h, 1d.' });
+    return res.status(400).json({ ok: false, error: 'Invalid interval parameter. Allowed: ' + [...VALID_INTERVALS].join(', ') + '.' });
   }
 
   const parsedLimit = parseInt(String(req.query.limit || '250'), 10);
@@ -86,6 +86,7 @@ module.exports = async function handler(req, res) {
         if (Array.isArray(data) && data.length >= 40) {
           const valid = data.filter(validateKlineRow);
           if (valid.length >= 40) {
+            res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20');
             return res.status(200).json(valid);
           }
         }
@@ -105,27 +106,27 @@ module.exports = async function handler(req, res) {
   const STEP_MS = { '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '2h': 7200000, '4h': 14400000, '6h': 21600000, '12h': 43200000, '1d': 86400000, '3d': 259200000, '1w': 604800000 };
   const stepMs = STEP_MS[interval] || 14400000;
 
-  if (BYBIT_INT[interval] && interval !== '3d') {
+  if (BYBIT_INT[interval] && interval !== '3d' && remaining() > 600) {
     try {
       const bUrl = `https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${BYBIT_INT[interval]}&limit=${Math.min(limit, 1000)}`;
-      const bData = await fetchWithTimeout(bUrl, 4000);
+      const bData = await fetchWithTimeout(bUrl, Math.min(4000, remaining()));
       const list = bData && bData.result && Array.isArray(bData.result.list) ? bData.result.list : [];
       if (list.length >= 40) {
         const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
-        if (norm.length >= 40) return res.status(200).json(norm);
+        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); return res.status(200).json(norm); }
       }
     } catch (_) {}
   }
 
-  if (OKX_INT[interval]) {
+  if (OKX_INT[interval] && remaining() > 600) {
     try {
       const instId = symbol.replace(/USDT$/, '-USDT');
       const oUrl = `https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=${OKX_INT[interval]}&limit=${Math.min(limit, 300)}`;
-      const oData = await fetchWithTimeout(oUrl, 4000);
+      const oData = await fetchWithTimeout(oUrl, Math.min(4000, remaining()));
       const list = oData && Array.isArray(oData.data) ? oData.data : [];
       if (list.length >= 40) {
         const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
-        if (norm.length >= 40) return res.status(200).json(norm);
+        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); return res.status(200).json(norm); }
       }
     } catch (_) {}
   }

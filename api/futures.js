@@ -13,7 +13,11 @@ async function fetchJson(url, timeoutMs = 4500) {
 
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  }
   const symbol = String(req.query.symbol || 'BTCUSDT').toUpperCase().trim();
   if (!/^[A-Z0-9]{2,20}USDT$/.test(symbol)) {
     return res.status(400).json({ ok: false, error: 'Invalid symbol' });
@@ -30,6 +34,7 @@ module.exports = async function handler(req, res) {
     if (!pData && !oData && !lData) {
       return res.status(502).json({ ok: false, error: 'Futures metrics unavailable' });
     }
+    res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
     return res.status(200).json({
       ok: true,
       symbol,
