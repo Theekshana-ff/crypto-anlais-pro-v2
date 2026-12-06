@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.6
+# CryptoAnlais Pro v2.7
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,28 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.7 changes
+
+**Multi-Timeframe Bias page redesigned (route `#mtf`)**
+- Manual timeframes: chips 5m, 15m, 30m, 1H, 2H, 4H, 6H, 12H, 1D, 3D, 1W (2 to 8 at once), applied with the **Analyze** button. The choice is remembered.
+- Presets: *Short Term* (15m/30m/1H/4H and 2 more) and *Swing Trade* (1H/4H/12H/1D and 2 more). Picking one runs it at once.
+- **Final MTF Bias** card with a Confidence bar. Confidence = share of the usable weight that agrees with the final bias (alignment, not a win probability). It is empty when the data is not reliable.
+- **Timeframe Analysis Results**: Bias and Strength (0% bearish, 50% neutral, 100% bullish) per timeframe. Tap a row to make it the chart / insights timeframe.
+- Market chart, **SMC & ICT Insights** (BOS, CHoCH, FVG, Order Blocks, Liquidity) for that timeframe, **Market Summary** (trend, dominant TF, counter trend, risk level) and **Trading Suggestion**.
+  Entry / SL / TP numbers come only from the SMC setup engine and only when its direction matches the MTF bias; otherwise the card says why there are no levels.
+- **Analysis History** (last 30, stored on the device, "View All").
+- Weights for the new timeframes sit on the same scale as the old ones (5m = 10 ... 1D = 30). The longer half of the selected timeframes is the "higher" group.
+- Existing method picker, Method x Timeframe matrix and Data check stay.
+
+**Links from the coin lists**
+- Home (🧭 button under the top coins) and Market Scanner (🧭 per row) open the MTF page for that coin with the timeframe selected there. The timeframe is added to the selection if missing and becomes the chart timeframe.
+- Shareable link format: `#mtf?pair=ETHUSDT&tf=1H,4H,12H,1D&focus=4H`.
+
+**Data layer**: 30m, 2H, 6H, 12H, 3D and 1W added to `api.js` and `api/klines.js`. 70+ new audit assertions.
+
+---
+සිංහලෙන් කෙටියෙන්: MTF පිටුවේ timeframe chips (5m–1W) අතින් තෝරලා Analyze කරන්න පුළුවන්. Preset 2ක් තියෙනවා. Home / Scanner එකේ coin එකට ඇති 🧭 බොත්තමෙන් එම timeframe එකත් සමඟ MTF පිටුව විවෘත වෙනවා.
 
 ## v2.6 changes
 
