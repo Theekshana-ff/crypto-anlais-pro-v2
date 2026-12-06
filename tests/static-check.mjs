@@ -77,7 +77,7 @@ for (const f of files) {
 const GLOBALS = new Set(('if for while switch catch function return typeof new await async super import require ' +
   'Number String Boolean Array Object Math Date JSON Promise Map Set WeakMap Symbol Error RegExp parseInt parseFloat isNaN isFinite ' +
   'fetch setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame encodeURIComponent decodeURIComponent ' +
-  'WebSocket AbortController URL URLSearchParams Notification Image Intl TextEncoder structuredClone queueMicrotask alert confirm prompt ' +
+  'WebSocket AbortController URL URLSearchParams File Blob Notification Image Intl TextEncoder structuredClone queueMicrotask alert confirm prompt ' +
   'AudioContext Float64Array Float32Array Uint8Array Int32Array ResizeObserver IntersectionObserver MutationObserver CustomEvent Event ' +
   'getComputedStyle matchMedia devicePixelRatio').split(/\s+/));
 for (const f of files) {

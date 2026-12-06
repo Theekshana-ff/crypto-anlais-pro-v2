@@ -641,6 +641,15 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
   await klinesH({ method: 'GET', query: { symbol: 'BTCUSDT', interval: '9x' } }, r2);
   assert.equal(hdr['Cache-Control'], 'no-store', 'error responses are not cached');
 
+  // MTF chart zoom/pan buttons and the share button must have handlers (they had none in v2.9.2)
+  const fsm = await import('node:fs');
+  const appSrc = fsm.readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
+  const pagesSrc = fsm.readFileSync(new URL('../public/js/pages.js', import.meta.url), 'utf8');
+  for (const sel of ['[data-mtf-zoom]', '[data-mtf-pan]', '[data-action="mtf-share-chart"]']) {
+    assert.ok(appSrc.includes(`querySelectorAll('${sel}')`), `app.js binds ${sel}`);
+  }
+  assert.ok(pagesSrc.includes('data-action="mtf-share-chart"'), 'MTF page renders the share button');
+
   // 3) local server accepts POST /api/telegram (was 405) and rejects bad input with 400
   const { spawn } = await import('node:child_process');
   const port = 39000 + Math.floor(Math.random() * 500);
