@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.7
+# CryptoAnlais Pro v2.9
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,40 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.9 changes
+
+**Entry / SL / TP for each method (SMC, ICT, Fibonacci) on every timeframe (MTF page)**
+- The "🎯 Entry · SL · TP" card has method tabs: **SMC**, **ICT**, **Fibonacci**. Every selected timeframe gets its own plan for the chosen method.
+- **SMC**: unchanged, from the SMC setup engine.
+- **ICT**: entry = order block / FVG (narrowed to the OTE 62-78.6% band when they overlap). Stop beyond the zone and beyond the liquidity sweep. Targets are real liquidity only: equal highs/lows, previous day / week high-low, swing, opposite order block. Nothing is invented.
+- **Fibonacci**: entry = golden pocket 0.618-0.65 of the last impulse leg, stop beyond 0.786, TP1 = swing extreme, TP2 / TP3 = 1.272 / 1.618 extensions. Plans are dropped when the leg is under 2.5 ATR or the retracement is deeper than 0.786.
+- Every plan passes `planGeometryOk` (SL on the loss side, targets in order, TP1 at least 1:1 after fees) or shows "No valid levels" with a reason. A "Checks" list shows which conditions pass.
+- New **Method x timeframe** table (arrow = direction, icon = state). It also says whether the methods agree or disagree on the chart timeframe. Tap a cell to open that plan.
+- Picking SMC / ICT / Fibonacci in the bias method chips also switches the plan tab.
+
+**Chart with automatic overlays (`renderMTFChart`)**
+- Drawn from closed candles for the focus timeframe: **BOS, CHoCH** (line from the broken swing to the break candle), **order blocks, FVG, golden pocket, Fibonacci levels** (0.382 / 0.5 / 0.786, swing leg, 1.272 / 1.618), **liquidity** (EQH / EQL, PDH / PDL / PWH / PWL, sweeps) and the chosen method's **Entry zone, SL, TP1-TP3**.
+- Layer chips switch each overlay on or off. The choice is remembered. Levels outside the visible price range are listed in the corner instead of stacking on the edge.
+
+**Tests**: 60+ new assertions, including a 150-run random-data stress test (0 invalid level sets for all three methods).
+
+---
+සිංහලෙන් කෙටියෙන්: MTF පිටුවේ Entry / SL / TP දැන් SMC, ICT, Fibonacci කියන method එක එක සඳහා වෙන වෙනම, තෝරපු හැම timeframe එකකටම පෙනෙනවා. Chart එකේ BOS, CHoCH, Order Block, FVG, Golden Pocket, Fib levels, Liquidity සහ තෝරපු method එකේ Entry/SL/TP ස්වයංක්‍රීයව ඇඳෙනවා. බොත්තම් වලින් layer එක එක on/off කරන්න පුළුවන්. Levels වැරදි නම් අංක පෙන්වන්නේ නැහැ.
+
+## v2.8 changes
+
+**Entry / Stop Loss / Take Profit for every timeframe (MTF page, new card "🎯 Entry · SL · TP · all timeframes")**
+- Every selected timeframe now gets its own card with Entry (LIMIT zone or MARKET), Stop Loss (with %), TP1 / TP2 / TP3 with RR after fees, and a small price ladder (SL, entry zone, targets, current price).
+- Levels come only from each timeframe's own SMC setup engine. They are checked again in `mtf.js` (`planGeometryOk`): SL on the loss side, targets beyond entry and in order, TP1 pays at least 1:1 after fees. A plan that fails shows "No valid levels" and a reason, never numbers.
+- Tiers: ✔ Entry confirmed, ⏳ At the zone, 📍 Setup ready (use LIMIT), ⚠ Unconfirmed plan (watch only, missing conditions listed), No valid levels.
+- Direction follows the Final MTF bias. Each card says "With MTF bias", "Against MTF bias" or "No MTF bias". Quality = SMC checks passed (n/8). It is not a win probability.
+- **Best timeframe right now** (⭐) is chosen only from ready setups that follow the bias. Unconfirmed plans and counter-bias plans are never the best pick. If nothing is ready, the card says waiting is a valid decision.
+- Tap a card to make it the chart / insights timeframe.
+- 40+ new audit assertions, plus a 150-run random-data stress test (0 invalid level sets).
+
+---
+සිංහලෙන් කෙටියෙන්: MTF පිටුවේ තෝරපු හැම timeframe එකකටම Entry, SL, TP1/TP2/TP3 සහ RR වෙනම card එකකින් පෙනෙනවා. Levels වැරදි (SL වැරදි පැත්තේ, TP ආසන්නයි, RR 1:1ට අඩුයි) නම් අංක පෙන්වන්නේ නැහැ. ⭐ "Best timeframe" තෝරන්නේ bias එකට ගැළපෙන, සූදානම් setup එකක් තියෙනවා නම් විතරයි.
 
 ## v2.7 changes
 
