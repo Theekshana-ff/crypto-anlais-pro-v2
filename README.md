@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.9.4
+# CryptoAnlais Pro v2.9.5
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,13 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.9.5: MTF Forecast card
+
+- New **🔮 Forecast** card on the Multi-Timeframe page (new file `public/js/forecast.js`). It scans the closed candles of every selected timeframe and gives, for the next 6 candles of each: Up / Down probability, a likely range (about 68%) and a wide range (about 95%) from realised volatility, the nearest swing resistance / support, and the level where the forecast is invalid.
+- Honest by design: probabilities are held between 35% and 65%, confidence is never "High", and every timeframe shows how often the same signal was right on that coin's own history. A short or weak track record pulls the forecast towards 50 / 50. Timeframes with stale, offline or too little data are skipped, never guessed.
+- It uses the same closed-candle data already loaded for the page (the existing `/api/klines`), so no new server route or API key is needed.
+- New tests: probability band, range ordering, support / resistance sides, invalid data is not forecast, card renders with its disclaimer.
 
 ## v2.9.4: MTF chart controls + share as image
 
