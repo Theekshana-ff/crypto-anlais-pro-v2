@@ -832,18 +832,22 @@ export const MTF_CHART_LAYERS = [
   { id: 'choch', label: 'CHoCH' },
   { id: 'ob', label: 'Order Block' },
   { id: 'fvg', label: 'FVG' },
+  { id: 'ote', label: 'ICT OTE' },
   { id: 'gp', label: 'Golden Pocket' },
   { id: 'fib', label: 'Fib levels' },
   { id: 'liq', label: 'Liquidity' },
   { id: 'plan', label: 'Entry · SL · TP' }
 ];
 
-export function renderMTFChart(canvas, candles, ov, layers, plan) {
+export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0) {
   const { ctx, w, h } = setupCanvas(canvas, 330);
-  const VIS = 64;
-  const vis = candles.slice(-VIS);
+  const vis = getVisibleSlice(candles, visCount, panOffset);
   if (!vis.length || !ov) return;
-  const baseAbs = candles.length - vis.length;               // absolute index of vis[0]
+  const total = candles.length;
+  const count = Math.max(15, Math.min(total, visCount));
+  const maxPan = Math.max(0, total - count);
+  const pan = Math.max(0, Math.min(maxPan, panOffset));
+  const baseAbs = Math.max(0, total - pan - count);          // absolute index of vis[0]
   const toX = (abs) => abs - baseAbs;                        // absolute candle index -> visible index
   const pad = { top: 24, right: 60, bottom: 16, left: 6 };
   const plotW = w - pad.left - pad.right;
@@ -886,6 +890,18 @@ export function renderMTFChart(canvas, candles, ov, layers, plan) {
 
   // equilibrium (premium / discount)
   if (Number.isFinite(ov.eq)) { const y = hline(pad.left, right, ov.eq, '#cbd5e1', [3, 3], 1); if (y != null) text('EQ', pad.left + 3, y - 3, '#94a3b8', 9, 600); }
+
+  // ICT OTE (0.62 - 0.786) shaded band
+  if (L.ote && ov.ote) {
+    const isShort = (plan && plan.ok)
+      ? plan.direction === 'SHORT'
+      : ((ov.bos && ov.bos.dir === 'Bearish') || (ov.choch && ov.choch.dir === 'Bearish'));
+    const pair = isShort ? ov.ote.short : ov.ote.long;
+    if (Array.isArray(pair) && Number.isFinite(pair[0]) && Number.isFinite(pair[1])) {
+      const b = band(null, pair[0], pair[1], 'rgba(124,58,237,0.14)', 'rgba(124,58,237,0.48)');
+      text(`ICT OTE ${isShort ? 'Short' : 'Long'} (0.62–0.786)`, right - 4, b.y1 + 10, '#6d28d9', 9.5, 700, 'right');
+    }
+  }
 
   // Fibonacci: golden pocket band, levels, anchor leg, extensions
   if (ov.fib) {
@@ -962,11 +978,26 @@ export function renderMTFChart(canvas, candles, ov, layers, plan) {
     }
   }
 
-  // Entry / SL / TP of the selected method
+  // Entry / SL / TP of the selected method (with Risk/Reward shaded boxes)
   if (L.plan && plan && plan.ok) {
     const isLong = plan.direction === 'LONG';
+    const entryMid = (plan.entryLow + plan.entryHigh) / 2;
+    const yEntryMid = clampY(yFor(entryMid));
+    const ySL = Number.isFinite(plan.stopLoss) ? clampY(yFor(plan.stopLoss)) : null;
+    const farTp = [plan.tp3, plan.tp2, plan.tp1].find(Number.isFinite);
+    const yFarTp = farTp != null ? clampY(yFor(farTp)) : null;
+    const boxX = pad.left + plotW * 0.55;
+    const boxW = right - boxX;
+    if (ySL != null) {
+      ctx.fillStyle = 'rgba(220,38,38,0.12)';
+      ctx.fillRect(boxX, Math.min(yEntryMid, ySL), boxW, Math.max(2, Math.abs(ySL - yEntryMid)));
+    }
+    if (yFarTp != null) {
+      ctx.fillStyle = 'rgba(22,163,74,0.12)';
+      ctx.fillRect(boxX, Math.min(yEntryMid, yFarTp), boxW, Math.max(2, Math.abs(yFarTp - yEntryMid)));
+    }
     const yE1 = clampY(yFor(plan.entryHigh)), yE2 = clampY(yFor(plan.entryLow));
-    ctx.fillStyle = 'rgba(37,99,235,0.16)'; ctx.fillRect(pad.left, yE1, plotW, Math.max(3, yE2 - yE1));
+    ctx.fillStyle = 'rgba(37,99,235,0.18)'; ctx.fillRect(pad.left, yE1, plotW, Math.max(3, yE2 - yE1));
     const lines = [
       { p: plan.stopLoss, t: 'SL', c: '#dc2626' },
       { p: (plan.entryLow + plan.entryHigh) / 2, t: plan.entryType === 'MARKET' ? 'ENTRY' : 'ENTRY', c: '#2563eb' },

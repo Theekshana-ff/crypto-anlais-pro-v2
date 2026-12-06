@@ -1,5 +1,5 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
-import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream } from './api.js';
+import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert } from './api.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
@@ -39,7 +39,7 @@ function loadJsonLS(key, fallback) {
 }
 
 function loadMtfLayers() {
-  const base = { bos: true, choch: true, ob: true, fvg: true, gp: true, fib: true, liq: false, plan: true };
+  const base = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, plan: true };
   const saved = loadJsonLS('ca_mtf_layers', null);
   if (saved && typeof saved === 'object') for (const k of Object.keys(base)) if (typeof saved[k] === 'boolean') base[k] = saved[k];
   return base;
@@ -61,6 +61,11 @@ const state = {
   mtfTfs: [],          // timeframes the current MTF analysis uses (applied)
   mtfPending: [],      // chips being edited, applied with the Analyze button
   mtfFocus: null,      // timeframe shown in the chart and SMC / ICT insights
+  mtfZoom: 64,
+  mtfPan: 0,
+  futures: null,
+  btcCorr: null,
+  btHtf: null,
   mtfHistory: [],
   mtfHistoryOpen: false,
   mtfRecordNext: false,
@@ -146,6 +151,8 @@ function checkPriceAlerts(pair, livePrice) {
         showToast('🔔 Price Alert Triggered!', msg);
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           try { new Notification('CryptoAnlais Price Alert', { body: msg }); } catch (_) {}
+        const tgTok = lsGet('ca_tg_token'), tgChat = lsGet('ca_tg_chat');
+        if (tgTok && tgChat) sendTelegramAlert(tgTok, tgChat, `🔔 <b>CryptoAnlais Price Alert</b>\n${msg}`);
         }
         continue;
       }
@@ -160,8 +167,17 @@ function checkPriceAlerts(pair, livePrice) {
 }
 
 let stopWs = null;
+let stopKlineWs = null;
+function startKlineAutoRefresh(pair, tf) {
+  if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
+  stopKlineWs = connectKlineStream(pair, tf, () => {
+    if (document.activeElement?.matches('[data-coin-search="1"]')) return;
+    loadDataAndRender();
+  });
+}
 function startLiveStream(pair) {
   if (stopWs) { stopWs(); stopWs = null; }
+  startKlineAutoRefresh(pair, state.tf);
   state.wsConnected = false;
   stopWs = connectLivePriceStream(pair, (tick) => {
     if (tick.pair !== state.pair) return;
@@ -316,6 +332,13 @@ async function runMarketScanner() {
     else if (ma.trendType === 'green') { tag = 'Uptrend'; tagType = 'green'; }
     else if (ma.trendType === 'red') { tag = 'Downtrend'; tagType = 'red'; }
 
+    const smcRes = analyzeSMC(res.candles, {}, { isLive: true, isStale: false, valid: true });
+    const st = smcRes && smcRes.setup ? smcRes.setup : null;
+    const smcTag = st && st.direction && st.direction !== 'NONE' && st.status !== 'NO TRADE'
+      ? `${st.direction} · ${st.status.replace('ENTRY ', '').replace('SETUP ', '')}`
+      : tag;
+    const smcType = st && st.status === 'ENTRY CONFIRMED' ? 'green' : (st && st.status === 'WAITING FOR ENTRY' ? 'blue' : tagType);
+    const cachedT = loadTrust(c.pair, state.tf);
     rows.push({
       pair: c.pair,
       base: c.base,
@@ -324,7 +347,11 @@ async function runMarketScanner() {
       trendType: ma.trendType,
       trendLabel: ma.trendType === 'green' ? 'Bullish' : (ma.trendType === 'red' ? 'Bearish' : 'Mixed'),
       tag,
-      tagType
+      tagType,
+      smcTag,
+      smcType,
+      grade: cachedT ? cachedT.grade : '—',
+      gradeType: cachedT ? cachedT.tone : 'gray'
     });
   }
 
@@ -449,15 +476,30 @@ async function loadAndRender() {
 
   if (state.route === 'smc' || state.route === 'home') {
     const tfs = ['1D', '4H', '1H', '15m', '5m'];
-    const results = await Promise.all(
-      tfs.map(tf => (tf === state.tf ? Promise.resolve(klineRes) : fetchCandles(state.pair, tf, 90)))
-    );
+    const [results, futRes, btcRes] = await Promise.all([
+      Promise.all(tfs.map(tf => (tf === state.tf ? Promise.resolve(klineRes) : fetchCandles(state.pair, tf, 90)))),
+      fetchFuturesMetrics(state.pair),
+      state.pair !== 'BTCUSDT' ? fetchCandles('BTCUSDT', state.tf, 60) : Promise.resolve(null)
+    ]);
     state.mtf = {
       '1D': results[0].isLive && !results[0].isStale ? results[0].candles : null,
       '4H': results[1].isLive && !results[1].isStale ? results[1].candles : null,
       '1H': results[2].isLive && !results[2].isStale ? results[2].candles : null,
       '15m': results[3].isLive && !results[3].isStale ? results[3].candles : null,
       '5m': results[4].isLive && !results[4].isStale ? results[4].candles : null
+    };
+    state.futures = futRes && futRes.ok ? futRes : null;
+    state.btcCorr = (btcRes && btcRes.isLive && btcRes.candles) ? computeBTCCorrelation(state.candles, btcRes.candles) : null;
+  }
+
+  if (state.route === 'backtest') {
+    const [d1Res, h4Res] = await Promise.all([
+      fetchCandles(state.pair, '1D', 300),
+      fetchCandles(state.pair, '4H', 500)
+    ]);
+    state.btHtf = {
+      '1D': d1Res.isLive && !d1Res.isStale ? d1Res.candles : null,
+      '4H': h4Res.isLive && !h4Res.isStale ? h4Res.candles : null
     };
   }
 
@@ -467,6 +509,8 @@ async function loadAndRender() {
 function bindRiskCalculator() {
   const balEl = document.getElementById('rc-balance');
   const riskEl = document.getElementById('rc-risk');
+  const levEl = document.getElementById('rc-lev');
+  const dailyEl = document.getElementById('rc-daily');
   const entryEl = document.getElementById('rc-entry');
   const slEl = document.getElementById('rc-sl');
   if (!balEl || !riskEl || !entryEl || !slEl) return;
@@ -474,22 +518,30 @@ function bindRiskCalculator() {
   const update = () => {
     const bal = parseFloat(balEl.value) || 0;
     const riskPct = parseFloat(riskEl.value) || 0;
+    const lev = Math.max(1, Math.min(125, parseFloat(levEl?.value) || 1));
+    const dailyPct = parseFloat(dailyEl?.value) || 3;
     const entry = parseFloat(entryEl.value) || 0;
     const sl = parseFloat(slEl.value) || 0;
-
+    const isLong = sl <= entry;
     const riskUsd = bal * (riskPct / 100);
-    const diff = Math.abs(entry - sl);
-    const slPct = entry > 0 ? (diff / entry) * 100 : 0;
-    const qty = diff > 0 ? riskUsd / diff : 0;
+    const dailyUsd = bal * (dailyPct / 100);
+    const dist = Math.abs(entry - sl);
+    const distPct = entry > 0 ? (dist / entry) * 100 : 0;
+    const qty = dist > 0 ? riskUsd / dist : 0;
     const posUsd = qty * entry;
+    const marginUsd = lev > 0 ? posUsd / lev : posUsd;
+    const liqPrice = entry > 0 ? (isLong ? entry * (1 - 0.9 / lev) : entry * (1 + 0.9 / lev)) : 0;
 
-    document.getElementById('rc-risk-usd').textContent = `$${riskUsd.toFixed(2)}`;
-    document.getElementById('rc-pos-usd').textContent = posUsd > 0 ? `$${posUsd.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '—';
-    document.getElementById('rc-qty').textContent = qty > 0 ? qty.toFixed(4) : '—';
-    document.getElementById('rc-sl-pct').textContent = slPct > 0 ? `${slPct.toFixed(2)}%` : '—';
+    const rEl = document.getElementById('rc-risk-usd');
+    const pEl = document.getElementById('rc-pos-usd');
+    const qEl = document.getElementById('rc-qty');
+    const sEl = document.getElementById('rc-sl-pct');
+    if (rEl) rEl.textContent = `$${riskUsd.toFixed(2)} / $${dailyUsd.toFixed(0)}`;
+    if (pEl) pEl.textContent = posUsd > 0 ? `$${posUsd.toFixed(0)} (M: $${marginUsd.toFixed(0)})` : '—';
+    if (qEl) qEl.textContent = qty > 0 ? qty.toFixed(4) : '—';
+    if (sEl) sEl.textContent = distPct > 0 ? `${formatPrice(liqPrice)} (${distPct.toFixed(2)}%)` : '—';
   };
-
-  [balEl, riskEl, entryEl, slEl].forEach(el => el.addEventListener('input', update));
+  [balEl, riskEl, levEl, dailyEl, entryEl, slEl].filter(Boolean).forEach(el => el.addEventListener('input', update));
   update();
 }
 
@@ -553,8 +605,10 @@ function renderCurrentView() {
         const set = planSets && planSets[state.mtfPlanMethod];
         const plan = set && set.plans ? set.plans.find(x => x.tf === focus) : null;
         requestAnimationFrame(() => {
-          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan);
-          else renderHomeChart(mtfCanvas, fc.candles, 48, 0);
+          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan);
+          else renderHomeChart(mtfCanvas, fc.candles, state.mtfZoom, state.mtfPan);
+          const mtfOhlc = document.getElementById('mtf-ohlc-bar');
+          if (mtfOhlc) attachChartInspector(mtfCanvas, fc.candles, state.mtfZoom, mtfOhlc, state.mtfPan);
         });
       } else if (mtfCanvas.parentElement) {
         mtfCanvas.parentElement.style.display = 'none';
@@ -570,8 +624,8 @@ function renderCurrentView() {
   }
   if (state.route === 'backtest') {
     const bt = runBacktest(candles);
-    const smcBt = runSMCBacktest(candles);
-    const rel = evaluateSignalReliability(smcBt, { isLive: state.isLive, isStale: state.isStale, htfApproximated: true });
+    const smcBt = runSMCBacktest(candles, { htfMap: state.btHtf });
+    const rel = evaluateSignalReliability(smcBt, { isLive: state.isLive, isStale: state.isStale, htfApproximated: !smcBt.usedRealHtf });
     saveTrust(state.pair, state.tf, summarizeReliability(rel, { candles: candles.length }));
     appEl.innerHTML = renderBacktestPage({ coin, tf: state.tf, bt, smcBt, rel, ...meta });
     bindViewEvents();

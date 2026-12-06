@@ -1553,3 +1553,43 @@ export function analyzeConfluence(candles, mtfMap = {}, dataQuality = { isLive: 
     disclaimer: 'Weighted technical confluence index (not a probability of winning).'
   };
 }
+
+// ---------------------------------------------------------------------------
+// Update 3: BTC Correlation & Trend Alignment Filter for Altcoins
+// ---------------------------------------------------------------------------
+export function computeBTCCorrelation(altCandles, btcCandles, lookback = 40) {
+  if (!Array.isArray(altCandles) || !Array.isArray(btcCandles) || altCandles.length < 20 || btcCandles.length < 20) {
+    return null;
+  }
+  const n = Math.min(lookback, altCandles.length - 1, btcCandles.length - 1);
+  const aRet = [], bRet = [];
+  for (let i = 0; i < n; i++) {
+    const a1 = altCandles[altCandles.length - 1 - i].close;
+    const a0 = altCandles[altCandles.length - 2 - i].close;
+    const b1 = btcCandles[btcCandles.length - 1 - i].close;
+    const b0 = btcCandles[btcCandles.length - 2 - i].close;
+    if (a0 > 0 && b0 > 0) {
+      aRet.push((a1 - a0) / a0);
+      bRet.push((b1 - b0) / b0);
+    }
+  }
+  if (aRet.length < 10) return null;
+  const mean = arr => arr.reduce((s, v) => s + v, 0) / arr.length;
+  const ma = mean(aRet), mb = mean(bRet);
+  let num = 0, da = 0, db = 0;
+  for (let i = 0; i < aRet.length; i++) {
+    const x = aRet[i] - ma, y = bRet[i] - mb;
+    num += x * y; da += x * x; db += y * y;
+  }
+  const corr = (da > 0 && db > 0) ? num / Math.sqrt(da * db) : 0;
+  const btcLast = btcCandles[btcCandles.length - 1].close;
+  const btcPrev = btcCandles[Math.max(0, btcCandles.length - 15)].close;
+  const btcChgPct = btcPrev > 0 ? ((btcLast - btcPrev) / btcPrev) * 100 : 0;
+  const btcTrend = btcChgPct >= 0.6 ? 'Bullish' : (btcChgPct <= -0.6 ? 'Bearish' : 'Neutral');
+  return {
+    corr: Number(corr.toFixed(2)),
+    btcTrend,
+    btcChgPct: Number(btcChgPct.toFixed(2)),
+    strength: Math.abs(corr) >= 0.7 ? 'High' : (Math.abs(corr) >= 0.4 ? 'Moderate' : 'Low')
+  };
+}

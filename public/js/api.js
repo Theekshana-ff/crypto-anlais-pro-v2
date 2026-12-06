@@ -499,3 +499,104 @@ export function connectLivePriceStream(pair, onTick, onStatus = () => {}) {
     }
   };
 }
+
+// ---------------------------------------------------------------------------
+// Update 2: Binance Futures Metrics (Funding Rate, Open Interest, L/S Ratio)
+// ---------------------------------------------------------------------------
+const futuresCache = new Map();
+export async function fetchFuturesMetrics(pair) {
+  const sym = String(pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!sym.endsWith('USDT')) return { ok: false };
+  const cached = futuresCache.get(sym);
+  if (cached && Date.now() - cached.ts < 30000) return cached.data;
+  try {
+    const r = await fetch(`/api/futures?symbol=${sym}`);
+    if (r.ok) {
+      const data = await r.json();
+      if (data && data.ok) {
+        futuresCache.set(sym, { ts: Date.now(), data });
+        return data;
+      }
+    }
+  } catch (_) {}
+  try {
+    const [pRes, oRes] = await Promise.all([
+      fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`).then(r => r.ok ? r.json() : null).catch(() => null)
+    ]);
+    if (pRes || oRes) {
+      const data = {
+        ok: true, symbol: sym,
+        fundingRate: pRes && pRes.lastFundingRate != null ? Number(pRes.lastFundingRate) : null,
+        markPrice: pRes && pRes.markPrice != null ? Number(pRes.markPrice) : null,
+        openInterest: oRes && oRes.openInterest != null ? Number(oRes.openInterest) : null,
+        longShortRatio: null
+      };
+      futuresCache.set(sym, { ts: Date.now(), data });
+      return data;
+    }
+  } catch (_) {}
+  return { ok: false };
+}
+
+// ---------------------------------------------------------------------------
+// Update 5: WebSocket Kline Stream (Auto-Refresh on Candle Close)
+// ---------------------------------------------------------------------------
+export function connectKlineStream(pair, tf, onCandleClose) {
+  const clean = String(pair || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const interval = String(tf || '4H').toLowerCase();
+  if (!clean.endsWith('usdt') || typeof WebSocket === 'undefined') return () => {};
+  let ws = null;
+  let closed = false;
+  let attempt = 0;
+  let timer = null;
+  const endpoints = [
+    `wss://stream.binance.com:9443/ws/${clean}@kline_${interval}`,
+    `wss://data-stream.binance.vision/ws/${clean}@kline_${interval}`
+  ];
+  const open = () => {
+    if (closed) return;
+    try {
+      ws = new WebSocket(endpoints[attempt % endpoints.length]);
+      ws.onopen = () => { attempt = 0; };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg && msg.k && msg.k.x === true && typeof onCandleClose === 'function') {
+            onCandleClose({ pair: clean.toUpperCase(), tf, closeTime: msg.k.T, close: Number(msg.k.c) });
+          }
+        } catch (_) {}
+      };
+      ws.onerror = () => { try { ws.close(); } catch (_) {} };
+      ws.onclose = () => {
+        if (closed) return;
+        attempt++;
+        timer = setTimeout(open, Math.min(30000, 1500 * Math.pow(1.6, Math.min(attempt, 6))));
+      };
+    } catch (_) {}
+  };
+  open();
+  return () => {
+    closed = true;
+    if (timer) clearTimeout(timer);
+    if (ws) { try { ws.close(); } catch (_) {} }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Update 7: Telegram Alert Sender
+// ---------------------------------------------------------------------------
+export async function sendTelegramAlert(token, chatId, text) {
+  if (!token || !chatId || !text) return { ok: false, error: 'Missing Telegram credentials' };
+  try {
+    const r = await fetch('/api/telegram', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, chatId, text })
+    });
+    const data = await r.json().catch(() => ({}));
+    return r.ok && data.ok ? { ok: true } : { ok: false, error: data.error || 'Telegram send failed' };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Network error' };
+  }
+}

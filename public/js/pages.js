@@ -375,6 +375,28 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
 
     <section class="card">
       <div class="card-title-row">
+        <div class="card-title">📲 Telegram Bot Alerts</div>
+        <span class="badge badge-blue">Auto-Notify</span>
+      </div>
+      <div class="stat-sub" style="margin-bottom:8px;">Price Alerts සහ Confirmed SMC Setups ඔබේ Telegram වෙත සෘජුවම ලබාගන්න.</div>
+      <div class="calc-grid">
+        <div class="calc-field">
+          <label>Bot Token</label>
+          <input id="tg-token" type="password" class="calc-input" placeholder="123456:ABC-DEF..." value="${escapeHtml((typeof localStorage !== 'undefined' && localStorage.getItem('ca_tg_token')) || '')}" />
+        </div>
+        <div class="calc-field">
+          <label>Chat ID</label>
+          <input id="tg-chat" type="text" class="calc-input" placeholder="e.g. 987654321" value="${escapeHtml((typeof localStorage !== 'undefined' && localStorage.getItem('ca_tg_chat')) || '')}" />
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button type="button" id="tg-save-btn" class="alert-btn" style="flex:1;">Save Telegram</button>
+        <button type="button" id="tg-test-btn" class="tz-toggle-btn" style="flex:1;">Send Test Alert</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title-row">
         <div class="card-title">Technical Analysis Tools (10)</div>
         <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
@@ -566,7 +588,7 @@ export function renderTrustBanner(trust, coin, tf, hasSignal) {
     <div class="info-note"><span class="info-ico">${warn ? '!' : 'i'}</span><span><span class="badge ${cls}">${escapeHtml(trust.grade)} · ${escapeHtml(trust.label)}</span> ${escapeHtml(trust.headline)} <i>${escapeHtml(trust.advice)}</i> <span style="opacity:.7;">(${trust.n} trades, graded ${escapeHtml(age)} · <a href="#backtest" style="color:inherit;text-decoration:underline;">details</a>)</span></span></div>`;
 }
 
-export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale, kzTz = 'SLST', trust = null }) {
+export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale, kzTz = 'SLST', trust = null, futures = null, btcCorr = null }) {
   const mtfStyle = (b) => {
     if (b === 'Bullish') return 'background:#dcfce7;color:#15803d;';
     if (b === 'Bearish') return 'background:#fee2e2;color:#b91c1c;';
@@ -722,10 +744,33 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         ${data.setup.checks.map(c => `<li>${c.ok ? '<span class="chk-ok">✓</span>' : '<span class="chk-no"></span>'}<span>${escapeHtml(c.label)}</span></li>`).join('')}
       </ul>
     </section>
+    ${futures && futures.ok ? `
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">Position Size &amp; Risk Calculator</div>
-        <span class="badge badge-blue">Risk Mgmt</span>
+        <div class="card-title">Futures Sentiment (Binance Perpetual)</div>
+        <span class="badge ${futures.fundingRate > 0.0005 ? 'badge-red' : (futures.fundingRate < -0.0003 ? 'badge-green' : 'badge-blue')}">Funding ${futures.fundingRate != null ? `${(futures.fundingRate * 100).toFixed(4)}%` : '—'}</span>
+      </div>
+      <div class="grid-2">
+        <div class="stat-box-soft"><div class="stat-label">Open Interest</div><div class="stat-val-sm">${futures.openInterest != null ? formatCompactVol(futures.openInterest * (futures.markPrice || data.price)) : '—'}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Long / Short Ratio</div><div class="stat-val-sm">${futures.longShortRatio != null ? futures.longShortRatio.toFixed(2) : '—'}</div><div class="stat-sub">${futures.longAccount != null ? `L ${Math.round(futures.longAccount * 100)}% / S ${Math.round(futures.shortAccount * 100)}%` : 'Global accounts'}</div></div>
+      </div>
+    </section>
+    ` : ''}
+
+    ${btcCorr && coin.pair !== 'BTCUSDT' ? `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">BTC Correlation Filter</div>
+        <span class="badge ${btcCorr.btcTrend === 'Bullish' ? 'badge-green' : (btcCorr.btcTrend === 'Bearish' ? 'badge-red' : 'badge-amber')}">BTC ${btcCorr.btcTrend} (${btcCorr.btcChgPct >= 0 ? '+' : ''}${btcCorr.btcChgPct}%)</span>
+      </div>
+      <div class="info-note"><span class="info-ico">i</span><span>Correlation with BTC: <b>${btcCorr.corr} (${btcCorr.strength})</b>. ${Math.abs(btcCorr.corr) >= 0.65 && data.setup.direction && ((data.setup.direction === 'LONG' && btcCorr.btcTrend === 'Bearish') || (data.setup.direction === 'SHORT' && btcCorr.btcTrend === 'Bullish')) ? '⚠ <b>Warning:</b> Setup direction opposes BTC trend!' : 'BTC trend check complete.'}</span></div>
+    </section>
+    ` : ''}
+
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Futures Position, Leverage &amp; Risk Calculator</div>
+        <span class="badge badge-blue">Pro Risk Mgmt</span>
       </div>
       <div class="calc-grid">
         <div class="calc-field">
@@ -737,6 +782,14 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
           <input id="rc-risk" type="number" step="0.1" class="calc-input" value="1" />
         </div>
         <div class="calc-field">
+          <label>Leverage (1x–125x)</label>
+          <input id="rc-lev" type="number" min="1" max="125" step="1" class="calc-input" value="5" />
+        </div>
+        <div class="calc-field">
+          <label>Daily Max Loss (%)</label>
+          <input id="rc-daily" type="number" step="0.5" class="calc-input" value="3" />
+        </div>
+        <div class="calc-field">
           <label>Entry Price</label>
           <input id="rc-entry" type="number" step="any" class="calc-input" value="${(data.setup.entryMid || data.setup.reference?.entryMid) ? Number((data.setup.entryMid || data.setup.reference.entryMid).toFixed(6)) : Number(data.price.toFixed(6))}" />
         </div>
@@ -746,10 +799,10 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         </div>
       </div>
       <div class="grid-2" id="rc-output">
-        <div class="stat-box-soft"><div class="stat-label">Max Risk Amount</div><div class="stat-val-sm down" id="rc-risk-usd">$10.00</div></div>
-        <div class="stat-box-soft"><div class="stat-label">Position Size (USDT)</div><div class="stat-val-sm" id="rc-pos-usd">—</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Max Risk / Daily Limit</div><div class="stat-val-sm down" id="rc-risk-usd">$10.00</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Position Size / Margin</div><div class="stat-val-sm" id="rc-pos-usd">—</div></div>
         <div class="stat-box-soft"><div class="stat-label">Coin Quantity</div><div class="stat-val-sm" id="rc-qty">—</div></div>
-        <div class="stat-box-soft"><div class="stat-label">SL Distance (%)</div><div class="stat-val-sm" id="rc-sl-pct">—</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Est. Liquidation / SL%</div><div class="stat-val-sm" id="rc-sl-pct">—</div></div>
       </div>
     </section>
 
@@ -1298,7 +1351,8 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
                 <th>Price</th>
                 <th>RSI 14</th>
                 <th>Trend (EMA)</th>
-                <th>Setup Tag</th>
+                <th>SMC / ICT Setup</th>
+                <th>Grade</th>
                 <th>MTF</th>
               </tr>
             </thead>
@@ -1309,7 +1363,8 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
                   <td>${formatPrice(r.price)}</td>
                   <td class="${r.rsi <= 30 ? 'up' : (r.rsi >= 70 ? 'down' : '')}" style="font-weight:700;">${Math.round(r.rsi)}</td>
                   <td><span class="badge badge-${r.trendType}">${r.trendLabel}</span></td>
-                  <td><span class="badge badge-${r.tagType}">${escapeHtml(r.tag)}</span></td>
+                  <td><span class="badge badge-${r.smcType || r.tagType}">${escapeHtml(r.smcTag || r.tag)}</span></td>
+                  <td><span class="badge badge-${r.gradeType || 'gray'}">${escapeHtml(r.grade || '—')}</span></td>
                   <td><button type="button" class="mtf-mini-btn" data-mtf-open="${escapeHtml(r.pair)}|${escapeHtml(tf)}" aria-label="Open ${escapeHtml(r.base)} in Multi-Timeframe Bias with ${escapeHtml(tf)}">🧭 ${escapeHtml(String(tf).toUpperCase())}</button></td>
                 </tr>
               `).join('')}
@@ -1602,7 +1657,17 @@ function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
         <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
       <div class="mtf-chips mtf-layer-chips">${chips}</div>
-      <div class="chart-canvas-wrap"><canvas id="mtf-chart" class="chart-canvas"></canvas></div>
+      <div class="chart-toolbar">
+        <span style="font-size:11px;color:var(--text-muted);">MTF Chart Zoom &amp; Pan</span>
+        <div class="zoom-btns">
+          <button type="button" class="zoom-btn" data-mtf-pan="left" title="Pan Older">◀</button>
+          <button type="button" class="zoom-btn" data-mtf-zoom="in" title="Zoom In">+</button>
+          <button type="button" class="zoom-btn" data-mtf-zoom="out" title="Zoom Out">−</button>
+          <button type="button" class="zoom-btn" data-mtf-pan="right" title="Pan Newer">▶</button>
+          <button type="button" class="zoom-btn" data-mtf-zoom="reset" title="Reset">Reset</button>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap"><div class="ohlc-bar" id="mtf-ohlc-bar"></div><canvas id="mtf-chart" class="chart-canvas"></canvas></div>
       <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Auto-drawn from closed candles: BOS / CHoCH, order blocks, FVG, golden pocket, Fibonacci, liquidity${planInfo ? `, and the ${escapeHtml(planInfo)} Entry · SL · TP` : ''}. Pick the method in the plan card to change the levels.</div>
       ${report && !report.ok ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${escapeHtml(focusTf)}: ${escapeHtml(report.reason)}</span></div>` : ''}
     </section>
