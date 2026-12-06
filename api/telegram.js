@@ -1,16 +1,62 @@
-// Telegram Bot Alert Proxy (POST /api/telegram { token, chatId, text })
+// Telegram Bot Alert Proxy
+//   POST /api/telegram { text, token?, chatId? }
+//     - If token + chatId are sent they are used (per-browser credentials).
+//     - Otherwise the server uses the Vercel env vars TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+//   GET  /api/telegram?status=1  -> { ok, envConfigured }  (never returns the token or chat id)
+const TOKEN_RE = /^[0-9]{6,15}:[A-Za-z0-9_-]{20,60}$/;
+const CHAT_RE = /^-?[0-9]{4,20}$/;
+
+// Best-effort limiter (per warm instance) so the env-backed route can't be used to spam your chat.
+const hits = new Map();
+function limited(req) {
+  const fwd = String((req.headers && (req.headers['x-forwarded-for'] || '')) || '').split(',')[0].trim();
+  const ip = fwd || (req.socket && req.socket.remoteAddress) || 'unknown';
+  const now = Date.now();
+  const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
+  if (arr.length >= 20) { hits.set(ip, arr); return true; }
+  arr.push(now);
+  hits.set(ip, arr);
+  if (hits.size > 500) for (const [k, v] of hits) if (!v.some((t) => now - t < 60000)) hits.delete(k);
+  return false;
+}
+
+function envCreds() {
+  const token = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();
+  return TOKEN_RE.test(token) && CHAT_RE.test(chatId) ? { token, chatId } : null;
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (req.method === 'GET' && req.query && req.query.status) {
+    return res.status(200).json({ ok: true, envConfigured: !!envCreds() });
+  }
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
+
   const body = req.body || {};
-  const token = String(body.token || '').trim();
-  const chatId = String(body.chatId || '').trim();
+  let token = String(body.token || '').trim();
+  let chatId = String(body.chatId || '').trim();
   const text = String(body.text || '').trim().slice(0, 1000);
-  if (!/^[0-9]{6,15}:[A-Za-z0-9_-]{20,60}$/.test(token) || !/^-?[0-9]{4,20}$/.test(chatId) || !text) {
+
+  if (!token && !chatId) {
+    const env = envCreds();
+    if (!env) {
+      return res.status(400).json({ ok: false, error: 'No Telegram credentials: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel, or save them in the app' });
+    }
+    token = env.token;
+    chatId = env.chatId;
+  }
+  if (!TOKEN_RE.test(token) || !CHAT_RE.test(chatId) || !text) {
     return res.status(400).json({ ok: false, error: 'Invalid Telegram token, chatId, or text' });
   }
+  if (limited(req)) {
+    return res.status(429).json({ ok: false, error: 'Too many alerts, try again in a minute' });
+  }
+
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 5000);
   try {
