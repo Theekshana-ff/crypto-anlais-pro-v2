@@ -9,6 +9,10 @@ import { runMarketIntelligence } from '../public/js/intelligence.js';
 import { runBacktest, runSMCBacktest } from '../public/js/backtest.js';
 import { sanitizeAndAuditCandles, validateCandle } from '../public/js/api.js';
 import { escapeHtml, sanitizeUrl, mergeLiveTickers, getTopCoins, hasLiveTickers } from '../public/js/coins.js';
+import { createRequire } from 'node:module';
+import { evaluateSignalReliability, wilsonInterval } from '../public/js/reliability.js';
+import { renderReliabilityCard, renderTrustBanner } from '../public/js/pages.js';
+const require = createRequire(import.meta.url);
 
 function makeCandles(count = 250, { start = 100, trend = 0.25, amp = 2.2, stepMs = 3600_000, nowMs = Date.now() } = {}) {
   const out = [];
@@ -203,4 +207,100 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
   assert.ok(r.trades[0].realizedR < -1, 'fees make a stop loss slightly worse than -1R');
 }
 
-console.log('ALL v2.3 AUDIT TESTS PASSED SUCCESSFULLY!');
+// ---------------- v2.5: signal reliability, tagging, API budget ----------------
+{
+  const mkTrades = (pattern, count) => Array.from({ length: count }, (_, i) => ({
+    realizedR: pattern[i % pattern.length], netPnl: pattern[i % pattern.length], entry: 100, sl0: 95, entryBar: i
+  }));
+
+  // Wilson interval
+  const w = wilsonInterval(5, 10);
+  assert.ok(w.low < 0.5 && w.high > 0.5 && w.low > 0.15 && w.high < 0.85, 'wilson 5/10 brackets 50%');
+  assert.deepEqual(wilsonInterval(0, 0), { low: 0, high: 0 }, 'wilson with no data');
+
+  // No / tiny sample is never trusted
+  let rel = evaluateSignalReliability({ insufficientData: true, trades: [] });
+  assert.equal(rel.label, 'NO EVIDENCE');
+  assert.equal(rel.allowTrust, false);
+  rel = evaluateSignalReliability({ trades: mkTrades([2, -1], 14), maxDrawdownPct: 5 });
+  assert.equal(rel.label, 'UNPROVEN', 'under 30 trades = unproven, even if profitable');
+  assert.equal(rel.allowTrust, false);
+
+  // Losing system is flagged
+  rel = evaluateSignalReliability({ trades: mkTrades([-1, -1, 1], 45), maxDrawdownPct: 18 });
+  assert.equal(rel.grade, 'F');
+  assert.equal(rel.label, 'NEGATIVE EDGE');
+
+  // Robust system earns at most B (higher-timeframe bias is approximated in the backtest)
+  const good = { trades: mkTrades([2, -1, 2, -1, -1, 2, -1, 2], 48), maxDrawdownPct: 8, outOfSample: { trades: 14, profitFactor: 1.6 } };
+  rel = evaluateSignalReliability(good, { isLive: true, isStale: false });
+  assert.equal(rel.grade, 'B');
+  assert.equal(rel.allowTrust, true);
+  assert.ok(!['A', 'A+'].includes(rel.grade), 'never an A grade');
+
+  // Profitable early, losing recently => not promising
+  rel = evaluateSignalReliability({ ...good, outOfSample: { trades: 14, profitFactor: 0.6 } });
+  assert.notEqual(rel.grade, 'B', 'failed out-of-sample must not earn B');
+
+  // Profit that depends on three lucky trades is called out
+  const lucky = Array.from({ length: 36 }, (_, i) => ({ realizedR: i < 3 ? 8 : (i % 3 === 0 ? 1 : -1), entry: 100, sl0: 95, entryBar: i }));
+  rel = evaluateSignalReliability({ trades: lucky, maxDrawdownPct: 10, outOfSample: { trades: 10, profitFactor: 1.2 } });
+  assert.equal(rel.checks.find(c => c.key === 'concentration').ok, false, 'top-3 dependence detected');
+  assert.notEqual(rel.grade, 'B');
+
+  // UI strings are escaped
+  const html = renderReliabilityCard({ ...rel, headline: '<img src=x onerror=alert(1)>' }, { base: 'BTC' }, '4H');
+  assert.ok(!html.includes('<img src=x'), 'reliability card escapes text');
+  assert.ok(renderTrustBanner(null, { base: 'BTC' }, '4H', true).includes('Not validated yet'));
+}
+
+{
+  // whole-word coin tagging
+  const { detectCoinTag } = require('../api/news.js');
+  assert.equal(detectCoinTag('Canada approves new crypto rules'), 'BTC', 'Canada is not ADA');
+  assert.equal(detectCoinTag('A new solution for miners'), 'BTC', 'solution is not SOL');
+  assert.equal(detectCoinTag('Method behind the rally'), 'BTC', 'method is not ETH');
+  assert.equal(detectCoinTag('Ethereum upgrade ships'), 'ETH');
+  assert.equal(detectCoinTag('SOL jumps 10%'), 'SOL');
+}
+
+{
+  // klines handler: stays inside its time budget and returns clean errors
+  const klines = require('../api/klines.js');
+  const mkRes = () => {
+    const r = { code: 200, body: null, headers: {} };
+    r.setHeader = (k, v) => { r.headers[k] = v; };
+    r.status = (c) => { r.code = c; return r; };
+    r.json = (b) => { r.body = b; return r; };
+    return r;
+  };
+  const realFetch = globalThis.fetch;
+  try {
+    // geo-blocked everywhere (451): must fail fast with 502, not hang
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; return { ok: false, status: 451, headers: { get: () => null }, json: async () => ({}) }; };
+    let res = mkRes();
+    const t0 = Date.now();
+    await klines({ method: 'GET', query: { symbol: 'BTCUSDT', interval: '1h' } }, res);
+    assert.equal(res.code, 502);
+    assert.ok(Date.now() - t0 < 2000, 'geo-blocked upstreams fail fast');
+    assert.equal(calls, 3, 'one try per blocked host');
+
+    // healthy upstream
+    const rows = Array.from({ length: 60 }, (_, i) => [1_700_000_000_000 + i * 3600_000, '100', '101', '99', '100.5', '10', 1_700_000_000_000 + i * 3600_000 + 3599_999]);
+    globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => rows });
+    res = mkRes();
+    await klines({ method: 'GET', query: { symbol: 'ETHUSDT', interval: '4h' } }, res);
+    assert.equal(res.code, 200);
+    assert.equal(res.body.length, 60);
+
+    // bad input is rejected before any network call
+    res = mkRes();
+    await klines({ method: 'GET', query: { symbol: 'BTC/USDT; DROP' } }, res);
+    assert.equal(res.code, 400);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+console.log('ALL v2.5 AUDIT TESTS PASSED SUCCESSFULLY!');
