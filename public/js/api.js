@@ -230,7 +230,7 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
     };
   }
 
-  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 250, 50), 500);
+  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 250, 50), 1000);
   const cacheKey = `${cleanPair}_${interval}_${safeLimit}`;
   const cached = klineCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 20000) {

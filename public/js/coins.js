@@ -91,7 +91,7 @@ export let coinCatalog = BASE_COINS.map(c => ({ ...c }));
 export function mergeLiveTickers(tickers) {
   if (!Array.isArray(tickers) || !tickers.length) return;
   const map = new Map();
-  for (const c of coinCatalog) map.set(c.pair, { ...c });
+  for (const c of coinCatalog) map.set(c.pair, { ...c, live: false });
 
   for (const t of tickers) {
     if (!t || typeof t.symbol !== 'string' || !t.symbol.endsWith('USDT')) continue;
@@ -110,12 +110,70 @@ export function mergeLiveTickers(tickers) {
       price,
       change: Number.isFinite(change) ? change : 0,
       vol: Number.isFinite(vol) && vol >= 0 ? vol : 0,
+      live: true,
       high24h: Number.isFinite(parseFloat(t.highPrice)) && parseFloat(t.highPrice) > 0 ? parseFloat(t.highPrice) : price * 1.02,
       low24h: Number.isFinite(parseFloat(t.lowPrice)) && parseFloat(t.lowPrice) > 0 ? parseFloat(t.lowPrice) : price * 0.98
     });
   }
 
   coinCatalog = Array.from(map.values()).sort((a, b) => (b.vol || 0) - (a.vol || 0));
+  lastTickerUpdate = Date.now();
+}
+
+// ---------------------------------------------------------------------------
+// TODAY'S TOP COINS (dynamic, built ONLY from live 24h tickers)
+// The old list was simply "highest volume" mixed with hard-coded sample coins,
+// so it was always the same 12 coins. Now it is ranked by what is moving today.
+// ---------------------------------------------------------------------------
+let lastTickerUpdate = 0;
+
+export function hasLiveTickers() {
+  return coinCatalog.some(c => c.live);
+}
+
+export function getTickerUpdatedAt() {
+  return lastTickerUpdate;
+}
+
+const NON_TRADABLE_BASES = new Set([
+  'USDC', 'FDUSD', 'TUSD', 'USDP', 'DAI', 'BUSD', 'USDD', 'USD1', 'XUSD', 'PYUSD', 'RLUSD', 'USDE', 'USDS', 'BFUSD',
+  'EUR', 'EURI', 'AEUR', 'GBP', 'TRY', 'BRL', 'ARS', 'JPY', 'AUD', 'UAH', 'RUB', 'PLN', 'RON', 'CZK',
+  'WBTC', 'WBETH', 'BETH', 'WBNB'
+]);
+
+// Minimum 24h turnover (USDT) so illiquid / manipulated coins never appear as "top".
+export const MIN_TOP_VOLUME_USDT = 20_000_000;
+
+export const TOP_MODES = [
+  { id: 'hot', label: '🔥 Hot' },
+  { id: 'gainers', label: '🚀 Gainers' },
+  { id: 'losers', label: '🔻 Losers' },
+  { id: 'volume', label: '💰 Volume' }
+];
+
+export function getTopCoins(mode = 'hot', limit = 12) {
+  const live = coinCatalog.filter(c =>
+    c.live && !NON_TRADABLE_BASES.has(c.base) && Number.isFinite(c.change) && (c.vol || 0) >= MIN_TOP_VOLUME_USDT
+  );
+
+  // Offline / tickers not loaded yet: show the built-in sample list (clearly flagged by hasLiveTickers() = false).
+  if (live.length < Math.min(limit, 6)) {
+    return coinCatalog.filter(c => !NON_TRADABLE_BASES.has(c.base)).slice(0, limit);
+  }
+
+  const list = live.slice();
+  switch (mode) {
+    case 'gainers': list.sort((a, b) => b.change - a.change); break;
+    case 'losers': list.sort((a, b) => a.change - b.change); break;
+    case 'volume': list.sort((a, b) => (b.vol || 0) - (a.vol || 0)); break;
+    case 'hot':
+    default: {
+      // Hot = biggest 24h move (either direction) weighted by how much money is trading it.
+      const score = c => Math.abs(c.change) * Math.log10((c.vol || 1) + 1);
+      list.sort((a, b) => score(b) - score(a));
+    }
+  }
+  return list.slice(0, limit);
 }
 
 export function getCoinByPair(pair) {

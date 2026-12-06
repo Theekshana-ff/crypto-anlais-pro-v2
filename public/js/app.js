@@ -1,4 +1,4 @@
-import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog } from './coins.js';
+import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
 import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream } from './api.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
@@ -11,7 +11,7 @@ import {
   renderBollingerChart, renderVPVRChart, renderFibChart, attachChartInspector
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
-import { runBacktest } from './backtest.js';
+import { runBacktest, runSMCBacktest } from './backtest.js';
 import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
   renderHomePage, renderZonesPage, renderSMCPage, renderPatternsPage,
@@ -32,6 +32,7 @@ const state = {
   route: 'home',
   pair: localStorage.getItem('ca_pair') || 'BTCUSDT',
   tf: localStorage.getItem('ca_tf') || '4H',
+  topMode: (['hot', 'gainers', 'losers', 'volume'].includes(localStorage.getItem('ca_topmode')) ? localStorage.getItem('ca_topmode') : 'hot'),
   kzTz: localStorage.getItem('ca_kztz') || 'SLST',
   watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
   alerts: loadJsonLS('ca_alerts', []),
@@ -266,7 +267,7 @@ async function runMarketScanner() {
   state.scannerState = { loading: true, rows: [], tf: state.tf };
   renderCurrentView();
 
-  const top12 = coinCatalog.slice(0, 12);
+  const top12 = getTopCoins('hot', 12);
   const rows = [];
   for (const c of top12) {
     const res = await fetchCandles(c.pair, state.tf, 210);
@@ -311,7 +312,7 @@ async function loadAndRender() {
   }
 
   const coin = getCoinByPair(state.pair);
-  const klineRes = await fetchCandles(state.pair, state.tf, 250);
+  const klineRes = await fetchCandles(state.pair, state.tf, state.route === 'backtest' ? 1000 : 250);
   state.candles = klineRes.candles;
   state.isLive = klineRes.isLive;
   state.isStale = !!klineRes.isStale;
@@ -384,7 +385,8 @@ function renderCurrentView() {
   }
   if (state.route === 'backtest') {
     const bt = runBacktest(candles);
-    appEl.innerHTML = renderBacktestPage({ coin, tf: state.tf, bt, ...meta });
+    const smcBt = runSMCBacktest(candles);
+    appEl.innerHTML = renderBacktestPage({ coin, tf: state.tf, bt, smcBt, ...meta });
     bindViewEvents();
     return;
   }
@@ -405,7 +407,8 @@ function renderCurrentView() {
         intelligence,
         watchlist: state.watchlist,
         alerts: state.alerts,
-        wsConnected: state.wsConnected
+        wsConnected: state.wsConnected,
+        topMode: state.topMode
       });
       drawFn = (cv) => renderHomeChart(cv, candles, state.chartZoom, state.chartPan);
       break;
@@ -491,6 +494,13 @@ function bindViewEvents() {
   appEl.querySelectorAll('[data-action="open-drawer"]').forEach(btn => btn.addEventListener('click', openDrawer));
   appEl.querySelectorAll('[data-route]').forEach(btn => btn.addEventListener('click', () => navigate(btn.dataset.route)));
   appEl.querySelectorAll('[data-select-coin]').forEach(btn => btn.addEventListener('click', () => selectCoin(btn.dataset.selectCoin)));
+  appEl.querySelectorAll('[data-top-mode]').forEach(btn => btn.addEventListener('click', () => {
+    const m = btn.dataset.topMode;
+    if (!TOP_MODES.some(x => x.id === m) || m === state.topMode) return;
+    state.topMode = m;
+    try { localStorage.setItem('ca_topmode', m); } catch (_) {}
+    renderCurrentView();
+  }));
   appEl.querySelectorAll('[data-tf]').forEach(btn => btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf)));
 
   // Watchlist star toggle

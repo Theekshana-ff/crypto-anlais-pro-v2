@@ -1,4 +1,4 @@
-import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl } from './coins.js';
+import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
 export const SITE_NAME = 'CryptoAnlais';
 
@@ -144,8 +144,9 @@ function pageFooter(isLive, isStale = false) {
 // =========================================================================
 // HOME PAGE (Preserved Design & Navigation)
 // =========================================================================
-export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, confluence, intelligence, watchlist = [], alerts = [], wsConnected = false }) {
-  const topCoins = coinCatalog.slice(0, 12);
+export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, confluence, intelligence, watchlist = [], alerts = [], wsConnected = false, topMode = 'hot' }) {
+  const topCoins = getTopCoins(topMode, 12);
+  const topIsLive = hasLiveTickers();
   const chgCls = coin.change >= 0 ? 'up' : 'down';
   const high24 = coin.high24h || Math.max(...candles.slice(-24).map(c => c.high));
   const low24 = coin.low24h || Math.min(...candles.slice(-24).map(c => c.low));
@@ -220,7 +221,12 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
         `).join('')}
       </div>
     </div>
-
+    <div class="top-mode-row">
+      <div class="top-mode-tabs" role="tablist" aria-label="Top coins ranking">
+        ${TOP_MODES.map(m => `<button class="top-mode-tab ${m.id === topMode ? 'active' : ''}" role="tab" data-top-mode="${m.id}">${m.label}</button>`).join('')}
+      </div>
+      <span class="top-mode-note">${topIsLive ? 'Live 24h · ≥ $20M volume' : 'Sample list (live tickers loading…)'}</span>
+    </div>
 
     ${watchlist.length ? `
     <section class="card card-compact">
@@ -646,9 +652,10 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
       ${data.setup.entryMid != null ? `
         <div class="grid-2">
           <div class="stat-box-soft"><div class="stat-label">Entry Zone (${escapeHtml(data.setup.entrySource || '')})</div><div class="stat-val-sm">${formatPrice(data.setup.entryLow)} – ${formatPrice(data.setup.entryHigh)}</div><div class="stat-sub">Proximity: ${escapeHtml(data.setup.proximity?.state || '')} (${data.setup.proximity?.distancePct ?? 0}%)</div></div>
-          <div class="stat-box-soft"><div class="stat-label">Stop Loss (ATR: ${data.setup.riskInAtr}x)</div><div class="stat-val-sm down">${formatPrice(data.setup.stopLoss)}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">${data.setup.entryType === 'MARKET' ? 'Entry · MARKET (now)' : 'Entry · LIMIT (zone mid)'}</div><div class="stat-val-sm">${formatPrice(data.setup.entryPrice)}</div><div class="stat-sub">${data.setup.entryType === 'MARKET' ? 'Closed-candle trigger confirmed' : 'Do not enter until price reaches it'}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Stop Loss (${data.setup.riskInAtr} ATR · ${data.setup.slPct}%)</div><div class="stat-val-sm down">${formatPrice(data.setup.stopLoss)}</div><div class="stat-sub">Beyond sweep wick / zone</div></div>
           <div class="stat-box-soft"><div class="stat-label">TP1 / TP2 / TP3</div><div class="stat-val-sm up">${formatPrice(data.setup.tp1)}${data.setup.tp2 ? ` / ${formatPrice(data.setup.tp2)}` : ''}${data.setup.tp3 ? ` / ${formatPrice(data.setup.tp3)}` : ''}</div></div>
-          <div class="stat-box-soft"><div class="stat-label">Actual RR (TP1 / TP2)</div><div class="stat-val-sm">1:${data.setup.rr1} / 1:${data.setup.rr2}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">RR after fees (TP1 / TP2)</div><div class="stat-val-sm">1:${data.setup.rr1} / 1:${data.setup.rr2}</div></div>
         </div>
       ` : (data.setup.reference && !data.setup.signalsDisabled ? `
         <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">Reference Levels (${data.setup.reference.direction} · Unconfirmed / Rejected)</div>
@@ -1266,16 +1273,45 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
 // =========================================================================
 // PRO TOOL: HISTORICAL BACKTESTING ENGINE (Zero Look-Ahead + Walk-Forward)
 // =========================================================================
-export function renderBacktestPage({ coin, tf, bt, isLive, isStale }) {
+export function renderBacktestPage({ coin, tf, bt, smcBt = null, isLive, isStale }) {
   return `
     ${renderAnalysisHeader('Backtester', 'Zero Look-Ahead')}
     ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
 
+    ${smcBt ? `
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">Historical Backtest (${escapeHtml(coin.base)}/USDT · ${tf})</div>
+        <div class="card-title">SMC Signal Engine Backtest (${escapeHtml(coin.base)}/USDT · ${tf})</div>
+        <span class="badge badge-amber">Fees 0.06% · Slip 0.05%</span>
+      </div>
+      <div class="info-note"><span class="info-ico">i</span><span>Tests the SAME entry / SL / TP the SMC page shows: sweep → structure break → OB/FVG zone. Limit orders fill only if price returns to the zone; 50% closes at TP1, stop moves to break-even, rest runs to TP2. Higher-timeframe bias is approximated from this timeframe only.</span></div>
+      ${smcBt.insufficientData ? `
+        <div class="news-unavailable"><b>Not enough candles</b><div>Need at least 160 closed candles.</div></div>
+      ` : `
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="stat-box-soft"><div class="stat-label">Trades (orders placed → filled)</div><div class="stat-val-sm">${smcBt.totalTrades} <span style="font-size:11px;opacity:.7;">(${smcBt.ordersPlaced} → ${smcBt.ordersFilled})</span></div></div>
+          <div class="stat-box-soft"><div class="stat-label">Win Rate</div><div class="stat-val-sm ${smcBt.winRate >= 50 ? 'up' : 'down'}">${smcBt.winRate}%</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Profit Factor</div><div class="stat-val-sm ${smcBt.profitFactor >= 1 ? 'up' : 'down'}">${smcBt.profitFactor}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Max Drawdown</div><div class="stat-val-sm down">${smcBt.maxDrawdownPct}%</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Avg Realized R</div><div class="stat-val-sm ${smcBt.avgRR >= 0 ? 'up' : 'down'}">${smcBt.avgRR}R</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Net Return (1% Risk)</div><div class="stat-val-sm ${smcBt.netReturnPct >= 0 ? 'up' : 'down'}">${smcBt.netReturnPct >= 0 ? '+' : ''}${smcBt.netReturnPct}%</div></div>
+        </div>
+        <div class="kv-list" style="margin-bottom:8px;">
+          <div class="kv-row"><span><b>Long</b></span><span class="kv-mid">${smcBt.longStats.trades} trades · ${smcBt.longStats.winRate}% WR</span><span class="kv-right ${smcBt.longStats.pnl >= 0 ? 'up' : 'down'}">$${smcBt.longStats.pnl}</span></div>
+          <div class="kv-row"><span><b>Short</b></span><span class="kv-mid">${smcBt.shortStats.trades} trades · ${smcBt.shortStats.winRate}% WR</span><span class="kv-right ${smcBt.shortStats.pnl >= 0 ? 'up' : 'down'}">$${smcBt.shortStats.pnl}</span></div>
+          ${smcBt.inSample ? `<div class="kv-row"><span><b>First 70%</b></span><span class="kv-mid">${smcBt.inSample.trades} trades · ${smcBt.inSample.winRate}% WR</span><span class="kv-right">PF ${smcBt.inSample.profitFactor}</span></div>` : ''}
+          ${smcBt.outOfSample ? `<div class="kv-row"><span><b>Last 30%</b></span><span class="kv-mid">${smcBt.outOfSample.trades} trades · ${smcBt.outOfSample.winRate}% WR</span><span class="kv-right">PF ${smcBt.outOfSample.profitFactor}</span></div>` : ''}
+        </div>
+        ${smcBt.reliable ? '' : `<div class="info-note"><span class="info-ico">!</span><span><b>Small sample (${smcBt.totalTrades} trades):</b> fewer than 30 trades cannot prove anything either way. Try other coins / timeframes and look at the combined picture.</span></div>`}
+      `}
+    </section>
+    ` : ''}
+
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Reference strategy: EMA 20/50 + RSI (not SMC) · ${escapeHtml(coin.base)}/USDT · ${tf}</div>
         <span class="badge badge-blue">Fees 0.1% · Slip 0.05%</span>
       </div>
       <div class="info-note"><span class="info-ico">i</span><span>Closed-candle bar-by-bar simulation (entries execute on next bar open; SL checked conservatively before TP). Past historical performance does not guarantee future results.</span></div>

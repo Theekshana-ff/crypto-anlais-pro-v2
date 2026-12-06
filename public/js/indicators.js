@@ -508,27 +508,30 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
     }
   }
 
-  let bslSweep = null;
-  let sslSweep = null;
-  const priorHigh = highs.length >= 2 ? highs[highs.length - 2] : highs[0];
-  const priorLow = lows.length >= 2 ? lows[lows.length - 2] : lows[0];
-
-  if (priorHigh) {
-    for (let i = Math.max(priorHigh.index + 1, recent.length - 15); i < recent.length; i++) {
-      if (recent[i].high > priorHigh.price && recent[i].close < priorHigh.price) {
-        bslSweep = { level: priorHigh.price, sweepHigh: recent[i].high, index: i };
+  // Liquidity sweep = a candle wicks THROUGH a recent pivot but CLOSES back inside (stop-hunt).
+  // Checks the last 4 pivots and the last 30 candles; keeps the most recent sweep and its extreme wick
+  // (the extreme is what the stop-loss must sit beyond).
+  const SWEEP_WINDOW = 30;
+  const findSweep = (pivots, isHigh) => {
+    let best = null;
+    for (const p of pivots.slice(-4)) {
+      for (let i = Math.max(p.index + 1, recent.length - SWEEP_WINDOW); i < recent.length; i++) {
+        const c = recent[i];
+        const swept = isHigh ? (c.high > p.price && c.close < p.price) : (c.low < p.price && c.close > p.price);
+        if (!swept) continue;
+        if (!best || i > best.index) {
+          const after = recent.slice(i);
+          best = isHigh
+            ? { level: p.price, sweepHigh: c.high, extreme: Math.max(...after.map(x => x.high)), index: i }
+            : { level: p.price, sweepLow: c.low, extreme: Math.min(...after.map(x => x.low)), index: i };
+        }
         break;
       }
     }
-  }
-  if (priorLow) {
-    for (let i = Math.max(priorLow.index + 1, recent.length - 15); i < recent.length; i++) {
-      if (recent[i].low < priorLow.price && recent[i].close > priorLow.price) {
-        sslSweep = { level: priorLow.price, sweepLow: recent[i].low, index: i };
-        break;
-      }
-    }
-  }
+    return best;
+  };
+  const bslSweep = findSweep(highs, true);
+  const sslSweep = findSweep(lows, false);
 
   // --- 5-Timeframe MTF Analysis (1D, 4H, 1H, 15m, 5m) ---
   const d1Bias = evaluateTimeframeBias(mtfMap['1D']);
@@ -581,24 +584,42 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
   // =========================================================================
   // INDEPENDENT LONG & SHORT SETUP + ENTRY TRIGGER + ATR SL/TP ENGINE
   // =========================================================================
+  // Major pivots (5 left / 3 right) are used ONLY as take-profit liquidity targets, so tiny wiggles are ignored.
+  const majorPivots = findPivots(recent, 5, 3);
+  const FEE_ROUND_TRIP = 0.0011; // ~0.055% taker per side, deducted from reward and added to risk
+  const MAX_SL_ATR = 3.5;
+  const MIN_SL_ATR = 0.8;
+  const MSS_MAX_AGE = 40;
+
   const evaluateDirection = (dir) => {
     const isLong = dir === 'LONG';
     const rejectionReasons = [];
 
-    const validStructure = latestStructureEvent && (isLong ? latestStructureEvent.dir === 'Bullish' : latestStructureEvent.dir === 'Bearish');
+    // ---- 1. Structure (MSS / BOS) in trade direction, fresh ----
+    const validStructure = !!latestStructureEvent && (isLong ? latestStructureEvent.dir === 'Bullish' : latestStructureEvent.dir === 'Bearish');
     if (!validStructure) rejectionReasons.push(`Most recent structure event is not ${isLong ? 'Bullish' : 'Bearish'}.`);
+    const structureAge = latestStructureEvent ? (recent.length - 1 - latestStructureEvent.index) : Infinity;
+    const structureFresh = validStructure && structureAge <= MSS_MAX_AGE;
+    if (validStructure && !structureFresh) rejectionReasons.push(`Structure break is stale (${structureAge} candles old, max ${MSS_MAX_AGE}).`);
 
+    // ---- 2. HTF trend alignment ----
     const trendOk = (isLong ? htfBias === 'Bullish' : htfBias === 'Bearish') && !hasConflict;
     if (!trendOk) rejectionReasons.push(`HTF bias (${htfBias}) does not align without conflict.`);
 
+    // ---- 3. Liquidity sweep is MANDATORY, and the structure break must come AFTER the sweep ----
+    // (EQL / EQH are resting liquidity = targets, not a trigger, so they no longer count as a sweep.)
+    const sweep = isLong ? sslSweep : bslSweep;
+    const validLiquidity = !!sweep;
+    if (!validLiquidity) rejectionReasons.push(`No ${isLong ? 'sell-side (SSL)' : 'buy-side (BSL)'} liquidity sweep in the last ${SWEEP_WINDOW} candles.`);
+    const mssAfterSweep = !!(sweep && validStructure && latestStructureEvent.index >= sweep.index);
+    if (sweep && validStructure && !mssAfterSweep) rejectionReasons.push('Structure break happened BEFORE the liquidity sweep (wrong order).');
+
+    // ---- 4. Entry zone (fresh OB first, then FVG) ----
     const validOB = isLong ? (bullishOB && bullishOB.valid ? bullishOB : null) : (bearishOB && bearishOB.valid ? bearishOB : null);
     const validFVG = fvg && fvg.valid && (isLong ? fvg.type === 'Bullish FVG' : fvg.type === 'Bearish FVG') ? fvg : null;
     const validZone = !!(validOB || validFVG);
     if (!validZone) rejectionReasons.push(`No fresh/unmitigated ${isLong ? 'Bullish' : 'Bearish'} OB or FVG.`);
 
-    const validLiquidity = isLong ? (!!sslSweep || !!eql) : (!!bslSweep || !!eqh);
-
-    // Choose entry zone from valid OB > valid FVG > OTE
     let entryLow, entryHigh, entrySource;
     if (validOB) {
       entryLow = validOB.low; entryHigh = validOB.high; entrySource = `${isLong ? 'Bullish' : 'Bearish'} OB (${validOB.status})`;
@@ -609,94 +630,125 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
       entryHigh = isLong ? oteLongHigh : oteShortHigh;
       entrySource = 'OTE Zone';
     }
-    const entryMid = (entryLow + entryHigh) / 2;
+    const zoneMid = (entryLow + entryHigh) / 2;
 
-    // Entry proximity validation
+    // ---- 5. Premium / Discount: longs only from discount, shorts only from premium ----
+    const pdPos = (zoneMid - swingLow) / range; // 0 = range low, 1 = range high
+    const pdOk = isLong ? pdPos <= 0.55 : pdPos >= 0.45;
+    if (validZone && !pdOk) rejectionReasons.push(isLong ? 'Long zone is in Premium (buying high) - wait for Discount.' : 'Short zone is in Discount (selling low) - wait for Premium.');
+
+    // ---- 6. Entry trigger on closed candles (strong close, not chasing) ----
     const proximity = validateEntryProximity(price, entryLow, entryHigh, currentAtr);
+    const touchedRecently = [last, prev].some(c => isLong ? (c.low <= entryHigh && c.close >= entryLow) : (c.high >= entryLow && c.close <= entryHigh));
+    const candleRange = Math.max(last.high - last.low, 1e-12);
+    const strongBody = Math.abs(last.close - last.open) / candleRange >= 0.35;
+    // Strong rejection close: coloured body, and either it breaks the previous candle OR it reclaims the zone midpoint.
+    const directionalClose = isLong
+      ? (last.close > last.open && strongBody && (last.close > prev.high || last.close > zoneMid))
+      : (last.close < last.open && strongBody && (last.close < prev.low || last.close < zoneMid));
+    const runAwayAtr = currentAtr > 0 ? (isLong ? Math.max(0, price - entryHigh) : Math.max(0, entryLow - price)) / currentAtr : 0;
+    const notChasing = runAwayAtr <= 1.0;
+    const entryTriggerConfirmed = (proximity.inZone || touchedRecently) && directionalClose && notChasing;
 
-    // Structural SL with ATR buffer & ATR volatility validation
-    const atrBuffer = currentAtr * 0.25;
-    const stopLoss = isLong
-      ? Math.min(swingLow, entryLow) - atrBuffer
-      : Math.max(swingHigh, entryHigh) + atrBuffer;
+    // ---- 7. Real entry price: market at last close if triggered, otherwise a limit at the zone mid ----
+    const entryType = entryTriggerConfirmed ? 'MARKET' : 'LIMIT';
+    const entryPrice = entryTriggerConfirmed ? price : zoneMid;
 
-    const risk = isLong ? (entryMid - stopLoss) : (stopLoss - entryMid);
+    // ---- 8. Stop-loss beyond the sweep wick / zone (NOT beyond the 80-candle global swing) ----
+    const atrBuffer = currentAtr * 0.3;
+    const sweepExtreme = sweep ? sweep.extreme : null;
+    let stopLoss = isLong
+      ? Math.min(entryLow, sweepExtreme ?? entryLow) - atrBuffer
+      : Math.max(entryHigh, sweepExtreme ?? entryHigh) + atrBuffer;
+    let risk = isLong ? (entryPrice - stopLoss) : (stopLoss - entryPrice);
+    // Too-tight stops get wicked out by noise: enforce a minimum distance instead of accepting them.
+    if (currentAtr > 0 && risk < currentAtr * MIN_SL_ATR) {
+      risk = currentAtr * MIN_SL_ATR;
+      stopLoss = isLong ? entryPrice - risk : entryPrice + risk;
+    }
     const riskInAtr = currentAtr > 0 ? risk / currentAtr : 0;
-    const atrValid = risk > 0 && riskInAtr >= 0.5 && riskInAtr <= 6.5;
-    if (!atrValid) rejectionReasons.push(`SL distance (${riskInAtr.toFixed(2)} ATR) outside valid volatility bounds (0.5–6.5 ATR).`);
+    const atrValid = risk > 0 && riskInAtr <= MAX_SL_ATR;
+    if (!atrValid) rejectionReasons.push(`Stop-loss is too wide (${riskInAtr.toFixed(2)} ATR, max ${MAX_SL_ATR}) - risk/reward would not be worth it.`);
+    const slPct = entryPrice > 0 ? (risk / entryPrice) * 100 : 0;
 
-    // Structural TP1, TP2, TP3 (NO artificial target fabrication)
+    // ---- 9. Take-profits = real liquidity (major swing highs/lows, PDH/PDL, PWH/PWL, equal highs/lows) ----
+    //         The 50% "EQ" level is NOT a target any more.
+    const minTargetDist = currentAtr * 0.5;
+    const uniqueLevels = (arr, isUp) => {
+      const out = [];
+      for (const lv of arr) {
+        if (!out.length || Math.abs(lv - out[out.length - 1]) / entryPrice > 0.004) out.push(lv);
+      }
+      return isUp ? out : out;
+    };
     let tp1 = null, tp2 = null, tp3 = null;
     if (isLong) {
-      const levels = [eq, pdh, swingHigh, pwh, eqh?.level]
-        .filter(v => Number.isFinite(v) && v > entryMid + currentAtr * 0.4)
+      const levels = [...majorPivots.highs.map(h => h.price), pdh, pwh, eqh?.level, swingHigh]
+        .filter(v => Number.isFinite(v) && v > entryPrice + minTargetDist)
         .sort((a, b) => a - b);
-      const unique = [];
-      for (const lv of levels) {
-        if (!unique.length || (lv - unique[unique.length - 1]) / entryMid > 0.004) unique.push(lv);
-      }
-      tp1 = unique[0] ?? null;
-      tp2 = unique[1] ?? null;
-      tp3 = unique[2] ?? null;
+      [tp1, tp2, tp3] = [...uniqueLevels(levels, true), null, null, null].slice(0, 3);
     } else {
-      const levels = [eq, pdl, swingLow, pwl, eql?.level]
-        .filter(v => Number.isFinite(v) && v < entryMid - currentAtr * 0.4)
+      const levels = [...majorPivots.lows.map(l => l.price), pdl, pwl, eql?.level, swingLow]
+        .filter(v => Number.isFinite(v) && v < entryPrice - minTargetDist)
         .sort((a, b) => b - a);
-      const unique = [];
-      for (const lv of levels) {
-        if (!unique.length || (unique[unique.length - 1] - lv) / entryMid > 0.004) unique.push(lv);
-      }
-      tp1 = unique[0] ?? null;
-      tp2 = unique[1] ?? null;
-      tp3 = unique[2] ?? null;
+      [tp1, tp2, tp3] = [...uniqueLevels(levels, false), null, null, null].slice(0, 3);
     }
 
     const geometryValid = isLong
-      ? (risk > 0 && tp1 != null && stopLoss < entryMid && entryMid < tp1 && (tp2 == null || tp2 > tp1) && (tp3 == null || (tp2 != null && tp3 > tp2)))
-      : (risk > 0 && tp1 != null && stopLoss > entryMid && entryMid > tp1 && (tp2 == null || tp2 < tp1) && (tp3 == null || (tp2 != null && tp3 < tp2)));
+      ? (risk > 0 && tp1 != null && stopLoss < entryPrice && entryPrice < tp1 && (tp2 == null || tp2 > tp1) && (tp3 == null || (tp2 != null && tp3 > tp2)))
+      : (risk > 0 && tp1 != null && stopLoss > entryPrice && entryPrice > tp1 && (tp2 == null || tp2 < tp1) && (tp3 == null || (tp2 != null && tp3 < tp2)));
+    if (!geometryValid) rejectionReasons.push('No valid structural take-profit target beyond entry (no room to run).');
 
-    if (!geometryValid) rejectionReasons.push('Invalid SL/TP directional geometry or no structural TP target available.');
+    // RR after fees (fees reduce reward and add to risk)
+    const feeDist = entryPrice * FEE_ROUND_TRIP;
+    const netRR = (tp) => (tp == null || !geometryValid) ? 0 : (Math.abs(tp - entryPrice) - feeDist) / (risk + feeDist);
+    const rr1 = netRR(tp1);
+    const rr2 = tp2 != null ? netRR(tp2) : rr1;
+    const rr3 = tp3 != null ? netRR(tp3) : rr2;
 
-    const rr1 = geometryValid ? Math.abs(tp1 - entryMid) / risk : 0;
-    const rr2 = (geometryValid && tp2 != null) ? Math.abs(tp2 - entryMid) / risk : rr1;
-    const rr3 = (geometryValid && tp3 != null) ? Math.abs(tp3 - entryMid) / risk : rr2;
+    // The NEAREST liquidity must pay at least 1R, otherwise price stalls there before reaching TP2.
+    const rrValid = geometryValid && rr1 >= 1.0 && rr2 >= 1.5;
+    if (geometryValid && !rrValid) {
+      rejectionReasons.push(rr1 < 1.0
+        ? `Nearest target pays only 1:${rr1.toFixed(2)} (needs >= 1:1.0) - liquidity too close to entry.`
+        : `Calculated RR (1:${rr2.toFixed(2)}) is below minimum 1:1.5.`);
+    }
+    // "Played out": the zone was ALREADY tapped after the structure break and price then reached TP1 without us.
+    // (Price merely being beyond TP1 while the zone is still untouched is fine - that is a LIMIT plan waiting for a retrace.)
+    let touchIdx = -1;
+    if (geometryValid && latestStructureEvent) {
+      for (let i = latestStructureEvent.index + 1; i < recent.length; i++) {
+        if (isLong ? recent[i].low <= entryHigh : recent[i].high >= entryLow) { touchIdx = i; break; }
+      }
+    }
+    const targetAlreadyHit = touchIdx >= 0 && recent.slice(touchIdx).some(c => isLong ? c.high >= tp1 : c.low <= tp1);
+    if (targetAlreadyHit) rejectionReasons.push('Zone was already tapped and the first target was reached - the move has played out.');
 
-    const rrValid = geometryValid && rr2 >= 1.5;
-    if (geometryValid && !rrValid) rejectionReasons.push(`Calculated RR (1:${rr2.toFixed(2)}) is below minimum 1:1.5.`);
-
-    // Check structural invalidation on closed candle
-    const invalidated = isLong ? (last.close < stopLoss) : (last.close > stopLoss);
-
-    // Closed-candle entry trigger confirmation inside/touching the zone
-    const touchedZone = isLong ? (last.low <= entryHigh && last.close >= entryLow) : (last.high >= entryLow && last.close <= entryHigh);
-    const directionalClose = isLong
-      ? (last.close > last.open && last.close > (prev.high + prev.low) / 2)
-      : (last.close < last.open && last.close < (prev.high + prev.low) / 2);
-    const entryTriggerConfirmed = (proximity.inZone || touchedZone) && directionalClose;
+    // ---- 10. Invalidation uses the WICK (an exchange stop triggers on a wick, not on a close) ----
+    const setupExisted = validStructure && validZone;
+    const invalidated = setupExisted && (isLong ? last.low < stopLoss : last.high > stopLoss);
 
     const checks = [
       { label: `HTF Trend Aligned (1D: ${d1Bias.status} · 4H: ${h4Bias.status})`, ok: trendOk },
-      { label: `Most Recent Structure (${latestStructureEvent ? `${latestStructureEvent.type} ${latestStructureEvent.dir}` : 'None'})`, ok: validStructure },
+      { label: `Most Recent Structure (${latestStructureEvent ? `${latestStructureEvent.type} ${latestStructureEvent.dir}` : 'None'})`, ok: structureFresh },
+      { label: `Liquidity Sweep BEFORE structure break (${isLong ? 'SSL' : 'BSL'})`, ok: validLiquidity && mssAfterSweep },
       { label: `Fresh/Valid Zone (${entrySource})`, ok: validZone },
-      { label: `Liquidity Condition (${isLong ? 'SSL Sweep / EQL' : 'BSL Sweep / EQH'})`, ok: validLiquidity },
-      { label: `ATR Volatility & SL/TP Geometry (RR 1:${rr2.toFixed(2)})`, ok: atrValid && geometryValid && rrValid },
+      { label: `${isLong ? 'Discount' : 'Premium'} Zone (${(pdPos * 100).toFixed(0)}% of range)`, ok: pdOk },
+      { label: `SL ${riskInAtr.toFixed(2)} ATR · RR after fees 1:${rr1.toFixed(2)} / 1:${rr2.toFixed(2)}`, ok: atrValid && geometryValid && rrValid && !targetAlreadyHit },
       { label: `Entry Proximity (${proximity.state}, ${proximity.distancePct}% away)`, ok: proximity.inZone || proximity.nearZone },
-      { label: 'Closed-Candle Trigger Confirmation', ok: entryTriggerConfirmed }
+      { label: 'Closed-Candle Trigger (strong close, not chasing)', ok: entryTriggerConfirmed }
     ];
 
-    // Determine 5-state lifecycle
+    // ---- 5-state lifecycle ----
     let signalState = 'NO TRADE';
+    const coreOk = structureFresh && trendOk && validLiquidity && mssAfterSweep && validZone && pdOk && atrValid && geometryValid && rrValid && !targetAlreadyHit;
     if (invalidated) {
       signalState = 'INVALIDATED';
-      rejectionReasons.unshift('Price closed beyond structural invalidation (SL).');
-    } else if (validStructure && trendOk && validZone && atrValid && geometryValid && rrValid) {
-      if (entryTriggerConfirmed) {
-        signalState = 'ENTRY CONFIRMED';
-      } else if (proximity.inZone || proximity.nearZone) {
-        signalState = 'WAITING FOR ENTRY';
-      } else {
-        signalState = 'SETUP DETECTED';
-      }
+      rejectionReasons.unshift('Price traded beyond the stop-loss level (setup invalidated).');
+    } else if (coreOk) {
+      if (entryTriggerConfirmed) signalState = 'ENTRY CONFIRMED';
+      else if (proximity.inZone || proximity.nearZone) signalState = 'WAITING FOR ENTRY';
+      else signalState = 'SETUP DETECTED';
     }
 
     return {
@@ -706,8 +758,12 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
       entrySource,
       entryLow,
       entryHigh,
-      entryMid,
+      zoneMid,
+      entryMid: entryPrice,   // kept under the old name so charts / risk calculator keep working
+      entryPrice,
+      entryType,
       stopLoss,
+      slPct: Number(slPct.toFixed(2)),
       tp1,
       tp2,
       tp3,
@@ -715,6 +771,7 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
       rr2: Number(rr2.toFixed(2)),
       rr3: Number(rr3.toFixed(2)),
       riskInAtr: Number(riskInAtr.toFixed(2)),
+      sweepLevel: sweep ? sweep.level : null,
       proximity,
       entryTriggerConfirmed,
       geometryValid: atrValid && geometryValid,
@@ -747,16 +804,18 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
     };
   } else {
     const rank = { 'ENTRY CONFIRMED': 4, 'WAITING FOR ENTRY': 3, 'SETUP DETECTED': 2, 'INVALIDATED': 1, 'NO TRADE': 0 };
-    const best = rank[longSetup.signalState] >= rank[shortSetup.signalState] ? longSetup : shortSetup;
+    const best = rank[longSetup.signalState] !== rank[shortSetup.signalState]
+      ? (rank[longSetup.signalState] > rank[shortSetup.signalState] ? longSetup : shortSetup)
+      : (longSetup.score >= shortSetup.score ? longSetup : shortSetup);
 
     if (rank[best.signalState] >= 2) {
       activeSetup = {
         status: best.signalState,
         signalsDisabled: false,
         reason: best.signalState === 'ENTRY CONFIRMED'
-          ? `${best.direction} closed-candle entry confirmed inside ${best.entrySource}.`
+          ? `${best.direction} confirmed after liquidity sweep + structure break, price reacting at ${best.entrySource}. Market entry now.`
           : (best.signalState === 'WAITING FOR ENTRY'
-            ? `${best.direction} setup near zone (${best.proximity.distancePct}% away). Waiting for closed-candle trigger.`
+            ? `${best.direction} setup near zone (${best.proximity.distancePct}% away). Place a LIMIT at the zone or wait for a strong closed-candle trigger.`
             : `${best.direction} setup detected, but price is distant (${best.proximity.distancePct}% / ${best.proximity.distanceAtr} ATR from zone). Do not chase.`),
         ...best
       };
