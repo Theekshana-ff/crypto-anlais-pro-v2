@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.9.3
+# CryptoAnlais Pro v2.9.4
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,12 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.9.4: MTF chart controls + share as image
+
+- **MTF chart Zoom / Pan buttons (◀ + − ▶ Reset) did nothing**: the buttons were rendered but no click handler existed. Zoom in / out, pan older / newer and Reset now work, keep the page scroll position, and pan resets when the focus timeframe changes.
+- New **📷 Share Chart as Image** button under the MTF chart: saves only the chart (with the pair, timeframe, method and time) as a PNG. On phones it opens the share sheet (Telegram, WhatsApp, Gallery); where sharing files is not supported it downloads the PNG instead.
+- Tests now fail if these buttons lose their handlers.
 
 ## v2.9.3: Telegram via Vercel env vars
 
