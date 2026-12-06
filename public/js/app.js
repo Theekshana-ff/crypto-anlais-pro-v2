@@ -577,6 +577,36 @@ document.addEventListener('error', (e) => {
   if (next) { t.dataset.s = String(step + 1); t.src = next; }
 }, true);
 
+// Chart-only PNG: the MTF canvas on the page background with a small title and footer.
+function buildChartImageBlob(srcCanvas, title) {
+  const scale = srcCanvas.clientWidth ? srcCanvas.width / srcCanvas.clientWidth : 1;
+  const headH = Math.round(34 * scale), footH = Math.round(22 * scale);
+  const out = document.createElement('canvas');
+  out.width = srcCanvas.width;
+  out.height = srcCanvas.height + headH + footH;
+  const ctx = out.getContext('2d');
+  let bg = '#ffffff';
+  try {
+    for (let el = srcCanvas.parentElement; el; el = el.parentElement) {
+      const c = getComputedStyle(el).backgroundColor;
+      if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) { bg = c; break; }
+    }
+  } catch (_) {}
+  let fg = '#111827';
+  try { fg = getComputedStyle(document.body).color || fg; } catch (_) {}
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, out.width, out.height);
+  ctx.fillStyle = fg; ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.round(14 * scale)}px Inter, sans-serif`;
+  ctx.fillText(title, Math.round(10 * scale), Math.round(headH / 2));
+  ctx.drawImage(srcCanvas, 0, headH);
+  ctx.globalAlpha = 0.6;
+  ctx.font = `600 ${Math.round(10 * scale)}px Inter, sans-serif`;
+  const stamp = `CryptoAnlais Pro · ${new Date().toLocaleString()}`;
+  ctx.fillText(stamp, Math.round(10 * scale), headH + srcCanvas.height + Math.round(footH / 2));
+  ctx.globalAlpha = 1;
+  return new Promise((resolve) => out.toBlob((b) => resolve(b), 'image/png'));
+}
+
 function renderCurrentView() {
   const coin = getCoinByPair(state.pair);
   const candles = state.candles;
@@ -762,6 +792,59 @@ function bindViewEvents() {
 
   // Multi-Timeframe Bias: manual timeframes, presets, focus, history, links from other pages
   const keepScroll = (fn) => { const y = window.scrollY; fn(); window.scrollTo({ top: y, behavior: 'instant' }); };
+  // MTF chart zoom / pan / share-as-image
+  const mtfCandleCount = () => {
+    const md = state.mtfData && state.mtfData.pair === state.pair ? state.mtfData : null;
+    const f = resolveMtfFocus(md ? md.tfs : state.mtfTfs);
+    const fc = md && md.tfData && md.tfData[f];
+    return fc && fc.candles ? fc.candles.length : 0;
+  };
+  appEl.querySelectorAll('[data-mtf-zoom]').forEach(btn => btn.addEventListener('click', () => {
+    const total = mtfCandleCount();
+    if (!total) return;
+    const act = btn.dataset.mtfZoom;
+    if (act === 'in') state.mtfZoom = Math.max(18, state.mtfZoom - 12);
+    else if (act === 'out') state.mtfZoom = Math.min(Math.max(18, Math.min(180, total)), state.mtfZoom + 14);
+    else if (act === 'reset') { state.mtfZoom = 64; state.mtfPan = 0; }
+    state.mtfPan = Math.max(0, Math.min(Math.max(0, total - state.mtfZoom), state.mtfPan));
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-mtf-pan]').forEach(btn => btn.addEventListener('click', () => {
+    const total = mtfCandleCount();
+    if (!total) return;
+    const step = Math.max(5, Math.floor(state.mtfZoom / 4));
+    if (btn.dataset.mtfPan === 'left') state.mtfPan = Math.min(Math.max(0, total - state.mtfZoom), state.mtfPan + step);
+    else state.mtfPan = Math.max(0, state.mtfPan - step);
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-action="mtf-share-chart"]').forEach(btn => btn.addEventListener('click', async () => {
+    const cv = document.getElementById('mtf-chart');
+    if (!cv || !cv.width || !cv.height) { showToast('Share Chart', 'Chart එක තාම load වෙලා නැහැ.'); return; }
+    btn.disabled = true;
+    try {
+      const focus = String(state.mtfFocus || '').toUpperCase();
+      const title = `${state.pair} · ${focus} · ${String(state.mtfPlanMethod || '').toUpperCase()}`;
+      const blob = await buildChartImageBlob(cv, title);
+      if (!blob) { showToast('Share Chart', 'Image එක හදන්න බැරි වුණා.'); return; }
+      const name = `${state.pair}_${focus}_chart.png`.replace(/[^A-Za-z0-9_.-]/g, '_');
+      const file = new File([blob], name, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+        try { await navigator.share({ files: [file], title: `CryptoAnlais ${title}` }); return; }
+        catch (e) { if (e && e.name === 'AbortError') return; /* otherwise fall back to download */ }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      showToast('Chart Saved', 'Image එක download වුණා. Gallery / Downloads බලන්න.');
+    } catch (_) {
+      showToast('Share Chart', 'Share කරන්න බැරි වුණා.');
+    } finally {
+      btn.disabled = false;
+    }
+  }));
+
   appEl.querySelectorAll('[data-mtf-tf-toggle]').forEach(btn => btn.addEventListener('click', () => {
     const tf = btn.dataset.mtfTfToggle;
     if (!MTF_ALL_TFS.includes(tf)) return;
@@ -809,13 +892,14 @@ function bindViewEvents() {
     const [m, tf] = String(btn.dataset.mtfPlanCell || '').split('|');
     if (!PLAN_METHODS.some(x => x.id === m) || !MTF_ALL_TFS.includes(tf)) return;
     state.mtfPlanMethod = m; lsSet('ca_mtf_planmethod', m);
-    state.mtfFocus = tf; saveMtfSelection(); syncMtfHash();
+    state.mtfFocus = tf; state.mtfPan = 0; saveMtfSelection(); syncMtfHash();
     keepScroll(renderCurrentView);
   }));
   appEl.querySelectorAll('[data-mtf-focus]').forEach(btn => btn.addEventListener('click', () => {
     const tf = btn.dataset.mtfFocus;
     if (!MTF_ALL_TFS.includes(tf) || tf === state.mtfFocus) return;
     state.mtfFocus = tf;
+    state.mtfPan = 0;
     saveMtfSelection();
     syncMtfHash();
     keepScroll(renderCurrentView);

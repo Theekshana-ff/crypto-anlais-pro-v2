@@ -1669,6 +1669,7 @@ function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
         </div>
       </div>
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="mtf-ohlc-bar"></div><canvas id="mtf-chart" class="chart-canvas"></canvas></div>
+      <button type="button" class="alert-btn" data-action="mtf-share-chart" style="width:100%;margin-top:8px;">📷 Share Chart as Image</button>
       <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Auto-drawn from closed candles: BOS / CHoCH, order blocks, FVG, golden pocket, Fibonacci, liquidity${planInfo ? `, and the ${escapeHtml(planInfo)} Entry · SL · TP` : ''}. Pick the method in the plan card to change the levels.</div>
       ${report && !report.ok ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${escapeHtml(focusTf)}: ${escapeHtml(report.reason)}</span></div>` : ''}
     </section>
