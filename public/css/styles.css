@@ -50,6 +50,12 @@ body { font-family: 'Inter', 'Noto Sans Sinhala', -apple-system, BlinkMacSystemF
 .top-coin-chip { display: inline-flex; align-items: center; gap: 7px; background: var(--card); border: 1px solid var(--border); border-radius: 13px; padding: 7px 11px; cursor: pointer; flex-shrink: 0; box-shadow: var(--shadow); transition: border-color 0.15s, background 0.15s; }
 .top-coin-chip.active { border-color: var(--blue); background: var(--blue-soft); }
 .top-coin-chip:hover { border-color: var(--blue-border); }
+.top-mode-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 2px 0 4px; }
+.top-mode-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.top-mode-tabs::-webkit-scrollbar { display: none; }
+.top-mode-tab { background: var(--card); border: 1px solid var(--border); color: var(--text-sec); border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.top-mode-tab.active { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); }
+.top-mode-note { font-size: 11px; opacity: 0.7; }
 .top-coin-sym { font-size: 12.5px; font-weight: 700; color: var(--text); }
 .top-coin-price { font-size: 11.5px; color: var(--text-sec); font-weight: 500; }
 .top-coin-chg { font-size: 11.5px; font-weight: 700; }
