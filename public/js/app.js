@@ -11,13 +11,14 @@ import {
   renderBollingerChart, renderVPVRChart, renderFibChart, attachChartInspector
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
+import { MTF_TIMEFRAMES, MTF_METHODS, buildMTFMatrix } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
   renderHomePage, renderZonesPage, renderSMCPage, renderPatternsPage,
   renderMAPage, renderIchimokuPage, renderRSIPage, renderMACDPage,
-  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage
+  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage, renderMTFPage
 } from './pages.js';
 
 // Storage can throw (blocked cookies, some private modes). Never let that blank the app.
@@ -53,6 +54,9 @@ const state = {
   dataSource: 'loading',
   newsState: { ok: false, items: [], error: null, loaded: false },
   scannerState: { loading: false, rows: [], tf: null },
+  mtfMethod: (MTF_METHODS.some(m => m.id === lsGet('ca_mtfmethod')) ? lsGet('ca_mtfmethod') : 'all'),
+  mtfData: null,      // { pair, matrix, loadedAt } for the Multi-Timeframe Bias page
+  mtfReq: 0,          // request counter: late responses for an old coin are dropped
   layersOpen: false,
   layers: {
     zones: { supply: true, demand: true, pivots: true },
@@ -307,7 +311,29 @@ async function runMarketScanner() {
   if (state.route === 'scanner') renderCurrentView();
 }
 
+async function loadMTF() {
+  const token = ++state.mtfReq;
+  const pair = state.pair;
+  // Show the loading card only when there is nothing for THIS coin yet; otherwise keep the old data while refreshing.
+  if (!state.mtfData || state.mtfData.pair !== pair) {
+    state.mtfData = null;
+    renderCurrentView();
+  }
+  const results = await Promise.all(MTF_TIMEFRAMES.map(tf => fetchCandles(pair, tf, 250)));
+  if (token !== state.mtfReq || state.route !== 'mtf' || pair !== state.pair) return;
+  const tfData = {};
+  MTF_TIMEFRAMES.forEach((tf, i) => { tfData[tf] = results[i]; });
+  state.mtfData = { pair, matrix: buildMTFMatrix(tfData), loadedAt: Date.now() };
+  const live = results[results.length - 1];
+  if (live && live.isLive && live.livePrice > 0) getCoinByPair(pair).price = live.livePrice;
+  renderCurrentView();
+}
+
 async function loadAndRender() {
+  if (state.route === 'mtf') {
+    await loadMTF();
+    return;
+  }
   if (state.route === 'scanner') {
     if (!state.scannerState.rows.length || state.scannerState.tf !== state.tf) {
       runMarketScanner();
@@ -411,7 +437,14 @@ function renderCurrentView() {
   const candles = state.candles;
   const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
 
-  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner');
+  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf');
+
+  if (state.route === 'mtf') {
+    const md = state.mtfData && state.mtfData.pair === state.pair ? state.mtfData : null;
+    appEl.innerHTML = renderMTFPage({ coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null });
+    bindViewEvents();
+    return;
+  }
 
   if (state.route === 'scanner') {
     appEl.innerHTML = renderScannerPage({ tf: state.tf, scannerState: state.scannerState, ...meta });
@@ -539,6 +572,17 @@ function bindViewEvents() {
     renderCurrentView();
   }));
   appEl.querySelectorAll('[data-tf]').forEach(btn => btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf)));
+
+  // Multi-Timeframe Bias: method picker + refresh
+  appEl.querySelectorAll('[data-mtf-method]').forEach(btn => btn.addEventListener('click', () => {
+    const m = btn.dataset.mtfMethod;
+    if (!MTF_METHODS.some(x => x.id === m) || m === state.mtfMethod) return;
+    state.mtfMethod = m;
+    lsSet('ca_mtfmethod', m);
+    renderCurrentView();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }));
+  appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF(); }));
 
   // Watchlist star toggle
   appEl.querySelectorAll('[data-toggle-star]').forEach(btn => {

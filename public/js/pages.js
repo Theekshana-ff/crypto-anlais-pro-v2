@@ -1,3 +1,4 @@
+import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, summarizeMTF } from './mtf.js';
 import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
 export const SITE_NAME = 'CryptoAnlais';
@@ -27,6 +28,7 @@ function formatCandlesAgoSi(candlesAgo, tf) {
 
 export const MENU_ITEMS = [
   { id: 'home', num: '⌂', title: 'Home', short: 'Home Dashboard', cat: 'Overview' },
+  { id: 'mtf', num: '🧭', title: 'Multi-Timeframe Bias', short: 'Multi-Timeframe Bias (SMC, ICT, Fib… on 5 TFs)', cat: 'Multi-Timeframe' },
   { id: 'zones', num: '1', title: 'Crypto Zones', short: 'Support & Resistance + Supply/Demand', cat: 'Price Action' },
   { id: 'smc', num: '2', title: 'SMC / ICT', short: 'Smart Money Concepts (OB, FVG, Liquidity)', cat: 'Price Action' },
   { id: 'patterns', num: '3', title: 'Patterns', short: 'Candlestick & Chart Patterns', cat: 'Price Action' },
@@ -1399,5 +1401,226 @@ export function renderBacktestPage({ coin, tf, bt, smcBt = null, rel = null, isL
     </section>
 
     ${pageFooter(isLive, isStale)}
+  `;
+}
+
+
+// =========================================================================
+// MULTI-TIMEFRAME BIAS PAGE (separate page: coin search + method picker + 5 timeframes)
+// =========================================================================
+const MTF_ARROW = { Bullish: '▲', Bearish: '▼', Neutral: '–', Unavailable: '×' };
+const MTF_CLS = { Bullish: 'bull', Bearish: 'bear', Neutral: 'neutral', Unavailable: 'na' };
+
+function mtfAge(ms) {
+  if (ms == null) return '—';
+  const m = Math.floor(ms / 60000);
+  if (m < 60) return `${Math.max(1, m)}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+function mtfDirBadge(dir) {
+  const type = dir === 'Bullish' ? 'green' : (dir === 'Bearish' ? 'red' : (dir === 'Neutral' ? 'amber' : 'gray'));
+  return `<span class="badge badge-${type}">${MTF_ARROW[dir] || '×'} ${escapeHtml(dir === 'Unavailable' ? 'N/A' : dir)}</span>`;
+}
+
+function mtfCell(dir, note) {
+  return `<span class="mtf-cell mtf-${MTF_CLS[dir] || 'na'}" title="${escapeHtml(note || dir)}" aria-label="${escapeHtml(dir)}">${MTF_ARROW[dir] || '×'}</span>`;
+}
+
+function mtfSigned(n) {
+  const r = Math.round(n);
+  return `${r > 0 ? '+' : ''}${r}%`;
+}
+
+function renderMTFMethodChips(active) {
+  return `
+    <div class="mtf-chips" role="tablist" aria-label="Trading method">
+      ${MTF_METHODS.map(m => `<button type="button" class="mtf-chip ${m.id === active ? 'active' : ''}" role="tab" aria-selected="${m.id === active}" data-mtf-method="${escapeHtml(m.id)}">${escapeHtml(m.label)}</button>`).join('')}
+    </div>
+  `;
+}
+
+function renderMTFDataBanner(summary) {
+  if (!summary) return '';
+  const ex = summary.excluded || [];
+  const wr = summary.warnings || [];
+  let html = '';
+  if (ex.length) {
+    const cls = ex.length >= 3 ? 'data-banner-stale' : 'data-banner-sim';
+    html += `<div class="data-banner ${cls}">⚠ <b>${ex.length} of 5 timeframes excluded</b> from the bias (never counted as Bullish or Bearish): ${ex.map(e => `<b>${escapeHtml(e.tf)}</b> (${escapeHtml(e.reason)})`).join(', ')}.</div>`;
+  }
+  if (wr.length) {
+    html += `<div class="data-banner data-banner-sim">ℹ ${wr.map(w => `<b>${escapeHtml(w.tf)}</b>: ${escapeHtml(w.warning)}`).join(' · ')}</div>`;
+  }
+  return html;
+}
+
+export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null }) {
+  const meth = MTF_METHODS.find(m => m.id === method) || MTF_METHODS[0];
+  const head = `
+    ${renderAnalysisHeader('Multi-Timeframe Bias', 'LIVE')}
+  `;
+  const controls = `
+    ${renderCoinSearchBar(coin)}
+    ${renderMTFMethodChips(meth.id)}
+  `;
+
+  if (loading || !matrix) {
+    return `
+      ${head}
+      ${controls}
+      <section class="card">
+        <div style="text-align:center;padding:24px;color:var(--text-muted);font-size:13px;">
+          <div class="spinner" style="margin:0 auto 10px;"></div>
+          ${escapeHtml(coin.base)}/USDT සඳහා timeframes 5ක closed candles ලබාගනිමින්...
+        </div>
+      </section>
+    `;
+  }
+
+  const summary = summarizeMTF(matrix, meth.id);
+  const pos = Math.max(0, Math.min(100, (summary.net + 100) / 2));
+  const reliable = summary.reliable;
+  const grpTxt = (g) => (g ? `${escapeHtml(g.dir)} <span class="mtf-dim">(${mtfSigned(g.net)}, ${g.count} TF)</span>` : '<span class="mtf-dim">Unavailable</span>');
+
+  const verdictCard = `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Bias verdict · ${escapeHtml(meth.label)}</div>
+        <button type="button" class="tz-toggle-btn" data-action="mtf-refresh">↻ Refresh</button>
+      </div>
+      <div class="mtf-verdict mtf-verdict-${summary.tone}">
+        <div class="mtf-verdict-text">${escapeHtml(summary.verdict)}</div>
+        <div class="mtf-verdict-sub">${reliable ? `Weighted net ${mtfSigned(summary.net)} · ` : ''}Coverage ${summary.coverage}% (${summary.usableCount}/5 timeframes)</div>
+      </div>
+      <div class="mtf-meter ${reliable ? '' : 'mtf-meter-off'}" aria-hidden="true">
+        <div class="mtf-meter-mark" style="left:${pos}%"></div>
+      </div>
+      <div class="mtf-meter-labels"><span>Bearish −100</span><span>0</span><span>+100 Bullish</span></div>
+
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="stat-box-soft"><div class="stat-label">Higher TF (1D + 4H)</div><div class="stat-val" style="font-size:14px;">${grpTxt(summary.htf)}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Lower TF (1H + 15m + 5m)</div><div class="stat-val" style="font-size:14px;">${grpTxt(summary.ltf)}</div></div>
+      </div>
+      ${summary.conflict ? `<div class="info-note" style="margin:12px 0 0;"><span class="info-ico">!</span><span>Higher and lower timeframes point in opposite directions. Treat this as <b>no trade bias</b> until they agree.</span></div>` : ''}
+      ${!reliable ? `<div class="info-note" style="margin:12px 0 0;"><span class="info-ico">!</span><span>At least ${MTF_MIN_TFS} reliable timeframes and ${MTF_MIN_COVERAGE}% of the weight are needed. No direction is shown on weak data.</span></div>` : ''}
+    </section>
+  `;
+
+  let detailCard = '';
+  if (meth.id === 'all') {
+    const consensus = summary.rows;
+    detailCard = `
+      <section class="card">
+        <div class="card-title-row">
+          <div class="card-title">Method × Timeframe matrix</div>
+          <span class="badge badge-gray">Tap a method</span>
+        </div>
+        <div class="methods-table-wrap">
+          <table class="mtf-matrix">
+            <thead>
+              <tr>
+                <th>Method</th>
+                ${MTF_TIMEFRAMES.map(tf => `<th>${escapeHtml(tf)}</th>`).join('')}
+                <th>Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${MTF_METHOD_IDS.map(id => {
+                const m = MTF_METHODS.find(x => x.id === id);
+                const s = summarizeMTF(matrix, id);
+                const netTxt = s.reliable ? mtfSigned(s.net) : '—';
+                const netCls = !s.reliable ? '' : (s.net >= 35 ? 'up' : (s.net <= -35 ? 'down' : ''));
+                return `
+                  <tr>
+                    <td><button type="button" class="mtf-rowbtn" data-mtf-method="${escapeHtml(id)}">${escapeHtml(m.label)}</button></td>
+                    ${s.rows.map(r => `<td>${mtfCell(r.dir, r.note)}</td>`).join('')}
+                    <td class="${netCls}" style="font-weight:700;white-space:nowrap;">${netTxt}</td>
+                  </tr>`;
+              }).join('')}
+              <tr class="mtf-total-row">
+                <td><b>Consensus</b></td>
+                ${consensus.map(r => `<td>${mtfCell(r.dir, r.note)}</td>`).join('')}
+                <td class="${!reliable ? '' : (summary.net >= 35 ? 'up' : (summary.net <= -35 ? 'down' : ''))}" style="font-weight:800;white-space:nowrap;">${reliable ? mtfSigned(summary.net) : '—'}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="mtf-legend"><span>${mtfCell('Bullish')} Bullish</span><span>${mtfCell('Bearish')} Bearish</span><span>${mtfCell('Neutral')} Neutral</span><span>${mtfCell('Unavailable')} Not usable</span></div>
+        <div class="info-note" style="margin:10px 0 0;"><span class="info-ico">i</span><span>Many of these methods use the same price data (EMA, Ichimoku, MACD, Fibonacci all follow trend), so agreement is <b>not</b> independent confirmation. Consensus per timeframe is the average of the methods that could be computed.</span></div>
+      </section>
+    `;
+  } else {
+    detailCard = `
+      <section class="card">
+        <div class="card-title-row">
+          <div class="card-title">${escapeHtml(meth.label)} by timeframe</div>
+          <button type="button" class="tz-toggle-btn" data-mtf-method="all">← All methods</button>
+        </div>
+        <div class="info-note"><span class="info-ico">i</span><span>${escapeHtml(meth.desc)}</span></div>
+        <div class="kv-list">
+          ${summary.rows.map(r => `
+            <div class="mtf-row">
+              <div class="mtf-row-tf">${escapeHtml(r.tf)}<span class="mtf-dim"> · w${MTF_WEIGHTS[r.tf]}</span></div>
+              <div class="mtf-row-main">
+                ${mtfDirBadge(r.dir)}
+                <div class="mtf-row-note">${escapeHtml(r.note)}</div>
+              </div>
+            </div>`).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  const dataCard = `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Data check (closed candles only)</div>
+        <span class="badge badge-gray">${loadedAt ? `Loaded ${escapeHtml(mtfAge(Date.now() - loadedAt))}` : 'Live'}</span>
+      </div>
+      <div class="methods-table-wrap">
+        <table class="mtf-matrix mtf-data-table">
+          <thead><tr><th>TF</th><th>Status</th><th>Candles</th><th>Last close</th><th>Source</th></tr></thead>
+          <tbody>
+            ${MTF_TIMEFRAMES.map(tf => {
+              const st = matrix.tfStatus[tf];
+              return `
+                <tr>
+                  <td><b>${escapeHtml(tf)}</b></td>
+                  <td>${st.usable ? '<span class="badge badge-green">Used</span>' : `<span class="badge badge-red">Excluded</span>`}</td>
+                  <td>${st.candles}</td>
+                  <td>${st.source === 'simulated-fallback' ? '—' : escapeHtml(mtfAge(st.ageMs))}</td>
+                  <td class="mtf-dim">${escapeHtml(String(st.source).replace('binance-', 'Binance '))}</td>
+                </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+
+  const guideCard = `
+    <section class="card">
+      <div class="card-title" style="margin-bottom:8px;">How to read this</div>
+      <ul class="mtf-guide">
+        <li>Weights: 1D ${MTF_WEIGHTS['1D']} · 4H ${MTF_WEIGHTS['4H']} · 1H ${MTF_WEIGHTS['1H']} · 15m ${MTF_WEIGHTS['15m']} · 5m ${MTF_WEIGHTS['5m']}. Higher timeframes count more.</li>
+        <li><b>Strong</b> needs a net of 70% or more and the 1D/4H group agreeing. 35% or more is a plain bias.</li>
+        <li>A timeframe with simulated, stale or too little data is shown as × and is left out. It is never counted as a signal.</li>
+        <li>Bias describes the current state of price. It is <b>not</b> a prediction and not a win probability. Use the SMC page and the Backtester before acting.</li>
+      </ul>
+    </section>
+  `;
+
+  return `
+    ${head}
+    ${renderMTFDataBanner(summary)}
+    ${controls}
+    ${verdictCard}
+    ${detailCard}
+    ${dataCard}
+    ${guideCard}
+    <div class="page-footer-note">Live Binance closed candles · Educational analysis only — financial advice නොවෙයි</div>
   `;
 }
