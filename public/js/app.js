@@ -12,6 +12,7 @@ import {
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
+import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
   renderHomePage, renderZonesPage, renderSMCPage, renderPatternsPage,
@@ -19,9 +20,14 @@ import {
   renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage
 } from './pages.js';
 
+// Storage can throw (blocked cookies, some private modes). Never let that blank the app.
+function lsGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
+function lsSet(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
+const PAIR_RE = /^[A-Z0-9]{2,20}USDT$/;
+
 function loadJsonLS(key, fallback) {
   try {
-    const v = JSON.parse(localStorage.getItem(key) || 'null');
+    const v = JSON.parse(lsGet(key) || 'null');
     return v != null ? v : fallback;
   } catch (_) {
     return fallback;
@@ -30,10 +36,10 @@ function loadJsonLS(key, fallback) {
 
 const state = {
   route: 'home',
-  pair: localStorage.getItem('ca_pair') || 'BTCUSDT',
-  tf: localStorage.getItem('ca_tf') || '4H',
-  topMode: (['hot', 'gainers', 'losers', 'volume'].includes(localStorage.getItem('ca_topmode')) ? localStorage.getItem('ca_topmode') : 'hot'),
-  kzTz: localStorage.getItem('ca_kztz') || 'SLST',
+  pair: (PAIR_RE.test(String(lsGet('ca_pair') || '').toUpperCase()) ? String(lsGet('ca_pair')).toUpperCase() : 'BTCUSDT'),
+  tf: lsGet('ca_tf') || '4H',
+  topMode: (['hot', 'gainers', 'losers', 'volume'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
+  kzTz: lsGet('ca_kztz') || 'SLST',
   watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
   alerts: loadJsonLS('ca_alerts', []),
   chartZoom: 48,
@@ -126,7 +132,7 @@ function checkPriceAlerts(pair, livePrice) {
   }
   if (changed) {
     state.alerts = remaining;
-    localStorage.setItem('ca_alerts', JSON.stringify(state.alerts));
+    lsSet('ca_alerts', JSON.stringify(state.alerts));
     if (state.route === 'home') renderCurrentView();
   }
 }
@@ -180,9 +186,9 @@ const themeToggleLabel = document.getElementById('theme-toggle-label');
 function applyTheme(dark) {
   document.body.classList.toggle('dark', dark);
   if (themeToggleLabel) themeToggleLabel.textContent = dark ? 'Dark ☾' : 'Light ☀';
-  localStorage.setItem('ca_theme', dark ? 'dark' : 'light');
+  lsSet('ca_theme', dark ? 'dark' : 'light');
 }
-applyTheme(localStorage.getItem('ca_theme') === 'dark');
+applyTheme(lsGet('ca_theme') === 'dark');
 if (themeToggleBtn) {
   themeToggleBtn.addEventListener('click', () => {
     applyTheme(!document.body.classList.contains('dark'));
@@ -250,7 +256,7 @@ async function selectCoin(pair) {
   state.pair = pair;
   state.chartZoom = 48;
   state.chartPan = 0;
-  localStorage.setItem('ca_pair', pair);
+  lsSet('ca_pair', pair);
   startLiveStream(pair);
   await loadAndRender();
 }
@@ -259,7 +265,7 @@ async function selectTimeframe(tf) {
   if (!['5m', '15m', '1H', '4H', '1D'].includes(tf)) return;
   state.tf = tf;
   state.chartPan = 0;
-  localStorage.setItem('ca_tf', tf);
+  lsSet('ca_tf', tf);
   await loadAndRender();
 }
 
@@ -371,6 +377,35 @@ function bindRiskCalculator() {
   update();
 }
 
+// ---- Signal trust cache: backtest grades are stored so the SMC page can show them ----
+const TRUST_KEY = 'ca_trust_v1';
+const TRUST_MAX_AGE_MS = 24 * 3600 * 1000;
+const trustCache = (() => { const v = loadJsonLS(TRUST_KEY, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; })();
+function trustId(pair, tf) { return `${pair}|${tf}`; }
+function saveTrust(pair, tf, summary) {
+  trustCache[trustId(pair, tf)] = summary;
+  const keys = Object.keys(trustCache);
+  if (keys.length > 40) {
+    keys.sort((x, y) => (trustCache[x].at || 0) - (trustCache[y].at || 0)).slice(0, keys.length - 40).forEach(k => delete trustCache[k]);
+  }
+  lsSet(TRUST_KEY, JSON.stringify(trustCache));
+}
+function getTrust(pair, tf) {
+  const t = trustCache[trustId(pair, tf)];
+  return t && Date.now() - (t.at || 0) <= TRUST_MAX_AGE_MS ? t : null;
+}
+
+// Image fallbacks without inline handlers (lets the CSP drop 'unsafe-inline' for scripts).
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (!(t instanceof HTMLImageElement)) return;
+  if (t.classList.contains('news-thumb')) { t.style.display = 'none'; return; }
+  if (t.dataset.fb1 === undefined) return;
+  const step = Number(t.dataset.s || 0);
+  const next = [t.dataset.fb1, t.dataset.fb2, t.dataset.fb3][step];
+  if (next) { t.dataset.s = String(step + 1); t.src = next; }
+}, true);
+
 function renderCurrentView() {
   const coin = getCoinByPair(state.pair);
   const candles = state.candles;
@@ -386,7 +421,9 @@ function renderCurrentView() {
   if (state.route === 'backtest') {
     const bt = runBacktest(candles);
     const smcBt = runSMCBacktest(candles);
-    appEl.innerHTML = renderBacktestPage({ coin, tf: state.tf, bt, smcBt, ...meta });
+    const rel = evaluateSignalReliability(smcBt, { isLive: state.isLive, isStale: state.isStale, htfApproximated: true });
+    saveTrust(state.pair, state.tf, summarizeReliability(rel, { candles: candles.length }));
+    appEl.innerHTML = renderBacktestPage({ coin, tf: state.tf, bt, smcBt, rel, ...meta });
     bindViewEvents();
     return;
   }
@@ -421,7 +458,7 @@ function renderCurrentView() {
     }
     case 'smc': {
       const data = analyzeSMC(candles, state.mtf, state.dataQuality);
-      html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, kzTz: state.kzTz, ...meta });
+      html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, kzTz: state.kzTz, trust: getTrust(state.pair, state.tf), ...meta });
       drawFn = (cv) => renderSMCChart(cv, candles, data, state.layers.smc);
       break;
     }
@@ -498,7 +535,7 @@ function bindViewEvents() {
     const m = btn.dataset.topMode;
     if (!TOP_MODES.some(x => x.id === m) || m === state.topMode) return;
     state.topMode = m;
-    try { localStorage.setItem('ca_topmode', m); } catch (_) {}
+    try { lsSet('ca_topmode', m); } catch (_) {}
     renderCurrentView();
   }));
   appEl.querySelectorAll('[data-tf]').forEach(btn => btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf)));
@@ -509,7 +546,7 @@ function bindViewEvents() {
       const p = btn.dataset.toggleStar;
       if (state.watchlist.includes(p)) state.watchlist = state.watchlist.filter(x => x !== p);
       else state.watchlist = [p, ...state.watchlist].slice(0, 15);
-      localStorage.setItem('ca_watchlist', JSON.stringify(state.watchlist));
+      lsSet('ca_watchlist', JSON.stringify(state.watchlist));
       renderCurrentView();
     });
   });
@@ -518,7 +555,7 @@ function bindViewEvents() {
   appEl.querySelectorAll('[data-action="toggle-kz-tz"]').forEach(btn => {
     btn.addEventListener('click', () => {
       state.kzTz = state.kzTz === 'SLST' ? 'UTC' : 'SLST';
-      localStorage.setItem('ca_kztz', state.kzTz);
+      lsSet('ca_kztz', state.kzTz);
       renderCurrentView();
     });
   });
@@ -554,7 +591,7 @@ function bindViewEvents() {
         Notification.requestPermission().catch(() => {});
       }
       state.alerts.push({ id: String(Date.now()), pair: state.pair, dir, target });
-      localStorage.setItem('ca_alerts', JSON.stringify(state.alerts));
+      lsSet('ca_alerts', JSON.stringify(state.alerts));
       showToast('Alert Saved', `${state.pair} ${dir === 'above' ? '≥' : '≤'} ${formatPrice(target)}`);
       renderCurrentView();
     });
@@ -562,7 +599,7 @@ function bindViewEvents() {
   appEl.querySelectorAll('[data-del-alert]').forEach(btn => {
     btn.addEventListener('click', () => {
       state.alerts = state.alerts.filter(a => a.id !== btn.dataset.delAlert);
-      localStorage.setItem('ca_alerts', JSON.stringify(state.alerts));
+      lsSet('ca_alerts', JSON.stringify(state.alerts));
       renderCurrentView();
     });
   });
@@ -572,7 +609,7 @@ function bindViewEvents() {
   appEl.querySelectorAll('[data-scan-pick]').forEach(row => {
     row.addEventListener('click', async () => {
       state.pair = row.dataset.scanPick;
-      localStorage.setItem('ca_pair', state.pair);
+      lsSet('ca_pair', state.pair);
       startLiveStream(state.pair);
       navigate('smc');
     });

@@ -236,7 +236,7 @@ export function coinLogoHtml(base, extraClass = '') {
   const secondary = `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${sym}.png`;
   const tertiary = `https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/svg/color/${sym}.svg`;
   const fallback = getFallbackLogoSvg(base);
-  return `<img class="coin-logo ${safeClass}" src="${primary}" alt="${safeBase}" loading="lazy" data-fb1="${secondary}" data-fb2="${tertiary}" data-fb3="${fallback}" onerror="if(!this.dataset.s){this.dataset.s='1';this.src=this.dataset.fb1;}else if(this.dataset.s==='1'){this.dataset.s='2';this.src=this.dataset.fb2;}else if(this.dataset.s==='2'){this.dataset.s='3';this.src=this.dataset.fb3;}" />`;
+  return `<img class="coin-logo ${safeClass}" src="${primary}" alt="${safeBase}" loading="lazy" data-fb1="${secondary}" data-fb2="${tertiary}" data-fb3="${fallback}" />`;
 }
 
 export function formatPrice(val) {

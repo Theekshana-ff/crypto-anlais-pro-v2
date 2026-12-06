@@ -160,7 +160,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
       const safeImg = sanitizeUrl(n.imageurl);
       return `
         <a class="news-card news-card-rich" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">
-          ${safeImg ? `<img class="news-thumb" src="${escapeHtml(safeImg)}" alt="${escapeHtml(tagSym)}" loading="lazy" onerror="this.style.display='none'" />` : ''}
+          ${safeImg ? `<img class="news-thumb" src="${escapeHtml(safeImg)}" alt="${escapeHtml(tagSym)}" loading="lazy" />` : ''}
           <div class="news-content">
             <div class="news-meta">
               <span class="news-coin-tag">${coinLogoHtml(tagSym, 'coin-logo-sm')} ${escapeHtml(tagSym)}</span>
@@ -516,7 +516,51 @@ export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive, is
 // =========================================================================
 // PAGE 2: SMC / ICT (Authentic Structure + 4-TF MTF + LONG / SHORT / NO TRADE)
 // =========================================================================
-export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale, kzTz = 'SLST' }) {
+const TRUST_BADGE = { green: 'badge-green', amber: 'badge-amber', red: 'badge-red', gray: 'badge-gray' };
+
+/** Full reliability card (Backtest page). */
+export function renderReliabilityCard(rel, coin, tf) {
+  if (!rel) return '';
+  const st = rel.stats || {};
+  const cls = TRUST_BADGE[rel.tone] || 'badge-gray';
+  return `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Signal Reliability · ${escapeHtml(coin.base)}/USDT · ${escapeHtml(tf)}</div>
+        <span class="badge ${cls}">${escapeHtml(rel.grade)} · ${escapeHtml(rel.label)}</span>
+      </div>
+      <div class="info-note"><span class="info-ico">${rel.allowTrust ? 'i' : '!'}</span><span><b>${escapeHtml(rel.headline)}</b> ${escapeHtml(rel.advice)}</span></div>
+      ${rel.n >= 10 ? `
+        <div class="grid-2" style="margin:10px 0;">
+          <div class="stat-box-soft"><div class="stat-label">Win rate (95% range)</div><div class="stat-val-sm">${st.winRatePct}%</div><div class="stat-sub">${st.winRateLowPct}% – ${st.winRateHighPct}% · break-even ${st.breakEvenWinRatePct}%</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Avg R per trade (95% range)</div><div class="stat-val-sm ${st.avgR >= 0 ? 'up' : 'down'}">${st.avgR}R</div><div class="stat-sub">${st.avgRLow}R to ${st.avgRHigh}R</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Profit factor (costs x2)</div><div class="stat-val-sm ${st.stressedProfitFactor >= 1 ? 'up' : 'down'}">${st.profitFactor} (${st.stressedProfitFactor})</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Longest losing streak</div><div class="stat-val-sm">${st.maxLosingStreak}</div><div class="stat-sub">Max drawdown ${st.maxDrawdownPct}%</div></div>
+        </div>
+        <ul class="checklist">
+          ${rel.checks.map(c => `<li>${c.na ? '<span class="chk-no"></span>' : (c.ok ? '<span class="chk-ok">✓</span>' : '<span class="chk-no"></span>')}<span>${escapeHtml(c.label)}${c.na ? ' (not enough data)' : ''}</span></li>`).join('')}
+        </ul>
+      ` : ''}
+      ${rel.notes.map(n => `<div class="stat-sub" style="margin-top:6px;">• ${escapeHtml(n)}</div>`).join('')}
+    </section>
+  `;
+}
+
+/** Small banner for the SMC page. `trust` is a cached summary or null. */
+export function renderTrustBanner(trust, coin, tf, hasSignal) {
+  if (!trust) {
+    return `
+      <div class="info-note"><span class="info-ico">!</span><span><b>Not validated yet.</b> No backtest evidence is stored for ${escapeHtml(coin.base)}/USDT on ${escapeHtml(tf)}. Open the <a href="#backtest" style="color:inherit;text-decoration:underline;">Backtester</a> once to grade this signal. Until then treat the levels as an idea, not a recommendation.</span></div>`;
+  }
+  const cls = TRUST_BADGE[trust.tone] || 'badge-gray';
+  const ageMin = Math.max(0, Math.round((Date.now() - (trust.at || 0)) / 60000));
+  const age = ageMin < 90 ? `${ageMin} min ago` : `${Math.round(ageMin / 60)} h ago`;
+  const warn = hasSignal && trust.grade !== 'B';
+  return `
+    <div class="info-note"><span class="info-ico">${warn ? '!' : 'i'}</span><span><span class="badge ${cls}">${escapeHtml(trust.grade)} · ${escapeHtml(trust.label)}</span> ${escapeHtml(trust.headline)} <i>${escapeHtml(trust.advice)}</i> <span style="opacity:.7;">(${trust.n} trades, graded ${escapeHtml(age)} · <a href="#backtest" style="color:inherit;text-decoration:underline;">details</a>)</span></span></div>`;
+}
+
+export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale, kzTz = 'SLST', trust = null }) {
   const mtfStyle = (b) => {
     if (b === 'Bullish') return 'background:#dcfce7;color:#15803d;';
     if (b === 'Bearish') return 'background:#fee2e2;color:#b91c1c;';
@@ -649,6 +693,8 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         <span class="badge ${setupBadgeCls}">${escapeHtml(data.setup.status)}</span>
       </div>
       <div class="info-note"><span class="info-ico">i</span><span><b>${escapeHtml(data.setup.status)}:</b> ${escapeHtml(data.setup.reason || '')}</span></div>
+      ${renderTrustBanner(trust, coin, tf, data.setup.entryMid != null)}
+      <div class="stat-sub" style="margin:4px 0 8px;">A setup is a rule-based idea, not a prediction. No setup has a guaranteed win rate.</div>
       ${data.setup.entryMid != null ? `
         <div class="grid-2">
           <div class="stat-box-soft"><div class="stat-label">Entry Zone (${escapeHtml(data.setup.entrySource || '')})</div><div class="stat-val-sm">${formatPrice(data.setup.entryLow)} – ${formatPrice(data.setup.entryHigh)}</div><div class="stat-sub">Proximity: ${escapeHtml(data.setup.proximity?.state || '')} (${data.setup.proximity?.distancePct ?? 0}%)</div></div>
@@ -1273,12 +1319,14 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
 // =========================================================================
 // PRO TOOL: HISTORICAL BACKTESTING ENGINE (Zero Look-Ahead + Walk-Forward)
 // =========================================================================
-export function renderBacktestPage({ coin, tf, bt, smcBt = null, isLive, isStale }) {
+export function renderBacktestPage({ coin, tf, bt, smcBt = null, rel = null, isLive, isStale }) {
   return `
     ${renderAnalysisHeader('Backtester', 'Zero Look-Ahead')}
     ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, false)}
+
+    ${renderReliabilityCard(rel, coin, tf)}
 
     ${smcBt ? `
     <section class="card">
@@ -1292,7 +1340,7 @@ export function renderBacktestPage({ coin, tf, bt, smcBt = null, isLive, isStale
       ` : `
         <div class="grid-2" style="margin-bottom:10px;">
           <div class="stat-box-soft"><div class="stat-label">Trades (orders placed → filled)</div><div class="stat-val-sm">${smcBt.totalTrades} <span style="font-size:11px;opacity:.7;">(${smcBt.ordersPlaced} → ${smcBt.ordersFilled})</span></div></div>
-          <div class="stat-box-soft"><div class="stat-label">Win Rate</div><div class="stat-val-sm ${smcBt.winRate >= 50 ? 'up' : 'down'}">${smcBt.winRate}%</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Win Rate</div><div class="stat-val-sm">${smcBt.winRate}%</div></div>
           <div class="stat-box-soft"><div class="stat-label">Profit Factor</div><div class="stat-val-sm ${smcBt.profitFactor >= 1 ? 'up' : 'down'}">${smcBt.profitFactor}</div></div>
           <div class="stat-box-soft"><div class="stat-label">Max Drawdown</div><div class="stat-val-sm down">${smcBt.maxDrawdownPct}%</div></div>
           <div class="stat-box-soft"><div class="stat-label">Avg Realized R</div><div class="stat-val-sm ${smcBt.avgRR >= 0 ? 'up' : 'down'}">${smcBt.avgRR}R</div></div>

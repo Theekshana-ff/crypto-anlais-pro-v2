@@ -324,11 +324,11 @@ export async function fetchCryptoNews() {
 
   const detectTag = (txt) => {
     const u = String(txt || '').toUpperCase();
-    if (u.includes('ETH') || u.includes('ETHEREUM')) return 'ETH';
-    if (u.includes('SOL') || u.includes('SOLANA')) return 'SOL';
-    if (u.includes('XRP') || u.includes('RIPPLE')) return 'XRP';
-    if (u.includes('BNB')) return 'BNB';
-    if (u.includes('DOGE')) return 'DOGE';
+    if (/\b(ETH|ETHEREUM)\b/.test(u)) return 'ETH';
+    if (/\b(SOL|SOLANA)\b/.test(u)) return 'SOL';
+    if (/\b(XRP|RIPPLE)\b/.test(u)) return 'XRP';
+    if (/\bBNB\b/.test(u)) return 'BNB';
+    if (/\b(DOGE|DOGECOIN)\b/.test(u)) return 'DOGE';
     return 'BTC';
   };
 
