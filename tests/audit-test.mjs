@@ -11,7 +11,10 @@ import { sanitizeAndAuditCandles, validateCandle } from '../public/js/api.js';
 import { escapeHtml, sanitizeUrl, mergeLiveTickers, getTopCoins, hasLiveTickers } from '../public/js/coins.js';
 import { createRequire } from 'node:module';
 import { evaluateSignalReliability, wilsonInterval } from '../public/js/reliability.js';
-import { renderReliabilityCard, renderTrustBanner } from '../public/js/pages.js';
+import { renderReliabilityCard, renderTrustBanner, renderMTFPage, MENU_ITEMS } from '../public/js/pages.js';
+import {
+  MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, tfUsability, buildMTFMatrix, summarizeMTF, alignRows
+} from '../public/js/mtf.js';
 const require = createRequire(import.meta.url);
 
 function makeCandles(count = 250, { start = 100, trend = 0.25, amp = 2.2, stepMs = 3600_000, nowMs = Date.now() } = {}) {
@@ -303,4 +306,113 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
   }
 }
 
-console.log('ALL v2.5 AUDIT TESTS PASSED SUCCESSFULLY!');
+
+// ---------------------------------------------------------------------------
+// v2.6 Multi-Timeframe Bias: trust rules
+// ---------------------------------------------------------------------------
+{
+  const STEP = { '1D': 86_400_000, '4H': 14_400_000, '1H': 3_600_000, '15m': 900_000, '5m': 300_000 };
+  const walk = (count, drift, stepMs, seed) => {
+    let st = seed;
+    const rnd = () => { st = (st * 1664525 + 1013904223) % 4294967296; return st / 4294967296; };
+    const out = []; let p = 100; const end = Math.floor(Date.now() / stepMs) * stepMs;
+    for (let i = 0; i < count; i++) {
+      const open = p; const close = open * (1 + drift + (rnd() - 0.5) * 0.03);
+      const high = Math.max(open, close) * (1 + rnd() * 0.008); const low = Math.min(open, close) * (1 - rnd() * 0.008);
+      const time = end - (count - i) * stepMs;
+      out.push({ time, closeTime: time + stepMs - 1, open, high, low, close, volume: 1000 + rnd() * 500 }); p = close;
+    }
+    return out;
+  };
+  const feed = (drift, over = {}) => {
+    const d = {};
+    MTF_TIMEFRAMES.forEach((tf, i) => { d[tf] = { candles: walk(249, drift, STEP[tf], 7 + i), isLive: true, isStale: false, dataSource: 'binance-proxy', dataQuality: {} }; });
+    return { ...d, ...over };
+  };
+
+  // weights must add up to 100
+  assert.equal(Object.values(MTF_WEIGHTS).reduce((a, b) => a + b, 0), 100);
+  // the new page is in the menu
+  assert.ok(MENU_ITEMS.some(m => m.id === 'mtf'), 'menu has the mtf route');
+
+  // data gate
+  assert.equal(tfUsability(null).usable, false);
+  assert.equal(tfUsability({ candles: walk(249, 0, STEP['1H'], 1), isLive: false }).usable, false, 'simulated data is rejected');
+  assert.equal(tfUsability({ candles: walk(249, 0, STEP['1H'], 1), isLive: true, isStale: true }).usable, false, 'stale data is rejected');
+  assert.equal(tfUsability({ candles: walk(30, 0, STEP['1H'], 1), isLive: true, isStale: false }).usable, false, 'too few candles is rejected');
+  assert.equal(tfUsability({ candles: walk(249, 0, STEP['1H'], 1), isLive: true, isStale: false }).usable, true);
+
+  // all simulated: no direction at all, never a fake signal
+  const simAll = {};
+  MTF_TIMEFRAMES.forEach(tf => { simAll[tf] = { candles: walk(249, 0.004, STEP[tf], 3), isLive: false }; });
+  for (const id of MTF_METHODS.map(m => m.id)) {
+    const s = summarizeMTF(buildMTFMatrix(simAll), id);
+    assert.equal(s.reliable, false, `${id}: simulated data is not reliable`);
+    assert.equal(s.direction, 'None');
+    assert.ok(s.rows.every(r => r.dir === 'Unavailable'), `${id}: every row is Unavailable`);
+  }
+
+  // only 2 usable timeframes: not enough, even if both are bullish
+  const two = feed(0.004, {
+    '1H': { candles: walk(249, 0.004, STEP['1H'], 9), isLive: false },
+    '15m': { candles: walk(249, 0.004, STEP['15m'], 9), isLive: false },
+    '5m': { candles: walk(249, 0.004, STEP['5m'], 9), isLive: false }
+  });
+  const sTwo = summarizeMTF(buildMTFMatrix(two), 'ema');
+  assert.equal(sTwo.usableCount, 2);
+  assert.equal(sTwo.reliable, false);
+  assert.equal(sTwo.verdict, 'Not enough reliable data');
+  assert.equal(sTwo.excluded.length, 3);
+
+  // a stale 1D is excluded while the rest still produces a verdict with honest coverage
+  const stale1d = feed(0.004, { '1D': { candles: walk(249, 0.004, STEP['1D'], 5), isLive: true, isStale: true } });
+  const sStale = summarizeMTF(buildMTFMatrix(stale1d), 'all');
+  assert.equal(sStale.rows[0].dir, 'Unavailable');
+  assert.equal(sStale.coverage, 70);
+  assert.equal(sStale.reliable, true);
+
+  // healthy trends give the matching direction on the consensus
+  assert.equal(summarizeMTF(buildMTFMatrix(feed(0.004)), 'all').direction, 'Bullish');
+  assert.equal(summarizeMTF(buildMTFMatrix(feed(-0.004)), 'all').direction, 'Bearish');
+  assert.equal(summarizeMTF(buildMTFMatrix(feed(0.004)), 'smc').direction, 'Bullish');
+
+  // unknown method id falls back to "all" instead of crashing
+  assert.equal(summarizeMTF(buildMTFMatrix(feed(0.004)), 'nonsense').method, 'all');
+
+  // EMA needs 200 candles: with 120 it must say Unavailable, while RSI (needs 15) still works
+  const shortFeed = {};
+  MTF_TIMEFRAMES.forEach((tf, i) => { shortFeed[tf] = { candles: walk(120, 0.004, STEP[tf], 20 + i), isLive: true, isStale: false, dataQuality: {} }; });
+  const mShort = buildMTFMatrix(shortFeed);
+  assert.equal(mShort.cells.ema['1H'].dir, 'Unavailable');
+  assert.notEqual(mShort.cells.rsi['1H'].dir, 'Unavailable');
+
+  // alignment rules (hand-made rows)
+  const row = (tf, dir) => ({ tf, dir });
+  const conflict = alignRows([row('1D', 'Bullish'), row('4H', 'Bullish'), row('1H', 'Bearish'), row('15m', 'Bearish'), row('5m', 'Bearish')]);
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.direction, 'Conflict');
+  const strong = alignRows([row('1D', 'Bullish'), row('4H', 'Bullish'), row('1H', 'Bullish'), row('15m', 'Bullish'), row('5m', 'Bullish')]);
+  assert.equal(strong.verdict, 'Strong Bullish alignment');
+  const noHtf = alignRows([row('1D', 'Unavailable'), row('4H', 'Unavailable'), row('1H', 'Bullish'), row('15m', 'Bullish'), row('5m', 'Bullish')]);
+  assert.equal(noHtf.reliable, false, 'lower timeframes alone (45% weight) are never enough');
+  const htfNeutral = alignRows([row('1D', 'Neutral'), row('4H', 'Neutral'), row('1H', 'Bullish'), row('15m', 'Bullish'), row('5m', 'Bullish')]);
+  assert.ok(!/Strong/.test(htfNeutral.verdict), 'Strong needs the higher timeframes to agree');
+  const mixed = alignRows([row('1D', 'Bullish'), row('4H', 'Neutral'), row('1H', 'Neutral'), row('15m', 'Neutral'), row('5m', 'Neutral')]);
+  assert.equal(mixed.direction, 'Neutral');
+
+  // page rendering: loading state, full state, no "undefined", HTML-safe
+  const coin = { base: 'BTC', name: 'Bitcoin', price: 100, change: 1 };
+  assert.ok(renderMTFPage({ coin, method: 'all', loading: true }).includes('Multi-Timeframe Bias'));
+  const matrix = buildMTFMatrix(feed(0.004));
+  for (const id of MTF_METHODS.map(m => m.id)) {
+    const html = renderMTFPage({ coin, method: id, matrix, loadedAt: Date.now() });
+    assert.ok(!html.includes('undefined') && !html.includes('NaN'), `${id}: page has no undefined/NaN`);
+    assert.ok(html.includes('Bias verdict'));
+  }
+  const degraded = renderMTFPage({ coin, method: 'all', matrix: buildMTFMatrix(simAll) });
+  assert.ok(degraded.includes('Not enough reliable data'));
+  assert.ok(degraded.includes('excluded'));
+  assert.ok(MTF_METHOD_IDS.length === 9);
+}
+
+console.log('ALL v2.6 AUDIT TESTS PASSED SUCCESSFULLY!');
