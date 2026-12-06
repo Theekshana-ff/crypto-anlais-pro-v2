@@ -1,5 +1,5 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
-import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert } from './api.js';
+import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus } from './api.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
@@ -53,6 +53,7 @@ const state = {
   kzTz: lsGet('ca_kztz') || 'SLST',
   watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
   alerts: loadJsonLS('ca_alerts', []),
+  tgEnv: null,         // true when the server has TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID set
   chartZoom: 48,
   chartPan: 0,
   wsConnected: false,
@@ -154,7 +155,7 @@ function checkPriceAlerts(pair, livePrice) {
         }
         // Telegram must not depend on browser-notification permission.
         const tgTok = lsGet('ca_tg_token'), tgChat = lsGet('ca_tg_chat');
-        if (tgTok && tgChat) sendTelegramAlert(tgTok, tgChat, `🔔 <b>CryptoAnlais Price Alert</b>\n${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
+        if ((tgTok && tgChat) || state.tgEnv) sendTelegramAlert(tgTok, tgChat, `🔔 <b>CryptoAnlais Price Alert</b>\n${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
         continue;
       }
     }
@@ -897,6 +898,48 @@ function bindViewEvents() {
       renderCurrentView();
     });
   });
+
+  // Telegram Bot Alerts (browser credentials, or server env vars on Vercel)
+  const tgStatusEl = document.getElementById('tg-env-status');
+  const paintTgStatus = () => {
+    if (!tgStatusEl) return;
+    tgStatusEl.textContent = state.tgEnv
+      ? '✅ Vercel env connected (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID). Token / Chat ID මෙතන type කරන්න ඕන නෑ.'
+      : 'ℹ️ Vercel env set කරලා නැහැ. Token + Chat ID මෙතන save කරන්න, නැත්නම් Vercel env variables දාන්න.';
+  };
+  if (tgStatusEl) {
+    paintTgStatus();
+    if (state.tgEnv === null) fetchTelegramStatus().then((ok) => { state.tgEnv = ok; paintTgStatus(); });
+  }
+  const tgSaveBtn = document.getElementById('tg-save-btn');
+  if (tgSaveBtn) {
+    tgSaveBtn.addEventListener('click', () => {
+      const tok = (document.getElementById('tg-token')?.value || '').trim();
+      const chat = (document.getElementById('tg-chat')?.value || '').trim();
+      if (!tok && !chat) {
+        lsSet('ca_tg_token', ''); lsSet('ca_tg_chat', '');
+        showToast('Telegram', state.tgEnv ? 'Saved values cleared. Vercel env will be used.' : 'Saved values cleared.');
+        return;
+      }
+      if (!/^[0-9]{6,15}:[A-Za-z0-9_-]{20,60}$/.test(tok) || !/^-?[0-9]{4,20}$/.test(chat)) {
+        showToast('Telegram', 'Bot Token හෝ Chat ID format එක වැරදියි.');
+        return;
+      }
+      lsSet('ca_tg_token', tok); lsSet('ca_tg_chat', chat);
+      showToast('Telegram Saved', 'Price alerts දැන් ඔබේ Telegram එකට යයි.');
+    });
+  }
+  const tgTestBtn = document.getElementById('tg-test-btn');
+  if (tgTestBtn) {
+    tgTestBtn.addEventListener('click', async () => {
+      const tok = (document.getElementById('tg-token')?.value || '').trim();
+      const chat = (document.getElementById('tg-chat')?.value || '').trim();
+      tgTestBtn.disabled = true;
+      const r = await sendTelegramAlert(tok, chat, '✅ <b>CryptoAnlais</b>\nTest alert: Telegram connection works.');
+      tgTestBtn.disabled = false;
+      showToast(r.ok ? 'Telegram Test' : 'Telegram Error', r.ok ? 'Test alert යැව්වා. Telegram බලන්න.' : String(r.error || 'Failed'));
+    });
+  }
 
   // Market Scanner actions
   appEl.querySelectorAll('[data-action="run-scanner"]').forEach(btn => btn.addEventListener('click', runMarketScanner));

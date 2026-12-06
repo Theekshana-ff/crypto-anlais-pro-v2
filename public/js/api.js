@@ -587,16 +587,29 @@ export function connectKlineStream(pair, tf, onCandleClose) {
 // Update 7: Telegram Alert Sender
 // ---------------------------------------------------------------------------
 export async function sendTelegramAlert(token, chatId, text) {
-  if (!token || !chatId || !text) return { ok: false, error: 'Missing Telegram credentials' };
+  // token / chatId may be empty: the server then uses the Vercel env vars.
+  if (!text) return { ok: false, error: 'Missing alert text' };
   try {
+    const payload = { text };
+    if (token && chatId) { payload.token = token; payload.chatId = chatId; }
     const r = await fetch('/api/telegram', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, chatId, text })
+      body: JSON.stringify(payload)
     });
     const data = await r.json().catch(() => ({}));
     return r.ok && data.ok ? { ok: true } : { ok: false, error: data.error || 'Telegram send failed' };
   } catch (err) {
     return { ok: false, error: err.message || 'Network error' };
+  }
+}
+
+export async function fetchTelegramStatus() {
+  try {
+    const r = await fetch('/api/telegram?status=1', { cache: 'no-store' });
+    const data = await r.json().catch(() => ({}));
+    return !!(r.ok && data.ok && data.envConfigured);
+  } catch (_) {
+    return false;
   }
 }

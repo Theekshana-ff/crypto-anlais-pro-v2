@@ -379,6 +379,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
         <span class="badge badge-blue">Auto-Notify</span>
       </div>
       <div class="stat-sub" style="margin-bottom:8px;">Price Alerts සහ Confirmed SMC Setups ඔබේ Telegram වෙත සෘජුවම ලබාගන්න.</div>
+      <div id="tg-env-status" class="stat-sub" style="margin-bottom:8px;"></div>
       <div class="calc-grid">
         <div class="calc-field">
           <label>Bot Token</label>
