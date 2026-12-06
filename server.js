@@ -183,15 +183,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const allowPost = pathname === '/api/telegram';
-    const methodOk = allowPost ? req.method === 'POST' : (req.method === 'GET' || req.method === 'HEAD');
+    const methodOk = allowPost ? (req.method === 'POST' || req.method === 'GET') : (req.method === 'GET' || req.method === 'HEAD');
     if (!methodOk) {
-      res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Allow': allowPost ? 'POST' : 'GET, HEAD' });
+      res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Allow': allowPost ? 'GET, POST' : 'GET, HEAD' });
       res.end(JSON.stringify({ ok: false, error: 'Method Not Allowed' }));
       return;
     }
     if (!checkRateLimit(req, res)) return;
     adaptForHandler(req, res, urlObj);
-    if (allowPost) {
+    if (allowPost && req.method === 'POST') {
       try {
         req.body = await readJsonBody(req);
       } catch (e) {

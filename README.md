@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.9.2
+# CryptoAnlais Pro v2.9.3
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,13 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.9.3: Telegram via Vercel env vars
+
+- `/api/telegram` now falls back to the server env vars `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` when the browser sends no credentials. Add them in Vercel (Project Settings, Environment Variables, all environments) and redeploy. Locally: `TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... node server.js`.
+- New `GET /api/telegram?status=1` returns `{ ok, envConfigured }` (never the token). The Telegram card shows a green "Vercel env connected" line.
+- **Save Telegram** and **Send Test Alert** buttons had no click handlers; they now work.
+- Env-backed sends are limited to 20 per minute per IP (best effort).
 
 ## v2.9.2 fixes (full scan)
 
