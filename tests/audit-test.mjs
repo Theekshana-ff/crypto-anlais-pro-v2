@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   calcEMA, calcATR, analyzeMA, analyzeRSI, analyzeMACD, analyzeIchimoku,
   analyzeBollinger, analyzeVolumeProfile, analyzeFibonacci, analyzeVolume,
@@ -291,7 +292,7 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
     await klines({ method: 'GET', query: { symbol: 'BTCUSDT', interval: '1h' } }, res);
     assert.equal(res.code, 502);
     assert.ok(Date.now() - t0 < 2000, 'geo-blocked upstreams fail fast');
-    assert.equal(calls, 3, 'one try per blocked host');
+    assert.equal(calls, 5, 'one try per blocked Binance host, then one Bybit and one OKX fallback');
 
     // healthy upstream
     const rows = Array.from({ length: 60 }, (_, i) => [1_700_000_000_000 + i * 3600_000, '100', '101', '99', '100.5', '10', 1_700_000_000_000 + i * 3600_000 + 3599_999]);
@@ -623,4 +624,60 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
   }
 }
 
+{
+  // v2.9.1 regressions
+  // 1) runBacktest must not crash (simulateSegment referenced an undefined htfMap)
+  const bars = Array.from({ length: 400 }, (_, i) => {
+    const base = 100 + Math.sin(i / 12) * 8 + i * 0.05;
+    return { time: 1_700_000_000_000 + i * 3600_000, open: base, high: base + 1.2, low: base - 1.2, close: base + Math.cos(i / 5) * 0.6, volume: 10 + (i % 7) };
+  });
+  const bt = runBacktest(bars);
+  assert.ok(!bt.insufficientData && Number.isFinite(bt.winRate) && Number.isFinite(bt.netReturnPct), 'runBacktest returns finite stats');
+
+  // 2) klines errors must never be cached by a CDN
+  const klinesH = require('../api/klines.js');
+  const hdr = {};
+  const r2 = { setHeader: (k, v) => { hdr[k] = v; }, status() { return r2; }, json() { return r2; } };
+  await klinesH({ method: 'GET', query: { symbol: 'BTCUSDT', interval: '9x' } }, r2);
+  assert.equal(hdr['Cache-Control'], 'no-store', 'error responses are not cached');
+
+  // 3) local server accepts POST /api/telegram (was 405) and rejects bad input with 400
+  const { spawn } = await import('node:child_process');
+  const port = 39000 + Math.floor(Math.random() * 500);
+  const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
+  try {
+    let up = false;
+    for (let i = 0; i < 40 && !up; i++) {
+      try { await fetch(`http://127.0.0.1:${port}/`); up = true; } catch (_) { await new Promise(r => setTimeout(r, 100)); }
+    }
+    assert.ok(up, 'local server starts');
+    const post = await fetch(`http://127.0.0.1:${port}/api/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'bad', chatId: '1', text: 'x' }) });
+    assert.equal(post.status, 400, 'POST /api/telegram reaches the handler');
+    const get = await fetch(`http://127.0.0.1:${port}/api/telegram`);
+    assert.equal(get.status, 405, 'GET /api/telegram is not allowed');
+    const badJson = await fetch(`http://127.0.0.1:${port}/api/telegram`, { method: 'POST', body: '{nope' });
+    assert.equal(badJson.status, 400, 'invalid JSON body is a 400');
+    const big = await fetch(`http://127.0.0.1:${port}/api/telegram`, { method: 'POST', body: 'x'.repeat(20000) }).catch(() => ({ status: 413 }));
+    assert.ok([400, 413].includes(big.status), 'oversized body rejected');
+    const missing = await fetch(`http://127.0.0.1:${port}/js/nope.js`);
+    assert.equal(missing.status, 404, 'missing asset is a real 404');
+  } finally {
+    srv.kill();
+  }
+}
+
 console.log('ALL v2.9 AUDIT TESTS PASSED SUCCESSFULLY!');
+
+{
+  // v2.9.2 regressions
+  const appSrc = fs.readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
+  assert.ok(!/\bloadTrust\s*\(/.test(appSrc), 'scanner must use getTrust, not the undefined loadTrust');
+  assert.ok(!/\bloadDataAndRender\s*\(/.test(appSrc), 'kline auto-refresh must call loadAndRender');
+  assert.ok(/import\s*\{[^}]*computeBTCCorrelation[^}]*\}\s*from\s*'\.\/indicators\.js'/.test(appSrc), 'computeBTCCorrelation must be imported');
+  const futH = require('../api/futures.js');
+  const fr = { h: {}, code: 0, setHeader(k, v) { this.h[k] = v; }, status(c) { this.code = c; return this; }, json() { return this; } };
+  await futH({ method: 'POST', query: { symbol: 'BTCUSDT' } }, fr);
+  assert.strictEqual(fr.code, 405, '/api/futures rejects non-GET');
+  const vj = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+  assert.ok(JSON.stringify(vj).includes('https://fapi.binance.com'), 'CSP allows the Futures fallback host');
+}
