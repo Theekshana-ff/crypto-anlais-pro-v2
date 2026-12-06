@@ -330,7 +330,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const parsedLimit = parseInt(urlObj.searchParams.get('limit') || '250', 10);
-    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 50), 500) : 250;
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 50), 1000) : 250;
 
     try {
       const data = await fetchJsonWithBackoff([

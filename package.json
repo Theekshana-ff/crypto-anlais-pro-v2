@@ -1,6 +1,6 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "CryptoAnlais Pro v2.3 — Risk-Aware Multi-Timeframe Crypto Technical Analysis Platform with Entry Proximity Engine, ATR SL/TP, Weighted Confluence, Rule-Based Intelligence & Walk-Forward Backtester",
   "main": "server.js",
   "scripts": {
