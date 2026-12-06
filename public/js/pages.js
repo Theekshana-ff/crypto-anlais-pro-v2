@@ -1891,7 +1891,68 @@ function renderMTFHistory(history, open) {
     </section>`;
 }
 
-export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false }) {
+// Forecast card: probabilistic outlook for the next candles (built by forecast.js). Never a guarantee.
+function renderMTFForecastCard(fc, coin, focusTf) {
+  if (!fc) return '';
+  const head = `
+      <div class="card-title-row">
+        <div class="card-title">🔮 Forecast · next ${fc.horizon || 6} candles</div>
+        <span class="badge badge-gray">${escapeHtml(String(focusTf || '').toUpperCase())}</span>
+      </div>`;
+  if (!fc.ok) {
+    return `
+    <section class="card">
+      ${head}
+      <div class="info-note" style="margin:8px 0 0;"><span class="info-ico">!</span><span>${escapeHtml(fc.reason || 'Forecast unavailable')}</span></div>
+    </section>`;
+  }
+  const o = fc.overall, f = fc.focus;
+  const up = Math.round(o.upProb * 100), down = 100 - up;
+  const leanCls = o.lean === 'Bullish lean' ? 'badge-green' : (o.lean === 'Bearish lean' ? 'badge-red' : 'badge-amber');
+  const biasCls = (b) => (b === 'Bullish' ? 'mtf-t-bull' : (b === 'Bearish' ? 'mtf-t-bear' : 'mtf-dim'));
+  const lvl = (v) => (v == null ? '—' : formatPrice(v));
+  const track = f.samples
+    ? `${f.accuracy != null ? Math.round(f.accuracy * 100) : '—'}% right in ${f.samples} past signals${f.reliable ? '' : ' (too few, low trust)'}`
+    : 'Not enough past signals';
+  const rows = fc.perTf.map(r => r.ok
+    ? `<div class="mtf-ins-row"><span class="mtf-ins-label"><b>${escapeHtml(r.tf)}</b> · ${escapeHtml(r.horizonLabel)}</span><span class="${biasCls(r.bias)}">${escapeHtml(r.bias)} · Up ${Math.round(r.upProb * 100)}%</span></div>`
+    : `<div class="mtf-ins-row"><span class="mtf-ins-label"><b>${escapeHtml(r.tf)}</b></span><span class="mtf-dim">${escapeHtml(r.reason)}</span></div>`
+  ).join('');
+  return `
+    <section class="card">
+      ${head}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px;">
+        <span class="badge ${leanCls}">${escapeHtml(o.lean)}</span>
+        <span class="mtf-dim" style="font-size:11.5px;">Confidence: <b>${escapeHtml(o.confidence)}</b> · ${o.bull} Bull / ${o.bear} Bear of ${o.total} TF</span>
+      </div>
+      <div style="display:flex;height:26px;border-radius:8px;overflow:hidden;font-size:12px;font-weight:700;color:#fff;">
+        <div style="width:${up}%;background:var(--green);display:flex;align-items:center;padding-left:8px;">Up ${up}%</div>
+        <div style="width:${down}%;background:var(--red);display:flex;align-items:center;justify-content:flex-end;padding-right:8px;">Down ${down}%</div>
+      </div>
+      <div class="mtf-dim" style="font-size:11px;margin:6px 0 10px;">All selected timeframes, weighted (higher timeframe counts more).</div>
+
+      <div style="font-size:13.5px;font-weight:700;margin-bottom:4px;">${escapeHtml(f.tf)} · next ${escapeHtml(f.horizonLabel)}</div>
+      <div class="mtf-ins">
+        <div class="mtf-ins-row"><span class="mtf-ins-label">Bias</span><span class="${biasCls(f.bias)}">${escapeHtml(f.bias)} · Up ${Math.round(f.upProb * 100)}%</span></div>
+        <div class="mtf-ins-row"><span class="mtf-ins-label">Likely range (≈68%)</span><span>${formatPrice(f.range1.lo)} – ${formatPrice(f.range1.hi)}</span></div>
+        <div class="mtf-ins-row"><span class="mtf-ins-label">Wide range (≈95%)</span><span>${formatPrice(f.range2.lo)} – ${formatPrice(f.range2.hi)}</span></div>
+        <div class="mtf-ins-row"><span class="mtf-ins-label">Resistance above</span><span>${lvl(f.resistance)}</span></div>
+        <div class="mtf-ins-row"><span class="mtf-ins-label">Support below</span><span>${lvl(f.support)}</span></div>
+        <div class="mtf-ins-row"><span class="mtf-ins-label">Forecast invalid if price hits</span><span>${lvl(f.invalidation)}</span></div>
+        <div class="mtf-ins-row"><span class="mtf-ins-label">Signal track record</span><span>${escapeHtml(track)}</span></div>
+      </div>
+      <ul class="mtf-dim" style="font-size:12px;margin:8px 0 0 16px;padding:0;">
+        ${f.reasons.map(x => `<li>${escapeHtml(x)}</li>`).join('')}
+      </ul>
+
+      <div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">Each timeframe</div>
+      <div class="mtf-ins">${rows}</div>
+      ${o.notes.length ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${o.notes.map(escapeHtml).join(' ')}</span></div>` : ''}
+      <div class="mtf-dim" style="font-size:11px;margin-top:8px;">Probability estimate from past candles only, kept between 35% and 65% on purpose. It is not a guarantee and not financial advice: price can move against any forecast, so always use a Stop Loss.</div>
+    </section>`;
+}
+
+export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false, forecast = null }) {
   const sets = planSets || (tradePlans ? { smc: tradePlans } : null);
   const meth = MTF_METHODS.find(m => m.id === method) || MTF_METHODS[0];
   const applied = (matrix && Array.isArray(matrix.tfs)) ? matrix.tfs : (Array.isArray(tfs) && tfs.length ? tfs : MTF_TIMEFRAMES);
@@ -2036,6 +2097,7 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
     ${renderMTFDataBanner(summary)}
     ${controls}
     ${renderMTFFinalCard(summary, meth, coin, loadedAt, n)}
+    ${renderMTFForecastCard(forecast, coin, focus)}
     ${renderMTFResultsTable(summary, focus)}
     ${renderMTFChartAndInsights(report, focus, coin, chartLayers, (PLAN_METHODS.find(m => m.id === planMethod) || PLAN_METHODS[0]).label)}
     ${renderMTFTradePlans(sets, planMethod, focus, coin)}

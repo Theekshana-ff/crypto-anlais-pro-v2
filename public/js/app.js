@@ -16,6 +16,7 @@ import {
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
+import { buildMTFForecast } from './forecast.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
@@ -619,15 +620,17 @@ function renderCurrentView() {
     const focus = resolveMtfFocus(md ? md.tfs : state.mtfTfs);
     let report = null;
     let planSets = null;
+    let forecast = null;
     if (md) {
       const summary = summarizeMTF(md.matrix, state.mtfMethod);
       report = buildFocusReport(md.tfData, focus, summary);
       planSets = buildAllMethodPlans(md.tfData, summary);
+      try { forecast = buildMTFForecast(md.tfData, md.tfs, focus); } catch (_) { forecast = null; }
     }
     appEl.innerHTML = renderMTFPage({
       coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null,
       tfs: state.mtfTfs, pending: state.mtfPending, focusTf: focus, report, planSets, planMethod: state.mtfPlanMethod, chartLayers: state.mtfLayers,
-      history: state.mtfHistory, historyOpen: state.mtfHistoryOpen
+      history: state.mtfHistory, historyOpen: state.mtfHistoryOpen, forecast
     });
     bindViewEvents();
     const mtfCanvas = document.getElementById('mtf-chart');
