@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.9
+# CryptoAnlais Pro v2.9.2
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,26 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.9.2 fixes (full scan)
+
+- **Market Scanner crashed** on every run (`loadTrust is not defined`): the grade column now uses the real `getTrust`.
+- **Live candle auto-refresh was broken**: the Binance kline WebSocket callback called an undefined `loadDataAndRender`, so pages never refreshed when a candle closed. Fixed (and skipped on the Scanner / Backtest pages).
+- **SMC page BTC-correlation** threw a ReferenceError (`computeBTCCorrelation` was never imported). Fixed.
+- **CSP** now allows `https://fapi.binance.com`, so the browser-side Futures fallback (funding rate / open interest) works when the Vercel server region is blocked by Binance.
+- `/api/futures` rejects non-GET methods, Telegram alert text is HTML-escaped, `vercel.json` adds HSTS and `no-cache` for `sw.js`, `.gitignore` added.
+- New `tests/static-check.mjs` (runs first in `npm test`): fails on any import with no matching export and any call to an undefined function, which is exactly the class of bug above.
+- Verified: entry / SL / TP geometry on SMC, ICT and Fibonacci plans over 2,250 generated plans across 150 random multi-timeframe markets (0 violations), and all 14 pages render with no console errors on phone and desktop widths.
+
+## v2.9.1 fixes
+
+- **Backtester crash fixed**: `simulateSegment` referenced an undefined `htfMap`, so `runBacktest` threw a ReferenceError (the audit suite could not even finish).
+- **Telegram price alerts** were only sent when browser notifications were also allowed (misplaced brace in `checkPriceAlerts`). They now send independently.
+- **Local server** rejected `POST /api/telegram` with 405 and never parsed the body, so Telegram never worked on Termux. It now accepts POST for that route only (8 KB body limit, 400 on bad JSON, 413 when too large).
+- **Error responses are no longer cached** by the CDN (`klines`, `tickers`, `futures` send `no-store` on failure, cache headers only on success).
+- `api/klines.js`: Bybit / OKX fallbacks now respect the total time budget (no more platform timeouts), and the invalid-interval message lists every allowed interval.
+- Static files get sensible cache headers locally, startup banner shows the real version, init errors show a message instead of an endless loading splash, service worker precaches the PNG icons.
+- New regression tests for all of the above.
 
 ## v2.9 changes
 

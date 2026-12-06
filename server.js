@@ -5,6 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
+const PKG_VERSION = (() => { try { return require('./package.json').version; } catch (_) { return ''; } })();
 const PORT = Number(process.env.PORT) || 3000;
 // Safer default: only this device. Use HOST=0.0.0.0 to open it to your Wi-Fi network.
 const HOST = process.env.HOST || '127.0.0.1';
@@ -33,7 +34,7 @@ const MIME = {
   '.webp': 'image/webp'
 };
 
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://data-api.binance.vision https://api.binance.com https://api1.binance.com https://min-api.cryptocompare.com https://cryptocurrency.cv https://api.rss2json.com wss://stream.binance.com:9443 wss://data-stream.binance.vision; frame-ancestors 'none';";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://data-api.binance.vision https://api.binance.com https://api1.binance.com https://fapi.binance.com https://min-api.cryptocompare.com https://cryptocurrency.cv https://api.rss2json.com wss://stream.binance.com:9443 wss://data-stream.binance.vision; frame-ancestors 'none';";
 
 // ---- sliding-window rate limiter for /api/* ----
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
@@ -94,6 +95,30 @@ function adaptForHandler(req, res, urlObj) {
   };
 }
 
+// Vercel parses JSON bodies for us; locally we do it ourselves (bounded to 8 KB).
+function readJsonBody(req, limit = 8 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        const err = new Error('Request body too large');
+        err.statusCode = 413;
+        reject(err);
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+      catch (_) { const err = new Error('Invalid JSON body'); err.statusCode = 400; reject(err); }
+    });
+    req.on('error', reject);
+  });
+}
+
 function sendStatic(pathname, res) {
   let decodedPath;
   try {
@@ -130,7 +155,7 @@ function sendStatic(pathname, res) {
         res.end('Server Error');
         return;
       }
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300' });
       res.end(content);
     });
   });
@@ -157,13 +182,23 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: false, error: 'Unknown API route' }));
       return;
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
+    const allowPost = pathname === '/api/telegram';
+    const methodOk = allowPost ? req.method === 'POST' : (req.method === 'GET' || req.method === 'HEAD');
+    if (!methodOk) {
+      res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Allow': allowPost ? 'POST' : 'GET, HEAD' });
       res.end(JSON.stringify({ ok: false, error: 'Method Not Allowed' }));
       return;
     }
     if (!checkRateLimit(req, res)) return;
     adaptForHandler(req, res, urlObj);
+    if (allowPost) {
+      try {
+        req.body = await readJsonBody(req);
+      } catch (e) {
+        res.status(e.statusCode || 400).json({ ok: false, error: e.message || 'Bad request body' });
+        return;
+      }
+    }
     try {
       await handler(req, res);
     } catch (_) {
@@ -178,7 +213,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`\n================================================`);
-  console.log(`  CryptoAnlais Pro v2.6 is running!`);
+  console.log(`  CryptoAnlais Pro v${PKG_VERSION} is running!`);
   console.log(`  URL : http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   if (HOST === '127.0.0.1') console.log(`  (this device only. Use HOST=0.0.0.0 to share on your network)`);
   console.log(`  Press CTRL + C to stop`);
