@@ -11,7 +11,7 @@
 //  6. Bias is a rule-based description of the current state. It is NOT a forecast or a win probability.
 import {
   analyzeSMC, analyzeMA, analyzeIchimoku, analyzeRSI, analyzeMACD,
-  analyzeBollinger, analyzeVolumeProfile, analyzeFibonacci
+  analyzeBollinger, analyzeVolumeProfile, analyzeFibonacci, findPivots
 } from './indicators.js';
 import { TF_MS } from './api.js';
 
@@ -526,3 +526,401 @@ export function withTimeframe(tfs, tf) {
   while (next.length > MTF_MAX_TFS) { const i = next.findIndex(x => x !== tf); next.splice(i, 1); }
   return normalizeTfs(next);
 }
+
+// ---------------------------------------------------------------------------
+// v2.8: Entry / Stop-loss / Take-profit for EVERY selected timeframe.
+//
+// Rules (same trust principle as the rest of the module, nothing is invented):
+//  1. Levels come ONLY from the SMC setup engine (analyzeSMC longSetup / shortSetup) of that timeframe's own
+//     closed candles, with the 1D/4H context of the classic timeframes. No new formulas.
+//  2. Every plan is re-checked for geometry here (SL on the loss side, TPs beyond entry, TP1 < TP2 < TP3, RR after
+//     fees >= 1.0 for TP1). A plan that fails is NEVER shown as numbers, only as "no valid levels" with a reason.
+//  3. Tiers: confirmed (closed-candle trigger fired) > waiting (price at the zone) > detected (setup valid, price far,
+//     use a LIMIT) > plan (levels are structurally valid but some SMC conditions are still missing: NOT a signal).
+//  4. Direction follows the Final MTF bias. A plan that points the other way is shown but flagged "counter-bias".
+//     With no reliable bias (conflict / mixed / no data) every plan is flagged "no MTF bias".
+//  5. "Quality" is how many of the 8 SMC checks pass (0 to 8). It is NOT a win probability.
+// ---------------------------------------------------------------------------
+export const PLAN_TIER_RANK = { confirmed: 4, waiting: 3, detected: 2, plan: 1, none: 0 };
+const STATE_TO_TIER = { 'ENTRY CONFIRMED': 'confirmed', 'WAITING FOR ENTRY': 'waiting', 'SETUP DETECTED': 'detected' };
+
+// Defensive geometry check, independent of the engine. Returns true only for a sane, tradeable level set.
+export function planGeometryOk(p) {
+  if (!p) return false;
+  const nums = [p.entryLow, p.entryHigh, p.entryPrice, p.stopLoss, p.tp1];
+  if (!nums.every(Number.isFinite)) return false;
+  if (p.entryLow > p.entryHigh) return false;
+  const long = p.direction === 'LONG';
+  const tps = [p.tp1, p.tp2, p.tp3].filter(Number.isFinite);
+  if (long) {
+    if (!(p.stopLoss < p.entryLow && p.entryPrice > p.stopLoss && p.tp1 > p.entryPrice)) return false;
+    for (let i = 1; i < tps.length; i++) if (!(tps[i] > tps[i - 1])) return false;
+  } else {
+    if (!(p.stopLoss > p.entryHigh && p.entryPrice < p.stopLoss && p.tp1 < p.entryPrice)) return false;
+    for (let i = 1; i < tps.length; i++) if (!(tps[i] < tps[i - 1])) return false;
+  }
+  return Number.isFinite(p.rr1) && p.rr1 >= 1.0;
+}
+
+function shapePlan(ref, tf, tier, wantDir, biasUsable) {
+  const counter = !!(biasUsable && wantDir && ref.direction !== wantDir);
+  const p = {
+    tf, ok: true, tier,
+    direction: ref.direction,
+    aligned: !!(biasUsable && wantDir && ref.direction === wantDir),
+    counterBias: counter,
+    noBias: !biasUsable,
+    status: ref.signalState,
+    entryType: tier === 'confirmed' ? 'MARKET' : 'LIMIT',
+    entrySource: ref.entrySource,
+    entryLow: Math.min(ref.entryLow, ref.entryHigh),
+    entryHigh: Math.max(ref.entryLow, ref.entryHigh),
+    entryPrice: ref.entryPrice,
+    stopLoss: ref.stopLoss,
+    slPct: ref.slPct,
+    riskInAtr: ref.riskInAtr,
+    tp1: ref.tp1,
+    tp2: ref.tp2 != null ? ref.tp2 : null,
+    tp3: ref.tp3 != null ? ref.tp3 : null,
+    rr1: ref.rr1, rr2: ref.rr2 != null ? ref.rr2 : ref.rr1, rr3: ref.rr3,
+    checksOk: ref.score,
+    checksTotal: Array.isArray(ref.checks) ? ref.checks.length : 8,
+    distancePct: ref.proximity ? ref.proximity.distancePct : null,
+    why: tier === 'plan' ? (ref.rejectionReasons || []).slice(0, 3) : []
+  };
+  return p;
+}
+
+function noPlan(tf, reason, extra = {}) {
+  return { tf, ok: false, tier: 'none', reason, ...extra };
+}
+
+export function buildTradePlans(tfData, summary) {
+  const tfs = (summary && Array.isArray(summary.tfs)) ? summary.tfs : [];
+  const biasUsable = !!(summary && summary.reliable && !summary.conflict && (summary.direction === 'Bullish' || summary.direction === 'Bearish'));
+  const wantDir = biasUsable ? (summary.direction === 'Bullish' ? 'LONG' : 'SHORT') : null;
+
+  const mtfMap = {};
+  for (const tf of CLASSIC_TFS) {
+    const e = tfData ? tfData[tf] : null;
+    if (e && tfUsability(e).usable) mtfMap[tf] = e.candles;
+  }
+
+  const plans = tfs.map(tf => {
+    const entry = tfData ? tfData[tf] : null;
+    const gate = tfUsability(entry);
+    if (!gate.usable) return noPlan(tf, gate.reason);
+    let smc;
+    try { smc = analyzeSMC(entry.candles, mtfMap, GOOD_QUALITY); } catch (_) { return noPlan(tf, 'Calculation error'); }
+    if (!smc || smc.insufficientData) return noPlan(tf, 'Needs at least 40 closed candles');
+
+    const sides = [smc.longSetup, smc.shortSetup].filter(Boolean);
+    const candidates = [];
+    for (const ref of sides) {
+      if (!ref || ref.signalState === 'INVALIDATED') continue;
+      const hasLevels = ref.geometryValid && ref.tp1 != null && Number.isFinite(ref.stopLoss) && Number.isFinite(ref.entryLow) && Number.isFinite(ref.entryHigh) && Number.isFinite(ref.entryPrice);
+      if (!hasLevels) continue;
+      const tier = STATE_TO_TIER[ref.signalState] || 'plan';
+      const p = shapePlan(ref, tf, tier, wantDir, biasUsable);
+      if (planGeometryOk(p)) candidates.push(p);
+    }
+    if (!candidates.length) {
+      const why = (smc.setup && smc.setup.reason) || 'No valid entry, stop-loss and target on this timeframe right now.';
+      return noPlan(tf, why);
+    }
+    // Prefer the bias direction. A counter-bias plan is only used when it is actually ready (confirmed / waiting)
+    // and the bias-direction plan is not.
+    const rankOf = (p) => PLAN_TIER_RANK[p.tier] * 100 + p.checksOk * 10 + Math.min(p.rr2 || 0, 5);
+    candidates.sort((a, b) => rankOf(b) - rankOf(a));
+    let chosen = candidates[0];
+    if (biasUsable) {
+      const same = candidates.filter(p => p.aligned);
+      if (same.length && !(PLAN_TIER_RANK[candidates[0].tier] >= 3 && PLAN_TIER_RANK[same[0].tier] < 3)) chosen = same[0];
+    }
+    return chosen;
+  });
+
+  return { plans, best: pickBestPlan(plans), biasUsable, wantDir };
+}
+
+// Best timeframe to act on: a ready plan (confirmed / waiting / detected) that follows the MTF bias first,
+// then by tier, SMC checks passed, reward:risk and finally the higher timeframe. No ready plan = null.
+export function pickBestPlan(plans) {
+  const ready = (plans || []).filter(p => p && p.ok && PLAN_TIER_RANK[p.tier] >= 2 && !p.counterBias);
+  if (!ready.length) return null;
+  const score = (p) => (p.aligned ? 1000 : 0) + PLAN_TIER_RANK[p.tier] * 100 + p.checksOk * 10 + Math.min(p.rr2 || 0, 5) + weightOf(p.tf) / 100;
+  return ready.slice().sort((a, b) => score(b) - score(a))[0];
+}
+
+// ---------------------------------------------------------------------------
+// v2.9: Entry / SL / TP for EACH method (SMC, ICT, Fibonacci) on every timeframe + chart overlay data.
+//  - SMC levels still come from the SMC setup engine (buildTradePlans above).
+//  - ICT levels: order block / FVG zone (refined by OTE), stop beyond the zone, targets = real liquidity
+//    (equal highs/lows, previous day/week high/low, swing). No invented targets.
+//  - Fibonacci levels: golden pocket 0.618-0.65 entry, stop beyond 0.786, targets = swing + 1.272 / 1.618 extensions.
+//  Every plan passes planGeometryOk (SL on the loss side, targets in order, TP1 >= 1:1 after fees) or shows no numbers.
+// ---------------------------------------------------------------------------
+export const PLAN_METHODS = [
+  { id: 'smc', label: 'SMC', checksLabel: 'SMC' },
+  { id: 'ict', label: 'ICT', checksLabel: 'ICT' },
+  { id: 'fib', label: 'Fibonacci', checksLabel: 'Fib' }
+];
+const PLAN_FEE_RT = 0.0011;
+const netRRof = (entry, risk, tp) => (Math.abs(tp - entry) - entry * PLAN_FEE_RT) / (risk + entry * PLAN_FEE_RT);
+
+// Builds one plan object (same shape as shapePlan) from a zone, stop and candidate target levels.
+function buildZonePlan(o) {
+  const { method, tf, direction, zoneLow, zoneHigh, stopLoss, targetLevels, source, checks, atr, candles, wantDir, biasUsable, coreOk } = o;
+  const isLong = direction === 'LONG';
+  const last = candles[candles.length - 1];
+  const price = last.close;
+  const low = Math.min(zoneLow, zoneHigh), high = Math.max(zoneLow, zoneHigh);
+  const mid = (low + high) / 2;
+  const why = [];
+
+  // already invalidated: price traded through the stop
+  if (isLong ? last.low <= stopLoss : last.high >= stopLoss) return noPlan(tf, 'Price already traded through the stop-loss level, setup invalidated.', { method });
+
+  // closed-candle reaction at the zone (touched in the last 3 candles, closed back in the trade direction)
+  const lastN = candles.slice(-3);
+  const touched = lastN.some(c => (isLong ? c.low <= high : c.high >= low));
+  const reaction = touched && (isLong ? (last.close > last.open && last.close > mid) : (last.close < last.open && last.close < mid));
+  const nearGap = isLong ? price - high : low - price;   // >0 = price still outside the zone on the entry side
+  const inZone = price >= low && price <= high;
+  const confirmedOk = reaction && coreOk && Math.abs(isLong ? price - high : low - price) <= atr * 0.5 + (inZone ? 1e9 : 0);
+
+  const entryPrice = confirmedOk ? price : mid;
+  const risk = Math.abs(entryPrice - stopLoss);
+  if (!(risk > 0)) return noPlan(tf, 'Stop-loss sits on the entry price.', { method });
+  const riskInAtr = atr > 0 ? risk / atr : 0;
+  if (atr > 0 && riskInAtr > 6) return noPlan(tf, `Stop would be ${riskInAtr.toFixed(1)} ATR away, too wide to trade.`, { method });
+
+  // targets: beyond entry in trade direction, ordered nearest first, spaced, each at least 1:1 after fees
+  const sorted = targetLevels.filter(Number.isFinite).filter(v => (isLong ? v > entryPrice : v < entryPrice))
+    .sort((a, b) => (isLong ? a - b : b - a));
+  const tps = [];
+  for (const v of sorted) {
+    if (netRRof(entryPrice, risk, v) < 1.0) continue;                 // too close: price stalls there
+    if (tps.length && Math.abs(v - tps[tps.length - 1]) < atr * 0.3) continue;   // duplicate liquidity
+    tps.push(v);
+    if (tps.length === 3) break;
+  }
+  if (!tps.length) return noPlan(tf, 'No target beyond entry pays at least 1:1 after fees.', { method });
+
+  if (isLong ? price >= tps[0] : price <= tps[0]) return noPlan(tf, 'First target already reached, the move has played out.', { method });
+
+  const rr = tps.map(t => Number(netRRof(entryPrice, risk, t).toFixed(2)));
+  const checkList = checks.concat([{ label: `RR after fees 1:${rr[0]} / 1:${rr[1] != null ? rr[1] : rr[0]}`, ok: rr[0] >= 1.0 && (rr[1] != null ? rr[1] >= 1.5 : rr[0] >= 1.5) }]);
+
+  let tier;
+  if (confirmedOk) tier = 'confirmed';
+  else if (coreOk && (inZone || (nearGap >= 0 && nearGap <= atr * 0.5) || (!isLong && nearGap >= 0 && nearGap <= atr * 0.5))) tier = 'waiting';
+  else if (coreOk && Math.abs(nearGap) <= atr * 4) tier = 'detected';
+  else tier = 'plan';
+  // price already past the zone against us (but not stopped): only a watch plan
+  if ((isLong && price < low) || (!isLong && price > high)) { tier = 'plan'; why.push('Price is already through the zone. Wait for it to be reclaimed.'); }
+  if (!coreOk) checkList.filter(c => !c.ok).slice(0, 3).forEach(c => why.push(c.label));
+
+  const p = {
+    tf, ok: true, tier, method,
+    direction,
+    aligned: !!(biasUsable && wantDir && direction === wantDir),
+    counterBias: !!(biasUsable && wantDir && direction !== wantDir),
+    noBias: !biasUsable,
+    status: tier === 'confirmed' ? 'ENTRY CONFIRMED' : (tier === 'waiting' ? 'WAITING FOR ENTRY' : (tier === 'detected' ? 'SETUP DETECTED' : 'UNCONFIRMED PLAN')),
+    entryType: tier === 'confirmed' ? 'MARKET' : 'LIMIT',
+    entrySource: source,
+    entryLow: low, entryHigh: high, entryPrice,
+    stopLoss,
+    slPct: Number(((risk / entryPrice) * 100).toFixed(2)),
+    riskInAtr: Number(riskInAtr.toFixed(2)),
+    tp1: tps[0], tp2: tps[1] != null ? tps[1] : null, tp3: tps[2] != null ? tps[2] : null,
+    rr1: rr[0], rr2: rr[1] != null ? rr[1] : rr[0], rr3: rr[2] != null ? rr[2] : (rr[1] != null ? rr[1] : rr[0]),
+    checks: checkList,
+    checksOk: checkList.filter(c => c.ok).length,
+    checksTotal: checkList.length,
+    distancePct: price > 0 ? Number((Math.abs(inZone ? 0 : (isLong ? price - high : low - price)) / price * 100).toFixed(2)) : null,
+    why: tier === 'plan' ? why.slice(0, 3) : []
+  };
+  return planGeometryOk(p) ? p : noPlan(tf, 'Levels failed the geometry check (stop, entry, targets).', { method });
+}
+
+function ictPlanForSide(tf, candles, smc, direction, wantDir, biasUsable) {
+  const isLong = direction === 'LONG';
+  const atr = smc.atr > 0 ? smc.atr : candles[candles.length - 1].close * 0.01;
+  const ob = isLong ? smc.bullishOB : smc.bearishOB;
+  const obOk = !!(ob && ob.valid);
+  const fvg = smc.fvg && smc.fvg.valid && smc.fvg.type.startsWith(isLong ? 'Bullish' : 'Bearish') ? smc.fvg : null;
+  const oteLo = isLong ? smc.oteLow : smc.oteShortLow, oteHi = isLong ? smc.oteHigh : smc.oteShortHigh;
+  const overlap = (a, b) => a && b && a.low <= b.high && b.low <= a.high;
+  const confluence = obOk && fvg && overlap(ob, fvg);
+  let zone = null, source = '';
+  if (obOk) { zone = { low: ob.low, high: ob.high }; source = confluence ? 'Order block + FVG confluence' : 'Order block'; }
+  else if (fvg) { zone = { low: fvg.low, high: fvg.high }; source = 'Fair value gap'; }
+  if (!zone) return null;
+  const oteZone = { low: Math.min(oteLo, oteHi), high: Math.max(oteLo, oteHi) };
+  const inOte = overlap(zone, oteZone);
+  if (inOte) {   // refine to the overlap with the OTE band (62-78.6%)
+    zone = { low: Math.max(zone.low, oteZone.low), high: Math.min(zone.high, oteZone.high) };
+    source += ' in OTE';
+  }
+  if (!(zone.high > zone.low)) return null;
+  // stop: beyond the zone, and beyond the liquidity sweep that started the move when there is one
+  const sweep = isLong ? smc.sslSweep : smc.bslSweep;
+  const sweepLvl = sweep ? (isLong ? sweep.sweepLow : sweep.sweepHigh) : null;
+  let stopLoss = isLong ? zone.low - atr * 0.25 : zone.high + atr * 0.25;
+  if (Number.isFinite(sweepLvl) && (isLong ? sweepLvl < zone.low : sweepLvl > zone.high)) stopLoss = isLong ? Math.min(stopLoss, sweepLvl - atr * 0.15) : Math.max(stopLoss, sweepLvl + atr * 0.15);
+  // targets: real liquidity only
+  const kl = smc.keyLevels || {};
+  const targetLevels = isLong
+    ? [smc.eqh && smc.eqh.level, kl.pdh, kl.pwh, smc.swingHigh, smc.bearishOB && smc.bearishOB.valid ? smc.bearishOB.low : null]
+    : [smc.eql && smc.eql.level, kl.pdl, kl.pwl, smc.swingLow, smc.bullishOB && smc.bullishOB.valid ? smc.bullishOB.high : null];
+  const ev = smc.latestStructureEvent;
+  const wantTrend = isLong ? 'Bullish' : 'Bearish';
+  const structureOk = !!(ev && ev.dir === wantTrend && (candles.length - 1 - 0) >= 0 && (Math.min(candles.length, 80) - 1 - ev.index) <= 40);
+  const sweepOk = !!sweep;
+  const pdOk = isLong ? smc.pctInRange < 50 : smc.pctInRange > 50;
+  const biasOk = biasUsable ? direction === wantDir : smc.structureTrend === wantTrend;
+  const checks = [
+    { label: biasUsable ? 'Direction follows the MTF bias' : `Structure trend ${wantTrend}`, ok: biasOk },
+    { label: `Fresh ${wantTrend} BOS / CHoCH`, ok: structureOk },
+    { label: `${isLong ? 'Sell-side' : 'Buy-side'} liquidity swept first`, ok: sweepOk },
+    { label: `Valid zone: ${source}`, ok: true },
+    { label: 'Order block and FVG overlap', ok: !!confluence },
+    { label: `${isLong ? 'Discount' : 'Premium'} of the range (${Math.round(smc.pctInRange)}%)`, ok: pdOk },
+    { label: 'Inside OTE band (62-78.6%)', ok: inOte }
+  ];
+  const coreOk = structureOk && biasOk && pdOk;
+  return buildZonePlan({ method: 'ict', tf, direction, zoneLow: zone.low, zoneHigh: zone.high, stopLoss, targetLevels, source, checks, atr, candles, wantDir, biasUsable, coreOk });
+}
+
+function fibPlanFor(tf, candles, smc, wantDir, biasUsable) {
+  const fib = analyzeFibonacci(candles);
+  if (!fib || fib.insufficientData) return noPlan(tf, 'Needs at least 15 closed candles for Fibonacci.', { method: 'fib' });
+  const atr = smc.atr > 0 ? smc.atr : fib.price * 0.01;
+  const diff = fib.swingHigh - fib.swingLow;
+  if (!(diff >= atr * 2.5)) return noPlan(tf, 'Impulse leg is too small for Fibonacci (needs at least 2.5 ATR).', { method: 'fib' });
+  const isLong = fib.bullishImpulse;
+  const direction = isLong ? 'LONG' : 'SHORT';
+  const at = (r) => (isLong ? fib.swingHigh - diff * r : fib.swingLow + diff * r);
+  const gpA = at(0.618), gpB = at(0.65);
+  const r786 = at(0.786);
+  const price = fib.price;
+  if (isLong ? price < r786 - atr * 0.25 : price > r786 + atr * 0.25) return noPlan(tf, 'Retracement is deeper than 0.786: the impulse leg has failed.', { method: 'fib' });
+  const stopLoss = isLong ? r786 - atr * 0.25 : r786 + atr * 0.25;
+  const targetLevels = [isLong ? fib.swingHigh : fib.swingLow, ...fib.extensions.slice(1).map(e => e.price)];
+  const gp = { low: Math.min(gpA, gpB), high: Math.max(gpA, gpB) };
+  const wantTrend = isLong ? 'Bullish' : 'Bearish';
+  const ob = isLong ? smc.bullishOB : smc.bearishOB;
+  const fvg = smc.fvg && smc.fvg.valid && smc.fvg.type.startsWith(isLong ? 'Bullish' : 'Bearish') ? smc.fvg : null;
+  const touches = (z) => z && z.valid !== false && z.low <= gp.high && gp.low <= z.high;
+  const retraced = isLong ? price <= at(0.5) + atr : price >= at(0.5) - atr;
+  const biasOk = biasUsable ? direction === wantDir : true;
+  const checks = [
+    { label: 'Clear impulse leg (>= 2.5 ATR)', ok: true },
+    { label: biasUsable ? 'Direction follows the MTF bias' : 'No MTF bias to compare', ok: biasUsable ? biasOk : false },
+    { label: `Market structure is ${wantTrend}`, ok: smc.structureTrend === wantTrend },
+    { label: 'Price has retraced to the 0.5 or deeper', ok: retraced },
+    { label: 'Order block or FVG inside the golden pocket', ok: touches(ob) || touches(fvg) }
+  ];
+  const coreOk = biasOk && smc.structureTrend === wantTrend && retraced;
+  return buildZonePlan({ method: 'fib', tf, direction, zoneLow: gp.low, zoneHigh: gp.high, stopLoss, targetLevels, source: 'Golden pocket 0.618 - 0.65', checks, atr, candles, wantDir, biasUsable, coreOk });
+}
+
+// Plans for every selected timeframe and every method. Returns { smc, ict, fib } each shaped like buildTradePlans().
+export function buildAllMethodPlans(tfData, summary) {
+  const smcSet = buildTradePlans(tfData, summary);
+  smcSet.plans = smcSet.plans.map(p => ({ ...p, method: 'smc', checks: p.checks || null }));
+  const tfs = (summary && Array.isArray(summary.tfs)) ? summary.tfs : [];
+  const biasUsable = smcSet.biasUsable, wantDir = smcSet.wantDir;
+  const mtfMap = {};
+  for (const tf of CLASSIC_TFS) {
+    const e = tfData ? tfData[tf] : null;
+    if (e && tfUsability(e).usable) mtfMap[tf] = e.candles;
+  }
+  const ictPlans = [], fibPlans = [];
+  for (const tf of tfs) {
+    const entry = tfData ? tfData[tf] : null;
+    const gate = tfUsability(entry);
+    if (!gate.usable) { ictPlans.push(noPlan(tf, gate.reason, { method: 'ict' })); fibPlans.push(noPlan(tf, gate.reason, { method: 'fib' })); continue; }
+    let smc;
+    try { smc = analyzeSMC(entry.candles, mtfMap, GOOD_QUALITY); } catch (_) { smc = null; }
+    if (!smc || smc.insufficientData) {
+      ictPlans.push(noPlan(tf, 'Needs at least 40 closed candles', { method: 'ict' }));
+      fibPlans.push(noPlan(tf, 'Needs at least 40 closed candles', { method: 'fib' }));
+      continue;
+    }
+    // ICT: pick the side that follows the bias, else the side with the better tier
+    const sides = ['LONG', 'SHORT'].map(d => { try { return ictPlanForSide(tf, entry.candles, smc, d, wantDir, biasUsable); } catch (_) { return null; } }).filter(p => p && p.ok);
+    if (!sides.length) ictPlans.push(noPlan(tf, 'No valid order block / FVG with a clean stop and target on this timeframe.', { method: 'ict' }));
+    else {
+      sides.sort((a, b) => (PLAN_TIER_RANK[b.tier] * 100 + b.checksOk * 10) - (PLAN_TIER_RANK[a.tier] * 100 + a.checksOk * 10));
+      const same = sides.find(p => p.aligned);
+      ictPlans.push(same && !(PLAN_TIER_RANK[sides[0].tier] >= 3 && PLAN_TIER_RANK[same.tier] < 3) ? same : sides[0]);
+    }
+    try { fibPlans.push(fibPlanFor(tf, entry.candles, smc, wantDir, biasUsable)); } catch (_) { fibPlans.push(noPlan(tf, 'Calculation error', { method: 'fib' })); }
+  }
+  return {
+    smc: smcSet,
+    ict: { plans: ictPlans, best: pickBestPlan(ictPlans), biasUsable, wantDir },
+    fib: { plans: fibPlans, best: pickBestPlan(fibPlans), biasUsable, wantDir }
+  };
+}
+
+// Everything the chart needs, in ABSOLUTE candle indexes (so the renderer can map them onto any visible window).
+export function buildChartOverlay(tfData, focusTf) {
+  const entry = tfData ? tfData[focusTf] : null;
+  if (!tfUsability(entry).usable) return null;
+  const candles = entry.candles;
+  const mtfMap = {};
+  for (const tf of CLASSIC_TFS) { const e = tfData[tf]; if (e && tfUsability(e).usable) mtfMap[tf] = e.candles; }
+  let smc;
+  try { smc = analyzeSMC(candles, mtfMap, GOOD_QUALITY); } catch (_) { return null; }
+  if (!smc || smc.insufficientData) return null;
+  const n = candles.length;
+  const recentLen = Math.min(80, n);
+  const abs = (i) => n - recentLen + i;
+  const recent = candles.slice(-recentLen);
+  const { highs, lows } = findPivotsLocal(recent);
+  const originOf = (ev) => {
+    if (!ev) return null;
+    const list = ev.dir === 'Bullish' ? highs : lows;
+    const hit = list.filter(p => p.index < ev.index && Math.abs(p.price - ev.level) <= Math.abs(ev.level) * 1e-9).pop();
+    return hit ? abs(hit.index) : Math.max(0, abs(ev.index) - 10);
+  };
+  const evOut = (ev) => (ev ? { dir: ev.dir, level: ev.level, index: abs(ev.index), origin: originOf(ev) } : null);
+  const zoneOut = (z, kind) => (z ? { kind, low: z.low, high: z.high, index: abs(z.index), status: z.status, valid: z.valid !== false } : null);
+
+  // Fibonacci anchors (same 55-candle window as analyzeFibonacci)
+  const fib = analyzeFibonacci(candles);
+  let fibOut = null;
+  if (fib && !fib.insufficientData) {
+    const rl = fib.recent.length, base = n - rl;
+    let hiIdx = 0, loIdx = 0;
+    for (let i = 1; i < rl; i++) { if (fib.recent[i].high > fib.recent[hiIdx].high) hiIdx = i; if (fib.recent[i].low < fib.recent[loIdx].low) loIdx = i; }
+    const diff = fib.swingHigh - fib.swingLow;
+    const up = fib.bullishImpulse;
+    const at = (r) => (up ? fib.swingHigh - diff * r : fib.swingLow + diff * r);
+    fibOut = {
+      up, swingHigh: fib.swingHigh, swingLow: fib.swingLow, hiIdx: base + hiIdx, loIdx: base + loIdx,
+      levels: [0.382, 0.5, 0.786].map(r => ({ ratio: String(r), price: at(r) })),
+      gp: { low: Math.min(at(0.618), at(0.65)), high: Math.max(at(0.618), at(0.65)) },
+      ext: fib.extensions.slice(1).map(e => ({ ratio: e.ratio, price: e.price }))
+    };
+  }
+  const kl = smc.keyLevels || {};
+  return {
+    n, price: smc.price, eq: smc.eq, swingHigh: smc.swingHigh, swingLow: smc.swingLow,
+    bos: evOut(smc.lastBOS), choch: evOut(smc.lastCHoCH),
+    obs: [zoneOut(smc.bullishOB, 'Bullish OB'), zoneOut(smc.bearishOB, 'Bearish OB')].filter(Boolean),
+    fvg: smc.fvg ? zoneOut(smc.fvg, smc.fvg.type) : null,
+    ote: { long: [smc.oteLow, smc.oteHigh], short: [smc.oteShortLow, smc.oteShortHigh] },
+    eqh: smc.eqh ? { level: smc.eqh.level, index: abs(smc.eqh.index) } : null,
+    eql: smc.eql ? { level: smc.eql.level, index: abs(smc.eql.index) } : null,
+    ssl: smc.sslSweep ? { index: abs(smc.sslSweep.index), level: smc.sslSweep.sweepLow } : null,
+    bsl: smc.bslSweep ? { index: abs(smc.bslSweep.index), level: smc.bslSweep.sweepHigh } : null,
+    keyLevels: { pdh: kl.pdh, pdl: kl.pdl, pwh: kl.pwh, pwl: kl.pwl },
+    fib: fibOut
+  };
+}
+function findPivotsLocal(recent) { return findPivots(recent, 3, 2); }

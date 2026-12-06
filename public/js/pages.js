@@ -1,4 +1,5 @@
-import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs } from './mtf.js';
+import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
+import { MTF_CHART_LAYERS } from './charts.js';
 import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
 export const SITE_NAME = 'CryptoAnlais';
@@ -1590,15 +1591,19 @@ function renderMTFResultsTable(summary, focusTf) {
     </section>`;
 }
 
-function renderMTFChartAndInsights(report, focusTf, coin) {
+function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
   const ins = report && report.ok ? report.insights : [];
+  const L = layers || {};
+  const chips = MTF_CHART_LAYERS.map(l => `<button type="button" class="mtf-chip mtf-chip-sm ${L[l.id] ? 'active' : ''}" data-mtf-layer="${l.id}" aria-pressed="${!!L[l.id]}">${escapeHtml(l.label)}</button>`).join('');
   return `
     <section class="card">
       <div class="card-title-row">
         <div class="card-title">Market Chart (${escapeHtml(focusTf.toUpperCase())})</div>
         <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
+      <div class="mtf-chips mtf-layer-chips">${chips}</div>
       <div class="chart-canvas-wrap"><canvas id="mtf-chart" class="chart-canvas"></canvas></div>
+      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Auto-drawn from closed candles: BOS / CHoCH, order blocks, FVG, golden pocket, Fibonacci, liquidity${planInfo ? `, and the ${escapeHtml(planInfo)} Entry · SL · TP` : ''}. Pick the method in the plan card to change the levels.</div>
       ${report && !report.ok ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${escapeHtml(focusTf)}: ${escapeHtml(report.reason)}</span></div>` : ''}
     </section>
     <section class="card">
@@ -1614,6 +1619,135 @@ function renderMTFChartAndInsights(report, focusTf, coin) {
               <span class="mtf-ins-val mtf-t-${MTF_TONE_CLS[i.tone === 'bull' ? 'Bullish' : (i.tone === 'bear' ? 'Bearish' : 'Neutral')]}">${escapeHtml(i.value)}${i.note ? ` <span class="mtf-dim">· ${escapeHtml(i.note)}</span>` : ''}</span>
             </div>`).join('')}
         </div>` : `<div class="mtf-dim" style="font-size:13px;">No insights: ${escapeHtml(report ? report.reason : 'no data')}.</div>`}
+    </section>`;
+}
+
+// ---- v2.8: Entry / Stop-loss / Take-profit for every selected timeframe ----
+const PLAN_TIER_UI = {
+  confirmed: { cls: 'ok', label: '✔ Entry confirmed' },
+  waiting: { cls: 'ok', label: '⏳ At the zone' },
+  detected: { cls: 'info', label: '📍 Setup ready · use LIMIT' },
+  plan: { cls: 'warn', label: '⚠ Unconfirmed plan' },
+  none: { cls: 'na', label: 'No valid levels' }
+};
+
+function renderPlanLadder(p, price) {
+  const vals = [p.stopLoss, p.entryLow, p.entryHigh, p.tp1, p.tp2, p.tp3, price].filter(Number.isFinite);
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  if (!(hi > lo)) return '';
+  const pos = (v) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+  const mk = (v, cls, txt) => (Number.isFinite(v) ? `<span class="plan-mk plan-mk-${cls}" style="left:${pos(v).toFixed(1)}%"><i></i><em>${txt}</em></span>` : '');
+  const zoneL = pos(Math.min(p.entryLow, p.entryHigh)), zoneW = Math.max(1.5, pos(Math.max(p.entryLow, p.entryHigh)) - zoneL);
+  return `
+    <div class="plan-ladder" aria-hidden="true">
+      <div class="plan-ladder-bar">
+        <span class="plan-zone" style="left:${zoneL.toFixed(1)}%;width:${zoneW.toFixed(1)}%"></span>
+        ${mk(p.stopLoss, 'sl', 'SL')}${mk(p.tp1, 'tp', 'TP1')}${mk(p.tp2, 'tp', 'TP2')}${mk(p.tp3, 'tp', 'TP3')}${mk(price, 'px', 'Now')}
+      </div>
+    </div>`;
+}
+
+function renderPlanCard(p, focusTf, price) {
+  const ui = PLAN_TIER_UI[p.tier] || PLAN_TIER_UI.none;
+  const fp = (n) => (Number.isFinite(n) ? formatPrice(n) : '—');
+  const tfLabel = escapeHtml(String(p.tf).toUpperCase());
+  if (!p.ok) {
+    return `
+      <div role="button" tabindex="0" class="plan-card plan-card-off ${p.tf === focusTf ? 'focus' : ''}" data-mtf-focus="${escapeHtml(p.tf)}">
+        <div class="plan-head"><span class="plan-tf">${tfLabel}</span><span class="plan-tag plan-tag-na">No valid levels</span></div>
+        <div class="plan-reason">${escapeHtml(p.reason || 'No valid setup right now.')}</div>
+      </div>`;
+  }
+  const isLong = p.direction === 'LONG';
+  const biasTag = p.counterBias ? '<span class="plan-flag plan-flag-warn">Against MTF bias</span>'
+    : (p.noBias ? '<span class="plan-flag plan-flag-gray">No MTF bias</span>' : '<span class="plan-flag plan-flag-ok">With MTF bias</span>');
+  const tps = [['TP1', p.tp1, p.rr1], ['TP2', p.tp2, p.rr2], ['TP3', p.tp3, p.rr3]].filter(x => Number.isFinite(x[1]));
+  return `
+    <div role="button" tabindex="0" class="plan-card plan-${ui.cls} ${p.tf === focusTf ? 'focus' : ''}" data-mtf-focus="${escapeHtml(p.tf)}">
+      <div class="plan-head">
+        <span class="plan-tf">${tfLabel}</span>
+        <span class="plan-dir ${isLong ? 'up' : 'down'}">${isLong ? '▲ LONG' : '▼ SHORT'}</span>
+        <span class="plan-tag plan-tag-${ui.cls}">${ui.label}</span>
+      </div>
+      <div class="plan-flags">${biasTag}<span class="plan-flag plan-flag-gray">${p.checksOk}/${p.checksTotal} ${escapeHtml((PLAN_METHODS.find(m => m.id === p.method) || PLAN_METHODS[0]).checksLabel)} checks</span></div>
+      ${renderPlanLadder(p, price)}
+      <div class="kv-list plan-kv">
+        <div class="kv-row"><span>Entry · ${escapeHtml(p.entryType)}</span><b>${p.entryType === 'MARKET' ? fp(p.entryPrice) : `${fp(p.entryLow)} – ${fp(p.entryHigh)}`}</b></div>
+        <div class="kv-row"><span>Stop Loss${Number.isFinite(p.slPct) ? ` (${p.slPct}%)` : ''}</span><b class="down">${fp(p.stopLoss)}</b></div>
+        ${tps.map(t => `<div class="kv-row"><span>${t[0]} · RR 1:${Number.isFinite(t[2]) ? t[2] : '—'}</span><b class="up">${fp(t[1])}</b></div>`).join('')}
+      </div>
+      <div class="plan-note">${escapeHtml(p.entrySource || '')}${p.distancePct != null && p.tier !== 'confirmed' ? ` · price is ${escapeHtml(String(p.distancePct))}% from the zone` : ''}</div>
+      ${Array.isArray(p.checks) && p.checks.length ? `<details class="plan-checks"><summary>Checks</summary><ul>${p.checks.map(c => `<li class="${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'} ${escapeHtml(c.label)}</li>`).join('')}</ul></details>` : ''}
+      ${p.tier === 'plan' && p.why && p.why.length ? `<ul class="mtf-plan-why">${p.why.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul><div class="plan-note">Not a signal yet. Wait for these conditions. Use a limit order at the zone, never chase.</div>` : ''}
+    </div>`;
+}
+
+const PLAN_TIER_ICON = { confirmed: '✔', waiting: '⏳', detected: '📍', plan: '⚠', none: '–' };
+
+function renderPlanMethodMatrix(sets, method, focusTf) {
+  const tfs = (sets.smc && sets.smc.plans ? sets.smc.plans : []).map(p => p.tf).sort((a, b) => tfMinutesOf(b) - tfMinutesOf(a));
+  if (!tfs.length) return '';
+  const cell = (m, tf) => {
+    const set = sets[m.id];
+    const p = set && set.plans ? set.plans.find(x => x.tf === tf) : null;
+    if (!p || !p.ok) return `<td><button type="button" class="mtf-rowbtn plan-cell-off" data-mtf-plan-cell="${m.id}|${escapeHtml(tf)}">–</button></td>`;
+    const up = p.direction === 'LONG';
+    return `<td><button type="button" class="mtf-rowbtn plan-cell ${up ? 'up' : 'down'} ${m.id === method && tf === focusTf ? 'sel' : ''}" data-mtf-plan-cell="${m.id}|${escapeHtml(tf)}">${up ? '▲' : '▼'} ${PLAN_TIER_ICON[p.tier] || ''}</button></td>`;
+  };
+  // do the methods agree on the focus timeframe?
+  const dirs = PLAN_METHODS.map(m => { const set = sets[m.id]; const p = set && set.plans ? set.plans.find(x => x.tf === focusTf) : null; return p && p.ok ? { m: m.label, d: p.direction } : null; }).filter(Boolean);
+  let agree = '';
+  if (dirs.length >= 2) {
+    const longs = dirs.filter(x => x.d === 'LONG'), shorts = dirs.filter(x => x.d === 'SHORT');
+    agree = longs.length === dirs.length || shorts.length === dirs.length
+      ? `<div class="plan-agree plan-agree-ok">${dirs.length} methods agree on ${escapeHtml(focusTf.toUpperCase())}: ${escapeHtml(dirs.map(x => x.m).join(' + '))} → ${dirs[0].d}</div>`
+      : `<div class="plan-agree plan-agree-warn">Methods disagree on ${escapeHtml(focusTf.toUpperCase())}: ${escapeHtml(dirs.map(x => `${x.m} ${x.d}`).join(' · '))}. Wait for agreement.</div>`;
+  }
+  return `
+    <div class="methods-table-wrap" style="margin-top:10px;">
+      <table class="mtf-matrix mtf-data-table plan-matrix">
+        <thead><tr><th>TF</th>${PLAN_METHODS.map(m => `<th>${escapeHtml(m.label)}</th>`).join('')}</tr></thead>
+        <tbody>${tfs.map(tf => `<tr><td><b>${escapeHtml(tf.toUpperCase())}</b></td>${PLAN_METHODS.map(m => cell(m, tf)).join('')}</tr>`).join('')}</tbody>
+      </table>
+    </div>
+    <div class="mtf-dim" style="font-size:11px;margin-top:4px;">▲ long · ▼ short · ✔ confirmed · ⏳ at zone · 📍 limit ready · ⚠ unconfirmed · – no valid levels. Tap a cell to open that plan.</div>
+    ${agree}`;
+}
+
+function renderMTFTradePlans(sets, method, focusTf, coin) {
+  if (!sets || !sets.smc || !Array.isArray(sets.smc.plans)) return '';
+  const tp = sets[method] && Array.isArray(sets[method].plans) ? sets[method] : sets.smc;
+  const mLabel = (PLAN_METHODS.find(m => m.id === (sets[method] ? method : 'smc')) || PLAN_METHODS[0]).label;
+  const price = coin && Number.isFinite(coin.price) ? coin.price : null;
+  const best = tp.best;
+  const ready = tp.plans.filter(p => p.ok && (p.tier === 'confirmed' || p.tier === 'waiting' || p.tier === 'detected')).length;
+  const tabs = `
+    <div class="mtf-chips" role="tablist" aria-label="Entry SL TP method" style="margin-top:8px;">
+      ${PLAN_METHODS.map(m => `<button type="button" class="mtf-chip ${m.id === (sets[method] ? method : 'smc') ? 'active' : ''}" role="tab" data-mtf-plan-method="${m.id}">${escapeHtml(m.label)}</button>`).join('')}
+    </div>`;
+  const how = {
+    SMC: "Levels come from the SMC setup engine (sweep, structure break, zone, ≥ 1:1 after fees).",
+    ICT: "Entry = order block / FVG (refined by the OTE 62–78.6% band). Stop beyond the zone and the sweep. Targets = real liquidity: equal highs/lows, previous day/week levels, swing.",
+    Fibonacci: "Entry = golden pocket 0.618–0.65 of the last impulse leg. Stop beyond 0.786. Targets = swing extreme, then 1.272 and 1.618 extensions."
+  }[mLabel] || '';
+  const bestBox = best ? `
+    <div class="plan-best">
+      <div class="plan-best-title">⭐ Best ${escapeHtml(mLabel)} timeframe right now: ${escapeHtml(String(best.tf).toUpperCase())} ${best.direction === 'LONG' ? '▲ LONG' : '▼ SHORT'}</div>
+      <div class="plan-best-sub">${escapeHtml((PLAN_TIER_UI[best.tier] || PLAN_TIER_UI.none).label)} · ${best.checksOk}/${best.checksTotal} checks · RR 1:${best.rr1} / 1:${best.rr2}${best.aligned ? ' · follows the MTF bias' : ''}</div>
+    </div>` : `
+    <div class="info-note" style="margin:8px 0 0;"><span class="info-ico">i</span><span>No ${escapeHtml(mLabel)} entry is ready on any timeframe right now. Waiting is a valid decision. Unconfirmed plans below are for watching only.</span></div>`;
+  return `
+    <section class="card" id="mtf-trade-plans">
+      <div class="card-title">🎯 Entry · SL · TP · by method &amp; timeframe</div>
+      ${tabs}
+      <div class="mtf-dim" style="font-size:12px;margin-top:6px;">${ready} of ${tp.plans.length} timeframes have a ready ${escapeHtml(mLabel)} setup. ${escapeHtml(how)} Every plan is checked again (SL on the loss side, targets beyond entry, TP1 ≥ 1:1 after fees).</div>
+      ${bestBox}
+      <div class="plan-grid">
+        ${tp.plans.slice().sort((a, b) => tfMinutesOf(b.tf) - tfMinutesOf(a.tf)).map(p => renderPlanCard(p, focusTf, price)).join('')}
+      </div>
+      <div class="card-title" style="margin-top:14px;font-size:13px;">Method × timeframe</div>
+      ${renderPlanMethodMatrix(sets, sets[method] ? method : 'smc', focusTf)}
+      <div class="mtf-dim" style="font-size:11px;margin-top:8px;">Checks = how many of that method's conditions pass. It is not a win probability. Check the Backtester grade before using real money. Educational analysis only, not financial advice.</div>
     </section>`;
 }
 
@@ -1690,7 +1824,8 @@ function renderMTFHistory(history, open) {
     </section>`;
 }
 
-export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, history = [], historyOpen = false }) {
+export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false }) {
+  const sets = planSets || (tradePlans ? { smc: tradePlans } : null);
   const meth = MTF_METHODS.find(m => m.id === method) || MTF_METHODS[0];
   const applied = (matrix && Array.isArray(matrix.tfs)) ? matrix.tfs : (Array.isArray(tfs) && tfs.length ? tfs : MTF_TIMEFRAMES);
   const pend = Array.isArray(pending) ? pending : applied;
@@ -1835,7 +1970,8 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
     ${controls}
     ${renderMTFFinalCard(summary, meth, coin, loadedAt, n)}
     ${renderMTFResultsTable(summary, focus)}
-    ${renderMTFChartAndInsights(report, focus, coin)}
+    ${renderMTFChartAndInsights(report, focus, coin, chartLayers, (PLAN_METHODS.find(m => m.id === planMethod) || PLAN_METHODS[0]).label)}
+    ${renderMTFTradePlans(sets, planMethod, focus, coin)}
     ${renderMTFSummaryAndSuggestion(summary, report, focus)}
     ${renderMTFHistory(history, historyOpen)}
     ${detailCard}

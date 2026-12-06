@@ -822,3 +822,172 @@ export function renderFibChart(canvas, candles, data) {
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(pad.left, ly); ctx.lineTo(pad.left + plotW, ly); ctx.stroke();
 }
+
+// ---------------------------------------------------------------------------
+// v2.9: Multi-timeframe chart with automatic SMC / ICT / Fibonacci overlays + the selected method's Entry / SL / TP.
+// `ov` comes from buildChartOverlay() (absolute candle indexes). `layers` toggles each overlay. `plan` is optional.
+// ---------------------------------------------------------------------------
+export const MTF_CHART_LAYERS = [
+  { id: 'bos', label: 'BOS' },
+  { id: 'choch', label: 'CHoCH' },
+  { id: 'ob', label: 'Order Block' },
+  { id: 'fvg', label: 'FVG' },
+  { id: 'gp', label: 'Golden Pocket' },
+  { id: 'fib', label: 'Fib levels' },
+  { id: 'liq', label: 'Liquidity' },
+  { id: 'plan', label: 'Entry · SL · TP' }
+];
+
+export function renderMTFChart(canvas, candles, ov, layers, plan) {
+  const { ctx, w, h } = setupCanvas(canvas, 330);
+  const VIS = 64;
+  const vis = candles.slice(-VIS);
+  if (!vis.length || !ov) return;
+  const baseAbs = candles.length - vis.length;               // absolute index of vis[0]
+  const toX = (abs) => abs - baseAbs;                        // absolute candle index -> visible index
+  const pad = { top: 24, right: 60, bottom: 16, left: 6 };
+  const plotW = w - pad.left - pad.right;
+  const plotH = h - pad.top - pad.bottom;
+  const L = layers || {};
+
+  let lo = Math.min(...vis.map(c => c.low)), hi = Math.max(...vis.map(c => c.high));
+  const span = Math.max(hi - lo, 1e-12);
+  const room = (v) => Number.isFinite(v) && v > lo - span * 0.7 && v < hi + span * 0.7;
+  const planVals = L.plan && plan && plan.ok ? [plan.stopLoss, plan.entryLow, plan.entryHigh, plan.tp1, plan.tp2, plan.tp3].filter(room) : [];
+  if (L.fib && ov.fib) { for (const v of [...ov.fib.levels.map(x => x.price), ov.fib.swingHigh, ov.fib.swingLow]) if (room(v)) planVals.push(v); }
+  if (L.gp && ov.fib && room(ov.fib.gp.low) && room(ov.fib.gp.high)) planVals.push(ov.fib.gp.low, ov.fib.gp.high);
+  if (planVals.length) { lo = Math.min(lo, ...planVals); hi = Math.max(hi, ...planVals); }
+  lo *= 0.997; hi *= 1.003;
+  const xFor = (i) => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const yFor = (p) => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
+  const clampY = (y) => Math.max(pad.top, Math.min(pad.top + plotH, y));
+  const cw = Math.max(3, Math.min(9, (plotW / vis.length) * 0.62));
+  const right = pad.left + plotW;
+  const font = (px, wt = 600) => { ctx.font = `${wt} ${px}px Inter, sans-serif`; };
+  // halo in the card's own background colour keeps labels readable over candles and lines (light and dark theme)
+  let halo = '#ffffff';
+  try { for (let el = canvas.parentElement; el; el = el.parentElement) { const bg = getComputedStyle(el).backgroundColor; if (bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg)) { halo = bg; break; } } } catch (_) {}
+  const text = (s, x, y, col, px = 9.5, wt = 700, align = 'left') => {
+    font(px, wt); ctx.textAlign = align;
+    ctx.lineWidth = 3; ctx.strokeStyle = halo; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y);
+    ctx.fillStyle = col; ctx.fillText(s, x, y); ctx.textAlign = 'left';
+  };
+  const band = (i0, a, b, fill, stroke) => {
+    const x0 = i0 == null ? pad.left : Math.max(pad.left, xFor(Math.max(0, i0)) - cw / 2);
+    const y1 = clampY(yFor(Math.max(a, b))), y2 = clampY(yFor(Math.min(a, b)));
+    const hh = Math.max(3, y2 - y1);
+    ctx.fillStyle = fill; ctx.fillRect(x0, y1, right - x0, hh);
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y1 + 0.5, right - x0 - 1, hh - 1); }
+    return { x0, y1, hh };
+  };
+  const hline = (a, b, p, col, dash = [4, 3], width = 1) => { const y = yFor(p); if (y < pad.top - 1 || y > pad.top + plotH + 1) return null; drawDashedLine(ctx, a, y, b, y, col, dash, width); return y; };
+
+  drawGrid(ctx, pad, plotW, plotH, 4);
+
+  // equilibrium (premium / discount)
+  if (Number.isFinite(ov.eq)) { const y = hline(pad.left, right, ov.eq, '#cbd5e1', [3, 3], 1); if (y != null) text('EQ', pad.left + 3, y - 3, '#94a3b8', 9, 600); }
+
+  // Fibonacci: golden pocket band, levels, anchor leg, extensions
+  if (ov.fib) {
+    const f = ov.fib;
+    if (L.gp) {
+      const b = band(null, f.gp.low, f.gp.high, 'rgba(245,158,11,0.24)', 'rgba(217,119,6,0.55)');
+      text('Golden Pocket 0.618–0.65', pad.left + 4, b.y1 + 10, '#92400e', 9.5, 700);
+    }
+    if (L.fib) {
+      for (const lv of f.levels) { const y = hline(pad.left, right, lv.price, '#a8a29e', [2, 4], 1); if (y != null) text(lv.ratio, right + 4, y + 3, '#78716c', 9.5, 600); }
+      const yH = yFor(f.swingHigh), yL = yFor(f.swingLow);
+      if (toX(f.hiIdx) >= 0 && toX(f.loIdx) >= 0) drawDashedLine(ctx, xFor(toX(f.loIdx)), yL, xFor(toX(f.hiIdx)), yH, '#a8a29e', [6, 4], 1);
+      for (const e of f.ext) { const y = hline(pad.left, right, e.price, '#86efac', [5, 4], 1); if (y != null) text(e.ratio, right + 4, y + 3, '#15803d', 9.5, 600); }
+    }
+  }
+
+  // Order blocks and FVG (boxes start at the candle that made them and run to the right edge)
+  if (L.ob) {
+    for (const ob of ov.obs) {
+      if (!ob.valid) continue;
+      const bull = ob.kind.startsWith('Bullish');
+      const b = band(toX(ob.index), ob.low, ob.high, bull ? 'rgba(22,163,74,0.16)' : 'rgba(220,38,38,0.15)', bull ? 'rgba(22,163,74,0.5)' : 'rgba(220,38,38,0.5)');
+      text(`${bull ? 'Bull' : 'Bear'} OB`, b.x0 + 3, b.y1 + 9, bull ? '#15803d' : '#b91c1c', 9.5, 700);
+    }
+  }
+  if (L.fvg && ov.fvg && ov.fvg.valid) {
+    const bull = ov.fvg.kind.startsWith('Bullish');
+    const b = band(toX(ov.fvg.index), ov.fvg.low, ov.fvg.high, 'rgba(59,130,246,0.22)', 'rgba(37,99,235,0.5)');
+    text(`${bull ? 'Bull' : 'Bear'} FVG`, right - 4, b.y1 + 9, '#1d4ed8', 9.5, 700, 'right');
+  }
+
+  // liquidity: equal highs / lows, previous day / week levels
+  if (L.liq) {
+    const lines = [
+      ov.eqh && { p: ov.eqh.level, t: 'EQH', c: '#dc2626', i: ov.eqh.index },
+      ov.eql && { p: ov.eql.level, t: 'EQL', c: '#16a34a', i: ov.eql.index },
+      Number.isFinite(ov.keyLevels.pdh) && { p: ov.keyLevels.pdh, t: 'PDH', c: '#7c3aed' },
+      Number.isFinite(ov.keyLevels.pdl) && { p: ov.keyLevels.pdl, t: 'PDL', c: '#7c3aed' },
+      Number.isFinite(ov.keyLevels.pwh) && { p: ov.keyLevels.pwh, t: 'PWH', c: '#9333ea' },
+      Number.isFinite(ov.keyLevels.pwl) && { p: ov.keyLevels.pwl, t: 'PWL', c: '#9333ea' }
+    ].filter(Boolean);
+    for (const ln of lines) {
+      const y = hline(ln.i != null ? xFor(Math.max(0, toX(ln.i))) : pad.left, right, ln.p, ln.c, [2, 3], 1);
+      if (y != null) text(ln.t, right + 4, y + 3, ln.c, 9.5, 700);
+    }
+  }
+
+  // structure: BOS / CHoCH (line from the broken swing to the break candle)
+  const struct = (ev, label, on) => {
+    if (!on || !ev) return;
+    const bull = ev.dir === 'Bullish';
+    const col = label === 'CHoCH' ? (bull ? '#0d9488' : '#e11d48') : (bull ? '#16a34a' : '#dc2626');
+    const xo = Math.max(pad.left, xFor(Math.max(0, toX(ev.origin != null ? ev.origin : ev.index - 8))));
+    const xb = xFor(toX(ev.index));
+    if (toX(ev.index) < 0) return;
+    const y = yFor(ev.level);
+    if (y < pad.top || y > pad.top + plotH) return;
+    drawDashedLine(ctx, xo, y, xb, y, col, label === 'CHoCH' ? [2, 3] : [6, 3], 1.4);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(xb, y, 2.6, 0, Math.PI * 2); ctx.fill();
+    text(`${label} ${bull ? '▲' : '▼'}`, (xo + xb) / 2, bull ? y - 4 : y + 11, col, 9.5, 800, 'center');
+  };
+  struct(ov.bos, 'BOS', L.bos);
+  struct(ov.choch, 'CHoCH', L.choch);
+
+  drawCandles(ctx, vis, xFor, yFor, cw);
+
+  // sweeps
+  if (L.liq) {
+    for (const [sw, col, lab, up] of [[ov.ssl, '#16a34a', 'SSL sweep', false], [ov.bsl, '#dc2626', 'BSL sweep', true]]) {
+      if (!sw || toX(sw.index) < 0) continue;
+      const sx = xFor(toX(sw.index)), sy = yFor(sw.level);
+      ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2); ctx.stroke();
+      text(lab, Math.max(pad.left + 2, Math.min(right - 40, sx - 20)), up ? Math.max(11, sy - 10) : Math.min(h - 4, sy + 17), '#4b5563', 9, 600);
+    }
+  }
+
+  // Entry / SL / TP of the selected method
+  if (L.plan && plan && plan.ok) {
+    const isLong = plan.direction === 'LONG';
+    const yE1 = clampY(yFor(plan.entryHigh)), yE2 = clampY(yFor(plan.entryLow));
+    ctx.fillStyle = 'rgba(37,99,235,0.16)'; ctx.fillRect(pad.left, yE1, plotW, Math.max(3, yE2 - yE1));
+    const lines = [
+      { p: plan.stopLoss, t: 'SL', c: '#dc2626' },
+      { p: (plan.entryLow + plan.entryHigh) / 2, t: plan.entryType === 'MARKET' ? 'ENTRY' : 'ENTRY', c: '#2563eb' },
+      { p: plan.tp1, t: 'TP1', c: '#15803d' },
+      { p: plan.tp2, t: 'TP2', c: '#15803d' },
+      { p: plan.tp3, t: 'TP3', c: '#15803d' }
+    ].filter(x => Number.isFinite(x.p));
+    const off = [];
+    for (const ln of lines) {
+      const yRaw = yFor(ln.p);
+      if (yRaw < pad.top || yRaw > pad.top + plotH) { off.push({ ...ln, up: yRaw < pad.top }); continue; }
+      drawDashedLine(ctx, pad.left, yRaw, right, yRaw, ln.c, ln.t === 'ENTRY' ? [] : [6, 3], 1.4);
+      drawPriceTag(ctx, right + 2, yRaw, ln.t, ln.c);
+      text(formatPrice(ln.p), pad.left + 4, yRaw - 3, ln.c, 9.5, 700);
+    }
+    // targets / stop outside the visible price range: listed in the corner instead of stacked on the edge
+    const offUp = off.filter(x => x.up), offDn = off.filter(x => !x.up);
+    if (offUp.length) text(offUp.map(x => `${x.t} ${formatPrice(x.p)} ▲`).join('  '), pad.left + 4, pad.top + 11, '#475569', 9.5, 700);
+    if (offDn.length) text(offDn.map(x => `${x.t} ${formatPrice(x.p)} ▼`).join('  '), pad.left + 4, pad.top + plotH - 4, '#475569', 9.5, 700);
+    text(`${plan.method ? String(plan.method).toUpperCase() : ''} ${isLong ? '▲ LONG' : '▼ SHORT'} · ${plan.entryType}`, right, 12, isLong ? '#15803d' : '#b91c1c', 10.5, 800, 'right');
+  }
+
+  drawPriceTag(ctx, right + 2, clampY(yFor(ov.price)), formatPrice(ov.price), '#475569');
+}

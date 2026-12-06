@@ -8,11 +8,11 @@ import {
 import {
   renderHomeChart, renderZonesChart, renderSMCChart, renderPatternsChart,
   renderMAChart, renderIchimokuChart, renderRSIChart, renderMACDChart,
-  renderBollingerChart, renderVPVRChart, renderFibChart, attachChartInspector
+  renderBollingerChart, renderVPVRChart, renderFibChart, renderMTFChart, MTF_CHART_LAYERS, attachChartInspector
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
 import {
-  MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport,
+  MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
@@ -36,6 +36,13 @@ function loadJsonLS(key, fallback) {
   } catch (_) {
     return fallback;
   }
+}
+
+function loadMtfLayers() {
+  const base = { bos: true, choch: true, ob: true, fvg: true, gp: true, fib: true, liq: false, plan: true };
+  const saved = loadJsonLS('ca_mtf_layers', null);
+  if (saved && typeof saved === 'object') for (const k of Object.keys(base)) if (typeof saved[k] === 'boolean') base[k] = saved[k];
+  return base;
 }
 
 const state = {
@@ -64,6 +71,8 @@ const state = {
   newsState: { ok: false, items: [], error: null, loaded: false },
   scannerState: { loading: false, rows: [], tf: null },
   mtfMethod: (MTF_METHODS.some(m => m.id === lsGet('ca_mtfmethod')) ? lsGet('ca_mtfmethod') : 'all'),
+  mtfPlanMethod: (['smc', 'ict', 'fib'].includes(lsGet('ca_mtf_planmethod')) ? lsGet('ca_mtf_planmethod') : 'smc'),   // method shown in the Entry/SL/TP card and on the chart
+  mtfLayers: loadMtfLayers(),   // chart overlays: { bos, choch, ob, fvg, gp, fib, liq, plan }
   mtfData: null,      // { pair, tfs, tfData, matrix, loadedAt } for the Multi-Timeframe Bias page
   mtfReq: 0,          // request counter: late responses for an old coin are dropped
   layersOpen: false,
@@ -524,13 +533,15 @@ function renderCurrentView() {
     const md = state.mtfData && state.mtfData.pair === state.pair ? state.mtfData : null;
     const focus = resolveMtfFocus(md ? md.tfs : state.mtfTfs);
     let report = null;
+    let planSets = null;
     if (md) {
       const summary = summarizeMTF(md.matrix, state.mtfMethod);
       report = buildFocusReport(md.tfData, focus, summary);
+      planSets = buildAllMethodPlans(md.tfData, summary);
     }
     appEl.innerHTML = renderMTFPage({
       coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null,
-      tfs: state.mtfTfs, pending: state.mtfPending, focusTf: focus, report,
+      tfs: state.mtfTfs, pending: state.mtfPending, focusTf: focus, report, planSets, planMethod: state.mtfPlanMethod, chartLayers: state.mtfLayers,
       history: state.mtfHistory, historyOpen: state.mtfHistoryOpen
     });
     bindViewEvents();
@@ -538,7 +549,13 @@ function renderCurrentView() {
     if (mtfCanvas) {
       const fc = md && md.tfData[focus];
       if (report && report.ok && fc && fc.candles.length) {
-        requestAnimationFrame(() => renderHomeChart(mtfCanvas, fc.candles, 48, 0));
+        const overlay = buildChartOverlay(md.tfData, focus);
+        const set = planSets && planSets[state.mtfPlanMethod];
+        const plan = set && set.plans ? set.plans.find(x => x.tf === focus) : null;
+        requestAnimationFrame(() => {
+          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan);
+          else renderHomeChart(mtfCanvas, fc.candles, 48, 0);
+        });
       } else if (mtfCanvas.parentElement) {
         mtfCanvas.parentElement.style.display = 'none';
       }
@@ -679,6 +696,8 @@ function bindViewEvents() {
     if (!MTF_METHODS.some(x => x.id === m) || m === state.mtfMethod) return;
     state.mtfMethod = m;
     lsSet('ca_mtfmethod', m);
+    const pm = m === 'fibonacci' ? 'fib' : m;
+    if (PLAN_METHODS.some(x => x.id === pm)) { state.mtfPlanMethod = pm; lsSet('ca_mtf_planmethod', pm); }
     renderCurrentView();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }));
@@ -714,6 +733,27 @@ function bindViewEvents() {
     saveMtfSelection();
     syncMtfHash();
     loadMTF({ record: true });
+  }));
+  appEl.querySelectorAll('[data-mtf-plan-method]').forEach(btn => btn.addEventListener('click', () => {
+    const m = btn.dataset.mtfPlanMethod;
+    if (!PLAN_METHODS.some(x => x.id === m) || m === state.mtfPlanMethod) return;
+    state.mtfPlanMethod = m;
+    lsSet('ca_mtf_planmethod', m);
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-mtf-layer]').forEach(btn => btn.addEventListener('click', () => {
+    const id = btn.dataset.mtfLayer;
+    if (!MTF_CHART_LAYERS.some(l => l.id === id)) return;
+    state.mtfLayers = { ...state.mtfLayers, [id]: !state.mtfLayers[id] };
+    lsSet('ca_mtf_layers', JSON.stringify(state.mtfLayers));
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-mtf-plan-cell]').forEach(btn => btn.addEventListener('click', () => {
+    const [m, tf] = String(btn.dataset.mtfPlanCell || '').split('|');
+    if (!PLAN_METHODS.some(x => x.id === m) || !MTF_ALL_TFS.includes(tf)) return;
+    state.mtfPlanMethod = m; lsSet('ca_mtf_planmethod', m);
+    state.mtfFocus = tf; saveMtfSelection(); syncMtfHash();
+    keepScroll(renderCurrentView);
   }));
   appEl.querySelectorAll('[data-mtf-focus]').forEach(btn => btn.addEventListener('click', () => {
     const tf = btn.dataset.mtfFocus;
