@@ -3,7 +3,7 @@ import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, 
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
-  analyzeVolumeProfile, analyzeFibonacci, analyzeConfluence
+  analyzeVolumeProfile, analyzeFibonacci, analyzeConfluence, computeBTCCorrelation
 } from './indicators.js';
 import {
   renderHomeChart, renderZonesChart, renderSMCChart, renderPatternsChart,
@@ -151,9 +151,10 @@ function checkPriceAlerts(pair, livePrice) {
         showToast('🔔 Price Alert Triggered!', msg);
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           try { new Notification('CryptoAnlais Price Alert', { body: msg }); } catch (_) {}
-        const tgTok = lsGet('ca_tg_token'), tgChat = lsGet('ca_tg_chat');
-        if (tgTok && tgChat) sendTelegramAlert(tgTok, tgChat, `🔔 <b>CryptoAnlais Price Alert</b>\n${msg}`);
         }
+        // Telegram must not depend on browser-notification permission.
+        const tgTok = lsGet('ca_tg_token'), tgChat = lsGet('ca_tg_chat');
+        if (tgTok && tgChat) sendTelegramAlert(tgTok, tgChat, `🔔 <b>CryptoAnlais Price Alert</b>\n${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
         continue;
       }
     }
@@ -172,7 +173,8 @@ function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;
-    loadDataAndRender();
+    if (state.route === 'scanner' || state.route === 'backtest') return;
+    loadAndRender();
   });
 }
 function startLiveStream(pair) {
@@ -338,7 +340,7 @@ async function runMarketScanner() {
       ? `${st.direction} · ${st.status.replace('ENTRY ', '').replace('SETUP ', '')}`
       : tag;
     const smcType = st && st.status === 'ENTRY CONFIRMED' ? 'green' : (st && st.status === 'WAITING FOR ENTRY' ? 'blue' : tagType);
-    const cachedT = loadTrust(c.pair, state.tf);
+    const cachedT = getTrust(c.pair, state.tf);
     rows.push({
       pair: c.pair,
       base: c.base,
@@ -1042,4 +1044,10 @@ async function init() {
   }, 45000);
 }
 
-init();
+init().catch((err) => {
+  console.error('CryptoAnlais init failed', err);
+  const root = document.getElementById('app');
+  if (root) {
+    root.innerHTML = '<div class="loading-splash"><div>⚠ App එක පූරණය කිරීමට නොහැකි විය. Page එක refresh කරන්න.</div></div>';
+  }
+});

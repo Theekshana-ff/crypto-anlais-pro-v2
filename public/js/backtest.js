@@ -131,7 +131,6 @@ function simulateSegment(candles, options = {}) {
     maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
     avgRR: Number(avgRR.toFixed(2)),
     netReturnPct: Number((((equity - initialEquity) / initialEquity) * 100).toFixed(2)),
-    usedRealHtf: !!(htfMap && ((Array.isArray(htfMap['1D']) && htfMap['1D'].length >= 40) || (Array.isArray(htfMap['4H']) && htfMap['4H'].length >= 40))),
     feesPctPerSide: Number((feeRate * 100).toFixed(2)),
     slippagePctPerSide: Number((slippageRate * 100).toFixed(2)),
     longStats: {
