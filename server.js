@@ -15,7 +15,9 @@ const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const API_HANDLERS = {
   '/api/news': require('./api/news.js'),
   '/api/tickers': require('./api/tickers.js'),
-  '/api/klines': require('./api/klines.js')
+  '/api/klines': require('./api/klines.js'),
+  '/api/futures': require('./api/futures.js'),
+  '/api/telegram': require('./api/telegram.js')
 };
 
 const MIME = {
