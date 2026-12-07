@@ -136,7 +136,8 @@ function makeScorer(candles) {
       position: closes[i] > ema50[i] ? 1 : -1,
       momentum: rsi[i] > 55 ? 1 : (rsi[i] < 45 ? -1 : 0),
       macd: hist[i] > 0 ? 1 : -1,
-      rsiValue: rsi[i]
+      rsiValue: rsi[i],
+      ema20: ema20[i], ema50: ema50[i]
     };
   };
   const scoreOf = (p) => (p ? 0.30 * p.trend + 0.25 * p.structure + 0.15 * p.position + 0.15 * p.momentum + 0.15 * p.macd : null);
@@ -325,7 +326,15 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON) {
     support, resistance, invalidation, atr,
     samples: rec.samples, accuracy: rec.accuracy, reliable,
     horizon, horizonLabel: horizonLabel(tf, horizon),
-    reasons, plan
+    reasons, plan,
+    // the chart data this forecast was calculated from, so it can be checked against any chart
+    indicators: { ema20: parts.ema20, ema50: parts.ema50, rsi: parts.rsiValue, atr: Number.isFinite(atr) ? atr : null },
+    data: {
+      candles: n,
+      lastClose: candles[n - 1].closeTime || candles[n - 1].time,
+      source: entry.dataSource || 'unknown',
+      live: !!entry.isLive
+    }
   };
 }
 
@@ -398,4 +407,20 @@ export function calcPositionSize({ account, riskPct, entry, stop }) {
   const riskAmt = a * p / 100;
   const units = riskAmt / Math.abs(e - s);
   return { riskAmt, units, notional: units * e, leverage: units * e / a };
+}
+
+
+// Is a forecast plan still worth acting on at the current price? Pure function, same rules for LONG and SHORT.
+//  invalid = the stop level has already been touched; late = TP1 already reached; zone = price is inside the entry zone;
+//  below = price moved through the zone towards the stop; waiting = price is on the target side of the zone (limit order waits).
+export function planStatus(plan, price) {
+  if (!plan || !plan.ok || !Number.isFinite(price) || price <= 0) return null;
+  const long = plan.direction === 'LONG';
+  const dist = (a) => Math.round(Math.abs(price - a) / price * 10000) / 100;
+  if (long ? price <= plan.stopLoss : price >= plan.stopLoss) return { code: 'invalid', tone: 'bad', label: 'Stop Loss level already touched: this plan is dead. Wait for a new forecast.' };
+  if (long ? price >= plan.tp1 : price <= plan.tp1) return { code: 'late', tone: 'warn', label: 'TP1 is already reached: entering now is chasing. Skip this plan.' };
+  if (price >= plan.entryLow && price <= plan.entryHigh) return { code: 'zone', tone: 'good', label: 'Price is inside the entry zone now.' };
+  const beyond = long ? price < plan.entryLow : price > plan.entryHigh;
+  if (beyond) return { code: 'below', tone: 'warn', label: `Price moved through the entry zone towards the stop (${dist(long ? plan.entryLow : plan.entryHigh)}% beyond it). Wait for a new forecast.` };
+  return { code: 'waiting', tone: 'info', label: `Waiting: price is ${dist(long ? plan.entryHigh : plan.entryLow)}% from the entry zone. A limit order waits for the pullback.` };
 }

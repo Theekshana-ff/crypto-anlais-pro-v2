@@ -840,7 +840,7 @@ export const MTF_CHART_LAYERS = [
   { id: 'plan', label: 'Entry · SL · TP' }
 ];
 
-export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null) {
+export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null, fcPlan = null) {
   const { ctx, w, h } = setupCanvas(canvas, 330);
   const vis = getVisibleSlice(candles, visCount, panOffset);
   if (!vis.length || !ov) return;
@@ -864,6 +864,9 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
   const room = (v) => Number.isFinite(v) && v > lo - span * 0.7 && v < hi + span * 0.7;
   const planVals = L.plan && plan && plan.ok ? [plan.stopLoss, plan.entryLow, plan.entryHigh, plan.tp1, plan.tp2, plan.tp3].filter(room) : [];
   if (showFc) { for (const v of [fcRow.range2.lo, fcRow.range2.hi]) if (room(v)) planVals.push(v); }
+  // the forecast's own Entry / SL / TP are drawn on the chart automatically (unless the Forecast method is already the selected plan)
+  const showFcPlan = !!(showFc && fcPlan && fcPlan.ok && !(L.plan && plan && plan.ok && plan.method === 'fc'));
+  if (showFcPlan) { for (const v of [fcPlan.stopLoss, fcPlan.entryLow, fcPlan.entryHigh, fcPlan.tp1, fcPlan.tp2, fcPlan.tp3]) if (room(v)) planVals.push(v); }
   if (L.fib && ov.fib) { for (const v of [...ov.fib.levels.map(x => x.price), ov.fib.swingHigh, ov.fib.swingLow]) if (room(v)) planVals.push(v); }
   if (L.gp && ov.fib && room(ov.fib.gp.low) && room(ov.fib.gp.high)) planVals.push(ov.fib.gp.low, ov.fib.gp.high);
   if (planVals.length) { lo = Math.min(lo, ...planVals); hi = Math.max(hi, ...planVals); }
@@ -1018,6 +1021,29 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     const arrow = fcRow.bias === 'Bullish' ? '▲' : (fcRow.bias === 'Bearish' ? '▼' : '↔');
     text(`🔮 ${arrow} Up ${Math.round(fcRow.upProb * 100)}% · Down ${Math.round(fcRow.downProb * 100)}%`, right - 4, pad.top + 24, `rgb(${tone})`, 10, 800, 'right');
     text(`next ${fcRow.horizonLabel}`, right - 4, pad.top + 36, '#64748b', 9, 600, 'right');
+  }
+
+  // Forecast Entry / SL / TP: compact ladder in the forecast zone (right of the newest candle)
+  if (showFcPlan) {
+    const xs = xFor(vis.length - 1) + 2;
+    const long = fcPlan.direction === 'LONG';
+    const yE1 = clampY(yFor(fcPlan.entryHigh)), yE2 = clampY(yFor(fcPlan.entryLow));
+    ctx.fillStyle = 'rgba(37,99,235,0.20)'; ctx.fillRect(xs, yE1, right - xs, Math.max(3, yE2 - yE1));
+    const lad = [
+      { p: fcPlan.stopLoss, t: 'F·SL', c: '#dc2626' },
+      { p: fcPlan.entryPrice, t: 'F·ENTRY', c: '#2563eb' },
+      { p: fcPlan.tp1, t: 'F·TP1', c: '#15803d' },
+      { p: fcPlan.tp2, t: 'F·TP2', c: '#15803d' },
+      { p: fcPlan.tp3, t: 'F·TP3', c: '#15803d' }
+    ].filter(x => Number.isFinite(x.p));
+    for (const ln of lad) {
+      const yRaw = yFor(ln.p);
+      if (yRaw < pad.top || yRaw > pad.top + plotH) continue;
+      drawDashedLine(ctx, xs, yRaw, right, yRaw, ln.c, ln.t === 'F·ENTRY' ? [] : [5, 3], 1.3);
+      drawPriceTag(ctx, right + 2, yRaw, ln.t, ln.c);
+      text(formatPrice(ln.p), xs + 3, yRaw - 3, ln.c, 9, 700);
+    }
+    text(`Forecast plan ${long ? '▲ LONG' : '▼ SHORT'} · LIMIT`, right - 4, pad.top + plotH - 6, long ? '#15803d' : '#b91c1c', 9.5, 800, 'right');
   }
 
   // Entry / SL / TP of the selected method (with Risk/Reward shaded boxes)

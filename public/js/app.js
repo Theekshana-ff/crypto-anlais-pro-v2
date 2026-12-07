@@ -643,7 +643,8 @@ function renderCurrentView() {
         const plan = set && set.plans ? set.plans.find(x => x.tf === focus) : null;
         requestAnimationFrame(() => {
           const fcRow = forecast && forecast.ok ? (forecast.perTf.find(r => r.tf === focus && r.ok) || null) : null;
-          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow);
+          const fcPlan = planSets && planSets.fc && planSets.fc.plans ? (planSets.fc.plans.find(x => x.tf === focus) || null) : null;
+          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow, fcPlan);
           else renderHomeChart(mtfCanvas, fc.candles, state.mtfZoom, state.mtfPan);
           const mtfOhlc = document.getElementById('mtf-ohlc-bar');
           if (mtfOhlc) attachChartInspector(mtfCanvas, fc.candles, state.mtfZoom, mtfOhlc, state.mtfPan);
@@ -794,6 +795,23 @@ function bindViewEvents() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }));
   appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF({ record: true }); }));
+
+  // Forecast card: copy the plan as text
+  appEl.querySelectorAll('[data-action="fc-copy-plan"]').forEach(btn => btn.addEventListener('click', async () => {
+    const txt = btn.dataset.planText || '';
+    if (!txt) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(txt);
+      else {
+        const ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      }
+      showToast('Plan copied', 'Entry / SL / TP clipboard එකට copy වුණා.');
+    } catch (_) {
+      showToast('Copy failed', 'Copy කරන්න බැරි වුණා.');
+    }
+  }));
 
   // Forecast card: position-size calculator (account, risk %) for the forecast trade idea
   const fcRiskBox = document.getElementById('fc-risk-box');

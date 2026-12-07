@@ -1,5 +1,6 @@
 import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
 import { MTF_CHART_LAYERS } from './charts.js';
+import { planStatus } from './forecast.js';
 import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
 export const SITE_NAME = 'CryptoAnlais';
@@ -1933,6 +1934,17 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
     const isLong = fcPlan.direction === 'LONG';
     const tps = [['TP1', fcPlan.tp1, fcPlan.rr1], ['TP2', fcPlan.tp2, fcPlan.rr2], ['TP3', fcPlan.tp3, fcPlan.rr3]].filter(x => Number.isFinite(x[1]));
     const h = fcPlan.history;
+    const live = Number.isFinite(coin && coin.price) ? coin.price : f.price;
+    const st = planStatus(fcPlan, live);
+    const stCls = st ? ({ good: 'plan-flag-ok', info: 'plan-flag-gray', warn: 'plan-flag-warn', bad: 'plan-flag-warn' }[st.tone] || 'plan-flag-gray') : '';
+    const planText = [
+      `${coin.base}/USDT · ${String(fcPlan.tf).toUpperCase()} · Forecast ${fcPlan.direction} (LIMIT)`,
+      `Entry: ${fp(fcPlan.entryLow)} – ${fp(fcPlan.entryHigh)}`,
+      `Stop Loss: ${fp(fcPlan.stopLoss)}`,
+      ...tps.map(t => `${t[0]}: ${fp(t[1])} (RR 1:${Number.isFinite(t[2]) ? t[2] : '—'})`),
+      `Forecast: Up ${Math.round(f.upProb * 100)}% / Down ${Math.round(f.downProb * 100)}% for the next ${f.horizonLabel}`,
+      'Probability estimate, not a guarantee. Use a Stop Loss.'
+    ].join('\n');
     const tag = fcPlan.tier === 'detected' ? '<span class="plan-tag plan-tag-info">📍 Setup ready · use LIMIT</span>' : '<span class="plan-tag plan-tag-warn">⚠ Weak edge · watch only</span>';
     idea = `
       <div style="margin-top:12px;padding:10px 12px;border:1px solid var(--border-soft);border-radius:12px;">
@@ -1940,6 +1952,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
           <b>🎯 Forecast trade idea · ${escapeHtml(String(fcPlan.tf).toUpperCase())} <span class="${isLong ? 'up' : 'down'}">${isLong ? '▲ LONG' : '▼ SHORT'}</span></b>
           ${tag}
         </div>
+        ${st ? `<div style="margin-top:6px;"><span class="plan-flag ${stCls}" style="white-space:normal;">${escapeHtml(st.label)}</span></div>` : ''}
         <div class="kv-list plan-kv" style="margin-top:6px;">
           <div class="kv-row"><span>Entry · LIMIT zone</span><b>${fp(fcPlan.entryLow)} – ${fp(fcPlan.entryHigh)}</b></div>
           <div class="kv-row"><span>Stop Loss${Number.isFinite(fcPlan.slPct) ? ` (${fcPlan.slPct}%)` : ''}</span><b class="down">${fp(fcPlan.stopLoss)}</b></div>
@@ -1947,9 +1960,12 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
         </div>
         ${h && h.resolved ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">මේ coin එකේ පරණ දත්ත වල සමාන setups ${h.resolved}ක්: ${Math.round(h.winRate * 100)}% වතාවක් TP1 පළමුව ඇවිත් (stop එකට කලින්).${h.reliable ? '' : ' නියැදිය කුඩායි, විශ්වාස කරන්න එපා.'}</div>` : ''}
         ${fcPlan.why && fcPlan.why.length ? `<ul class="mtf-plan-why">${fcPlan.why.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}
-        <div style="margin-top:8px;">${planMethod === 'fc'
-          ? '<span class="mtf-dim" style="font-size:12px;">✓ Entry · SL · TP chart එකේ පෙන්නනවා.</span>'
-          : '<button type="button" class="alert-btn" data-mtf-plan-method="fc">📈 Chart එකේ පෙන්නන්න</button>'}</div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="alert-btn" data-action="fc-copy-plan" data-plan-text="${escapeHtml(planText)}">📋 Plan එක copy කරන්න</button>
+          ${planMethod === 'fc'
+            ? '<span class="mtf-dim" style="font-size:12px;">✓ chart එකේ ප්‍රධාන plan එක ලෙස පෙන්නනවා.</span>'
+            : '<span class="mtf-dim" style="font-size:12px;">Chart එකේ F·ENTRY / F·SL / F·TP ලෙස auto පෙනෙනවා.</span>'}
+        </div>
       </div>
       <div id="fc-risk-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border-soft);border-radius:12px;"
            data-entry="${fcPlan.entryPrice}" data-stop="${fcPlan.stopLoss}" data-tp1="${fcPlan.tp1 ?? ''}" data-tp2="${fcPlan.tp2 ?? ''}" data-tp3="${fcPlan.tp3 ?? ''}" data-base="${escapeHtml(coin.base)}">
@@ -2000,6 +2016,19 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
           <div class="mtf-ins-row"><span class="mtf-ins-label">Signal track record</span><span>${escapeHtml(track)}</span></div>
         </div>
         <ul class="mtf-dim" style="font-size:12px;margin:8px 0 0 16px;padding:0;">${f.reasons.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
+        ${f.data && f.indicators ? `
+        <div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">📊 Chart data used (${escapeHtml(f.tf)})</div>
+        <div class="mtf-ins">
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Source</span><span>${escapeHtml(String(f.data.source))} · ${f.data.live ? 'live' : 'NOT live'}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Closed candles used</span><span>${f.data.candles}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Last closed candle</span><span>${escapeHtml(mtfClock(f.data.lastClose))}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Price (last close)</span><span>${fp(f.price)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">EMA20 / EMA50</span><span>${fp(f.indicators.ema20)} / ${fp(f.indicators.ema50)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">RSI(14)</span><span>${Number.isFinite(f.indicators.rsi) ? f.indicators.rsi.toFixed(1) : '—'}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">ATR(14)</span><span>${fp(f.indicators.atr)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Expected move (1σ)</span><span>±${Number.isFinite(f.sigmaPct) ? f.sigmaPct.toFixed(2) : '—'}% in ${escapeHtml(f.horizonLabel)}</span></div>
+        </div>
+        <div class="mtf-dim" style="font-size:11px;margin-top:4px;">මේ අගයන් ඔයාගේ chart එකේ (Binance / TradingView) එකම timeframe එකේ අගයන් එක්ක සසඳලා බලන්න.</div>` : ''}
         <div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">Each timeframe</div>
         <div class="mtf-ins">${rows}</div>
         ${o.notes.length ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${o.notes.map(escapeHtml).join(' ')}</span></div>` : ''}
