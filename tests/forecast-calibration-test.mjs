@@ -44,4 +44,18 @@ function evaluate(driftScale, seeds) {
   assert.ok(edge.skill > 0.05, `real-edge data: forecast must beat a coin flip (skill ${(edge.skill * 100).toFixed(2)} %)`);
   assert.ok(edge.maxDev <= 0.15 + 1e-9, 'probabilities stay inside the 35 % to 65 % band');
 }
+// The headline direction follows the timeframes' bias vote, not only the (honest, near 50 %) odds.
+{
+  const { buildMTFForecast } = await import('../public/js/forecast.js');
+  const up = (seed) => { const r = rng(seed); const end = Date.now(); let p = 100; const out = [];
+    for (let i = 0; i < 400; i++) { const open = p, close = p * (1 + 0.004 + (r() - 0.5) * 0.01), time = end - (400 - i) * STEP;
+      out.push({ time, closeTime: time + STEP - 1, open, high: Math.max(open, close) * 1.002, low: Math.min(open, close) * 0.998, close, volume: 1000 + (close > open ? 400 : 0) + r() * 200 }); p = close; }
+    return out; };
+  const mk = (c) => ({ candles: c, isLive: true, isStale: false, dataSource: 't', dataQuality: {} });
+  const fc = buildMTFForecast({ '1H': mk(up(1)), '4H': mk(up(2)), '1D': mk(up(3)) }, ['1H', '4H', '1D'], '1H');
+  assert.equal(fc.ok, true);
+  assert.ok(fc.perTf.every(r => r.bias === 'Bullish'), 'every timeframe is Bullish on a clean uptrend');
+  assert.equal(fc.overall.lean, 'Bullish lean', 'all timeframes Bullish must not read as "no clear direction"');
+  assert.ok(fc.overall.netVote >= 0.99);
+}
 console.log('FORECAST CALIBRATION TESTS PASSED');
