@@ -128,36 +128,38 @@ export function calcUtcKeyLevels(candles, d1Candles = null) {
   if (!Array.isArray(source) || source.length < 2) {
     return { pdh: null, pdl: null, pwh: null, pwl: null, method: 'insufficient' };
   }
+  const DAY = 24 * 60 * 60 * 1000;
+  const last = source[source.length - 1];
+  const prev = source[source.length - 2];
+  const step = (last.closeTime != null && last.closeTime > last.time) ? (last.closeTime - last.time + 1) : Math.max(1, last.time - prev.time);
 
-  const lastTime = source[source.length - 1].time;
-  const dt = new Date(lastTime);
-  const currentDayStartUtc = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
-  const prevDayStartUtc = currentDayStartUtc - 24 * 60 * 60 * 1000;
+  // Reference "now" = the moment right after the newest CLOSED candle. The app only holds closed candles, so using the
+  // candle's own open time (the old behaviour) was one period behind: on closed daily candles "today" became
+  // yesterday and PDH / PDL were really the range of the day before yesterday.
+  const refTime = last.time + step;
+  const currentDayStartUtc = Math.floor(refTime / DAY) * DAY;
+  const prevDayStartUtc = currentDayStartUtc - DAY;
 
-  // ISO week starts Monday 00:00 UTC
-  const dayOfWeek = (dt.getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
-  const currentWeekStartUtc = currentDayStartUtc - dayOfWeek * 24 * 60 * 60 * 1000;
-  const prevWeekStartUtc = currentWeekStartUtc - 7 * 24 * 60 * 60 * 1000;
+  // ISO week starts Monday 00:00 UTC (epoch day 0 was a Thursday)
+  const dayOfWeek = (new Date(currentDayStartUtc).getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
+  const currentWeekStartUtc = currentDayStartUtc - dayOfWeek * DAY;
+  const prevWeekStartUtc = currentWeekStartUtc - 7 * DAY;
+
+  const firstTime = source[0].time;
+  // A window only counts when the series really reaches back to its start (5m candles often cover under 2 days).
+  const covers = (startMs) => firstTime <= startMs + step;
 
   const prevDayCandles = source.filter(c => c.time >= prevDayStartUtc && c.time < currentDayStartUtc);
   const prevWeekCandles = source.filter(c => c.time >= prevWeekStartUtc && c.time < currentWeekStartUtc);
 
   let pdh = null, pdl = null, pwh = null, pwl = null;
-  if (prevDayCandles.length > 0) {
+  if (prevDayCandles.length > 0 && covers(prevDayStartUtc)) {
     pdh = Math.max(...prevDayCandles.map(c => c.high));
     pdl = Math.min(...prevDayCandles.map(c => c.low));
-  } else if (Array.isArray(d1Candles) && d1Candles.length >= 2) {
-    pdh = d1Candles[d1Candles.length - 2].high;
-    pdl = d1Candles[d1Candles.length - 2].low;
   }
-
-  if (prevWeekCandles.length > 0) {
+  if (prevWeekCandles.length > 0 && covers(prevWeekStartUtc)) {
     pwh = Math.max(...prevWeekCandles.map(c => c.high));
     pwl = Math.min(...prevWeekCandles.map(c => c.low));
-  } else if (Array.isArray(d1Candles) && d1Candles.length >= 8) {
-    const pw = d1Candles.slice(-8, -1);
-    pwh = Math.max(...pw.map(c => c.high));
-    pwl = Math.min(...pw.map(c => c.low));
   }
 
   return {
@@ -165,7 +167,7 @@ export function calcUtcKeyLevels(candles, d1Candles = null) {
     pdl,
     pwh,
     pwl,
-    method: (prevDayCandles.length > 0 && prevWeekCandles.length > 0) ? 'utc-calendar' : 'fallback-d1'
+    method: (pdh != null && pwh != null) ? 'utc-calendar' : (pdh != null ? 'utc-calendar-day-only' : 'unavailable')
   };
 }
 
@@ -534,15 +536,28 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
   const sslSweep = findSweep(lows, false);
 
   // --- 5-Timeframe MTF Analysis (1D, 4H, 1H, 15m, 5m) ---
-  const d1Bias = evaluateTimeframeBias(mtfMap['1D']);
-  const h4Bias = evaluateTimeframeBias(mtfMap['4H']);
-  const h1Bias = evaluateTimeframeBias(mtfMap['1H']);
-  const m15Bias = evaluateTimeframeBias(mtfMap['15m']);
-  const m5Bias = evaluateTimeframeBias(mtfMap['5m']);
+  // Context slots. Default (SMC page): the classic 1D / 4H / 1H / 15m / 5m. The MTF page passes `mtfMap.__ctx`
+  // ({ htf: [{tf, candles}, ...], ltf: [...] }) so the higher / lower context follows the timeframes the person
+  // actually selected (slot 0 = highest, slot 1 = next; ltf slots = highest first). Labels follow the real timeframes.
+  const ctxIn = mtfMap && mtfMap.__ctx ? mtfMap.__ctx : null;
+  const slotSrc = (list, i, fallbackTf) => (ctxIn
+    ? { tf: (list && list[i] && list[i].tf) || null, candles: list && list[i] ? list[i].candles : null }
+    : { tf: fallbackTf, candles: mtfMap[fallbackTf] });
+  const sD1 = slotSrc(ctxIn && ctxIn.htf, 0, '1D');
+  const sH4 = slotSrc(ctxIn && ctxIn.htf, 1, '4H');
+  const sH1 = slotSrc(ctxIn && ctxIn.ltf, 0, '1H');
+  const sM15 = slotSrc(ctxIn && ctxIn.ltf, 1, '15m');
+  const sM5 = slotSrc(ctxIn && ctxIn.ltf, 2, '5m');
+  const d1Bias = evaluateTimeframeBias(sD1.candles);
+  const h4Bias = evaluateTimeframeBias(sH4.candles);
+  const h1Bias = evaluateTimeframeBias(sH1.candles);
+  const m15Bias = evaluateTimeframeBias(sM15.candles);
+  const m5Bias = evaluateTimeframeBias(sM5.candles);
+  const htfLabel0 = sD1.tf || '1D', htfLabel1 = sH4.tf || '4H';
 
-  const allTfEntries = [
-    ['1D', d1Bias], ['4H', h4Bias], ['1H', h1Bias], ['15m', m15Bias], ['5m', m5Bias]
-  ];
+  const allTfEntries = ctxIn
+    ? [[sD1.tf, d1Bias], [sH4.tf, h4Bias], [sH1.tf, h1Bias], [sM15.tf, m15Bias], [sM5.tf, m5Bias]].filter(([k]) => k)
+    : [['1D', d1Bias], ['4H', h4Bias], ['1H', h1Bias], ['15m', m15Bias], ['5m', m5Bias]];
   const missingTimeframes = allTfEntries.filter(([, b]) => !b.valid).map(([k]) => k);
 
   const htfValidDirs = [d1Bias.status, h4Bias.status].filter(s => s === 'Bullish' || s === 'Bearish');
@@ -729,7 +744,7 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
     const invalidated = setupExisted && (isLong ? last.low < stopLoss : last.high > stopLoss);
 
     const checks = [
-      { label: `HTF Trend Aligned (1D: ${d1Bias.status} · 4H: ${h4Bias.status})`, ok: trendOk },
+      { label: `HTF Trend Aligned (${htfLabel0}: ${d1Bias.status}${sH4.tf || !ctxIn ? ` · ${htfLabel1}: ${h4Bias.status}` : ''})`, ok: trendOk },
       { label: `Most Recent Structure (${latestStructureEvent ? `${latestStructureEvent.type} ${latestStructureEvent.dir}` : 'None'})`, ok: structureFresh },
       { label: `Liquidity Sweep BEFORE structure break (${isLong ? 'SSL' : 'BSL'})`, ok: validLiquidity && mssAfterSweep },
       { label: `Fresh/Valid Zone (${entrySource})`, ok: validZone },
@@ -865,7 +880,9 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
       h1: h1Bias.status,
       m15: m15Bias.status,
       m5: m5Bias.status,
-      details: { '1D': d1Bias, '4H': h4Bias, '1H': h1Bias, '15m': m15Bias, '5m': m5Bias },
+      details: ctxIn
+        ? Object.fromEntries([[sD1.tf, d1Bias], [sH4.tf, h4Bias], [sH1.tf, h1Bias], [sM15.tf, m15Bias], [sM5.tf, m5Bias]].filter(([k]) => k))
+        : { '1D': d1Bias, '4H': h4Bias, '1H': h1Bias, '15m': m15Bias, '5m': m5Bias },
       htfBias,
       ltfConfirm,
       trendAligned,

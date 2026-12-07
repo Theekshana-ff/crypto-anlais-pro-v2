@@ -354,6 +354,29 @@ export function summarizeMTF(matrix, methodId = 'all') {
 // ---------------------------------------------------------------------------
 const CLASSIC_TFS = ['1D', '4H', '1H', '15m', '5m'];
 
+// SMC higher / lower context for ONE timeframe, built from the timeframes the person actually selected.
+// Before v2.12 the context was hard-wired to 1D / 4H / 1H / 15m / 5m, so a selection such as 15m / 30m / 2H or
+// 6H / 12H / 3D / 1W had no higher-timeframe bias at all and every SMC / ICT plan was rejected with "HTF bias unavailable".
+//  - higher context = the two highest usable selected timeframes ABOVE `tf` (if none, `tf` itself is the reference)
+//  - lower context  = the three highest usable selected timeframes BELOW `tf`
+//  - real 1D candles (when selected) are kept in map['1D'] only for PDH / PDL / PWH / PWL.
+export function smcContextMap(tfData, tf) {
+  const map = {};
+  if (!tfData) return map;
+  const own = tfData[tf];
+  const m = tfMinutes(tf);
+  const usable = Object.keys(tfData).filter(k => k !== tf && tfMinutes(k) > 0 && tfUsability(tfData[k]).usable);
+  const higher = usable.filter(k => tfMinutes(k) > m).sort((a, b) => tfMinutes(b) - tfMinutes(a)).slice(0, 2);
+  const lower = usable.filter(k => tfMinutes(k) < m).sort((a, b) => tfMinutes(b) - tfMinutes(a)).slice(0, 3);
+  const htf = higher.map(k => ({ tf: k, candles: tfData[k].candles }));
+  if (!htf.length && own && Array.isArray(own.candles)) htf.push({ tf, candles: own.candles });
+  const ltf = lower.map(k => ({ tf: k, candles: tfData[k].candles }));
+  map.__ctx = { htf, ltf };
+  const d1 = tfData['1D'];
+  if (d1 && tfUsability(d1).usable) map['1D'] = d1.candles;
+  return map;
+}
+
 function listTf(list) { return list.length ? list.join(' / ') : '—'; }
 
 export function buildMarketSummary(summary) {
@@ -397,12 +420,8 @@ export function buildFocusReport(tfData, focusTf, summary) {
   const gate = tfUsability(entry);
   if (!gate.usable) return { focusTf, ok: false, reason: gate.reason, insights: [], suggestion: null };
 
-  // SMC context: use whichever of the classic five timeframes the user selected and that are usable.
-  const mtfMap = {};
-  for (const tf of CLASSIC_TFS) {
-    const e = tfData[tf];
-    if (e && tfUsability(e).usable) mtfMap[tf] = e.candles;
-  }
+  // SMC context follows the timeframes the person selected (higher ones above the focus, lower ones below).
+  const mtfMap = smcContextMap(tfData, focusTf);
   let smc;
   try { smc = analyzeSMC(entry.candles, mtfMap, GOOD_QUALITY); } catch (_) { smc = null; }
   if (!smc || smc.insufficientData) return { focusTf, ok: false, reason: 'Needs at least 40 closed candles', insights: [], suggestion: null };
@@ -600,16 +619,11 @@ export function buildTradePlans(tfData, summary) {
   const biasUsable = !!(summary && summary.reliable && !summary.conflict && (summary.direction === 'Bullish' || summary.direction === 'Bearish'));
   const wantDir = biasUsable ? (summary.direction === 'Bullish' ? 'LONG' : 'SHORT') : null;
 
-  const mtfMap = {};
-  for (const tf of CLASSIC_TFS) {
-    const e = tfData ? tfData[tf] : null;
-    if (e && tfUsability(e).usable) mtfMap[tf] = e.candles;
-  }
-
   const plans = tfs.map(tf => {
     const entry = tfData ? tfData[tf] : null;
     const gate = tfUsability(entry);
     if (!gate.usable) return noPlan(tf, gate.reason);
+    const mtfMap = smcContextMap(tfData, tf);
     let smc;
     try { smc = analyzeSMC(entry.candles, mtfMap, GOOD_QUALITY); } catch (_) { return noPlan(tf, 'Calculation error'); }
     if (!smc || smc.insufficientData) return noPlan(tf, 'Needs at least 40 closed candles');
@@ -834,17 +848,13 @@ export function buildAllMethodPlans(tfData, summary) {
   smcSet.plans = smcSet.plans.map(p => ({ ...p, method: 'smc', checks: p.checks || null }));
   const tfs = (summary && Array.isArray(summary.tfs)) ? summary.tfs : [];
   const biasUsable = smcSet.biasUsable, wantDir = smcSet.wantDir;
-  const mtfMap = {};
-  for (const tf of CLASSIC_TFS) {
-    const e = tfData ? tfData[tf] : null;
-    if (e && tfUsability(e).usable) mtfMap[tf] = e.candles;
-  }
   const ictPlans = [], fibPlans = [];
   for (const tf of tfs) {
     const entry = tfData ? tfData[tf] : null;
     const gate = tfUsability(entry);
     if (!gate.usable) { ictPlans.push(noPlan(tf, gate.reason, { method: 'ict' })); fibPlans.push(noPlan(tf, gate.reason, { method: 'fib' })); continue; }
     let smc;
+    const mtfMap = smcContextMap(tfData, tf);
     try { smc = analyzeSMC(entry.candles, mtfMap, GOOD_QUALITY); } catch (_) { smc = null; }
     if (!smc || smc.insufficientData) {
       ictPlans.push(noPlan(tf, 'Needs at least 40 closed candles', { method: 'ict' }));
@@ -873,8 +883,7 @@ export function buildChartOverlay(tfData, focusTf) {
   const entry = tfData ? tfData[focusTf] : null;
   if (!tfUsability(entry).usable) return null;
   const candles = entry.candles;
-  const mtfMap = {};
-  for (const tf of CLASSIC_TFS) { const e = tfData[tf]; if (e && tfUsability(e).usable) mtfMap[tf] = e.candles; }
+  const mtfMap = smcContextMap(tfData, focusTf);
   let smc;
   try { smc = analyzeSMC(candles, mtfMap, GOOD_QUALITY); } catch (_) { return null; }
   if (!smc || smc.insufficientData) return null;

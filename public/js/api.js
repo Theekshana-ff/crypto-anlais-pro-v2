@@ -30,6 +30,12 @@ export const TF_MS = {
 
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
 const klineCache = new Map();
+// Keep the candle cache small: drop expired entries first, then the oldest ones (the MTF scan touches many pairs x timeframes).
+function pruneKlineCache(now = Date.now(), max = 120) {
+  if (klineCache.size <= max) return;
+  for (const [k, v] of klineCache) if (now - v.ts > 60000) klineCache.delete(k);
+  while (klineCache.size > max) klineCache.delete(klineCache.keys().next().value);
+}
 
 async function fetchWithTimeout(url, ms = 7500) {
   const ctrl = new AbortController();
@@ -44,6 +50,25 @@ async function fetchWithTimeout(url, ms = 7500) {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
+  } finally {
+    clearTimeout(id);
+  }
+}
+
+// Same as fetchWithTimeout but also returns which exchange the /api/klines proxy used (X-Kline-Source header).
+async function fetchJsonWithSource(url, ms = 7500) {
+  const ctrl = new AbortController();
+  const id = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, headers: { 'Accept': 'application/json' } });
+    if (res.status === 429 || res.status === 418) {
+      const err = new Error(`RATE_LIMIT_${res.status}`);
+      err.retryAfterMs = Math.min(Math.max(parseInt(res.headers.get('retry-after') || '2', 10), 1), 10) * 1000;
+      throw err;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return { data, source: (res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-kline-source') : null) || null };
   } finally {
     clearTimeout(id);
   }
@@ -258,7 +283,13 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
   let lastErr = null;
   for (const url of urls) {
     try {
-      const data = await fetchWithBackoff(url, 7500, 1);
+      let got;
+      try { got = await fetchJsonWithSource(url, 7500); }
+      catch (e1) {
+        if (e1 && e1.retryAfterMs) await new Promise(r => setTimeout(r, Math.min(e1.retryAfterMs, 3000)));
+        got = await fetchJsonWithSource(url, 7500);   // one retry, same as before
+      }
+      const data = got.data;
       if (Array.isArray(data) && data.length >= 40) {
         const mapped = data.map(k => ({
           time: Number(k[0]),
@@ -291,12 +322,13 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
             livePrice: liveCandle.close,
             isLive: true,
             isStale: closedAudit.isStale,
-            dataSource: url.startsWith('/api/') ? 'binance-proxy' : 'binance-direct',
+            dataSource: url.startsWith('/api/') ? (got.source && got.source !== 'binance' ? `${got.source}-proxy` : 'binance-proxy') : 'binance-direct',
             dataQuality,
             error: null,
             ts: Date.now()
           };
           klineCache.set(cacheKey, result);
+          pruneKlineCache();
           return result;
         }
       }
