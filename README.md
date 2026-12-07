@@ -1,4 +1,15 @@
-# CryptoAnlais Pro v2.12.0
+# CryptoAnlais Pro v2.13.0
+
+## v2.13.0: Forecast calibration fix
+
+- **Forecast odds were over-confident.** The step that turns a signal into a probability (`kFrom`) started at 10% even when a timeframe's history showed no edge at all (accuracy 50%), and followed the best case of a lucky streak. On random data this produced 60-65% calls that came true 0-36% of the time. The step is now calibrated: `k = shrunk edge / average |score|` (no proven edge = exactly 50 / 50), the shrink is stronger (30 pseudo-samples), and a proven record is blended with its pessimistic end (Wilson lower bound).
+- Measured walk-forward on synthetic data (forecast at candle t, outcome at t+6): no-edge data Brier skill -0.32% to -0.07% and mean distance from 50% 0.011 to 0.003; real-edge (trending) data still 14.2% to 13.5% skill and unchanged direction accuracy.
+- Decayed or muted timeframes now give exactly 50 / 50 (was a 2% nudge).
+- New `tests/forecast-calibration-test.mjs` (in `npm test`): honest on no-edge data, still better than a coin flip on real-edge data, probabilities stay inside 35% to 65%.
+
+---
+
+## v2.12.0 (previous)
 
 ## v2.12.0: Multi-timeframe accuracy fixes (full scan)
 
