@@ -17,6 +17,7 @@ import {
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
 import { buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf } from './forecast.js';
+import { scanAligned } from './alignscan.js';
 import { makeLogEntry, upsertLog, resolveAll, logStatsByTf, formatForecastAlert } from './forecastlog.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
@@ -78,6 +79,7 @@ const state = {
   dataSource: 'loading',
   newsState: { ok: false, items: [], error: null, loaded: false },
   scannerState: { loading: false, rows: [], tf: null },
+  alignScan: null,    // { loading, rows, done, total, key, loadedAt } coins where every selected timeframe agrees
   mtfMethod: (MTF_METHODS.some(m => m.id === lsGet('ca_mtfmethod')) ? lsGet('ca_mtfmethod') : 'all'),
   mtfPlanMethod: (['smc', 'ict', 'fib', 'fc'].includes(lsGet('ca_mtf_planmethod')) ? lsGet('ca_mtf_planmethod') : 'smc'),   // method shown in the Entry/SL/TP card and on the chart
   mtfLayers: loadMtfLayers(),   // chart overlays: { bos, choch, ob, fvg, gp, fib, liq, plan }
@@ -473,6 +475,32 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
   return ctx;
 }
 
+// Scan the hottest coins on the selected timeframes; keep the ones where every timeframe agrees. Runs in the background.
+const ALIGN_COINS = 12, ALIGN_TTL = 5 * 60 * 1000;
+async function runAlignScan(force = false) {
+  const tfs = [...state.mtfTfs];
+  const key = tfs.join(',');
+  const cur = state.alignScan;
+  if (cur && cur.loading) return;
+  if (!force && cur && cur.key === key && Date.now() - cur.loadedAt < ALIGN_TTL) return;
+  const coins = getTopCoins('hot', ALIGN_COINS).map(c => ({ pair: c.pair, base: c.base }));
+  state.alignScan = { loading: true, rows: [], done: 0, total: coins.length, key, loadedAt: Date.now() };
+  if (state.route === 'mtf') renderCurrentView();
+  const stillValid = () => state.alignScan && state.alignScan.key === key && state.mtfTfs.join(',') === key;
+  const out = await scanAligned({
+    coins, tfs, fetchFn: fetchCandles, concurrency: 3, shouldStop: () => !stillValid(),
+    onProgress: (p) => {
+      if (!stillValid()) return;
+      state.alignScan = { ...state.alignScan, done: p.done, rows: p.found };
+      const el = state.route === 'mtf' ? document.querySelector('[data-align-status="1"]') : null;
+      if (el) el.textContent = `Scanning ${p.done}/${p.total} coins… ${p.found.length} aligned so far`;
+    }
+  });
+  if (!stillValid()) return;
+  state.alignScan = { loading: false, rows: out.rows, done: out.scanned, total: out.total, key, loadedAt: Date.now() };
+  if (state.route === 'mtf' && !document.activeElement?.matches('[data-coin-search="1"]')) renderCurrentView();
+}
+
 async function loadMTF({ record = false } = {}) {
   const token = ++state.mtfReq;
   const pair = state.pair;
@@ -499,6 +527,7 @@ async function loadMTF({ record = false } = {}) {
   if (record) recordMtfHistory(summarizeMTF(state.mtfData.matrix, state.mtfMethod));
   syncMtfHash();
   renderCurrentView();
+  runAlignScan();   // background: does not block the page
 }
 
 async function loadAndRender() {
@@ -683,7 +712,7 @@ function renderCurrentView() {
     appEl.innerHTML = renderMTFPage({
       coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null,
       tfs: state.mtfTfs, pending: state.mtfPending, focusTf: focus, report, planSets, planMethod: state.mtfPlanMethod, chartLayers: state.mtfLayers,
-      history: state.mtfHistory, historyOpen: state.mtfHistoryOpen, forecast
+      history: state.mtfHistory, historyOpen: state.mtfHistoryOpen, forecast, aligned: state.alignScan
     });
     bindViewEvents();
     const mtfCanvas = document.getElementById('mtf-chart');
@@ -847,6 +876,10 @@ function bindViewEvents() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }));
   appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF({ record: true }); }));
+
+  // Aligned-coins strip: open a coin / rescan
+  appEl.querySelectorAll('[data-action="align-pick"]').forEach(btn => btn.addEventListener('click', () => selectCoin(btn.dataset.pair)));
+  appEl.querySelectorAll('[data-action="align-rescan"]').forEach(btn => btn.addEventListener('click', () => { runAlignScan(true); }));
 
   // Forecast card: Telegram alerts for high-quality plans only (off by default)
   appEl.querySelectorAll('[data-action="fc-tg-toggle"]').forEach(btn => btn.addEventListener('click', () => {

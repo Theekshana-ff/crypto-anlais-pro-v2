@@ -2057,7 +2057,33 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
     </section>`;
 }
 
-export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false, forecast = null }) {
+// Strip above the coin search bar: coins where every selected timeframe agrees (from alignscan.js).
+function renderAlignedStrip(scan) {
+  if (!scan) return '';
+  const rows = scan.rows || [];
+  const chips = rows.map(r => {
+    const long = r.dir === 'LONG';
+    return `<button type="button" class="align-chip ${long ? 'align-up' : 'align-down'}" data-action="align-pick" data-pair="${escapeHtml(r.pair)}">
+      <b>${escapeHtml(r.base)}</b> <span>${long ? '▲' : '▼'} ${Math.round((long ? r.upProb : 1 - r.upProb) * 100)}%</span>
+      <small>${r.total}/${r.total} TF${r.reliableCount ? ` · ✓${r.reliableCount}` : ''}${r.muted ? ' · muted' : ''}</small>
+    </button>`;
+  }).join('');
+  const status = scan.loading
+    ? `Scanning ${scan.done || 0}/${scan.total || '…'} coins…`
+    : (rows.length ? `${rows.length} coin(s): every timeframe agrees` : 'No coin has every timeframe in agreement right now');
+  return `
+    <section class="align-strip" aria-label="Aligned coins">
+      <div class="align-head">
+        <b>🎯 Timeframes all agree</b>
+        <button type="button" class="alert-btn" data-action="align-rescan" ${scan.loading ? 'disabled' : ''}>${scan.loading ? '…' : '↻'}</button>
+      </div>
+      <div class="mtf-dim" style="font-size:11.5px;" data-align-status="1">${escapeHtml(status)}</div>
+      ${rows.length ? `<div class="align-row">${chips}</div>` : ''}
+      <div class="mtf-dim" style="font-size:11px;margin-top:4px;">% = combined odds in that direction. ✓ = timeframes with a proven track record. Agreement is not a guarantee: open the coin and read its Forecast first.</div>
+    </section>`;
+}
+
+export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false, forecast = null, aligned = null }) {
   const sets = planSets || (tradePlans ? { smc: tradePlans } : null);
   const meth = MTF_METHODS.find(m => m.id === method) || MTF_METHODS[0];
   const applied = (matrix && Array.isArray(matrix.tfs)) ? matrix.tfs : (Array.isArray(tfs) && tfs.length ? tfs : MTF_TIMEFRAMES);
@@ -2069,6 +2095,7 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
       <div><b>Real-Time Analysis</b><div class="mtf-dim" style="font-size:11.5px;">${loadedAt ? `Last update: ${escapeHtml(mtfClock(loadedAt))}` : 'Loading live candles…'}</div></div>
     </div>`;
   const controls = `
+    ${renderAlignedStrip(aligned)}
     ${renderCoinSearchBar(coin)}
     ${renderMTFMethodChips(meth.id)}
     ${renderMTFTimeframeControls(applied, pend)}
