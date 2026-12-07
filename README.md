@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.9.5
+# CryptoAnlais Pro v2.9.6
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,14 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.9.6: Forecast on the chart + trade idea + risk calculator
+
+- **Chart**: new **🔮 Forecast** layer (on by default). A cone to the right of the newest candle shows where price may go over the next 6 candles (dark = about 68%, light = about 95%), with the Up / Down %, nearest resistance / support and the "invalid if price hits" level. The cone only shows when the newest candle is in view (not while panned back).
+- **Forecast trade idea**: a fourth method tab, **Forecast**, next to SMC / ICT / Fibonacci. Entry (pullback limit zone), Stop Loss and TP1 / TP2 / TP3 are built from the forecast and checked by the same geometry rule as the other methods. Each plan shows how often similar setups worked on that coin's history, and is marked "weak edge" when that history is thin or poor. **Chart එකේ පෙන්නන්න** puts the plan on the chart.
+- **Plain-language card** (Sinhala): a colour headline, "where price may be", "what cancels this" and confidence. Details are tucked into a "වැඩි විස්තර" section.
+- **Risk calculator**: account size + risk % gives the position size, the maximum loss at the Stop Loss and the profit at each target (before fees). Your two inputs are remembered in the browser.
+- New tests: plan geometry for every timeframe, chart renders with the cone (and without), calculator maths, card content.
 
 ## v2.9.5: MTF Forecast card
 
