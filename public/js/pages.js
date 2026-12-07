@@ -1918,6 +1918,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
       ? { bg: 'var(--red-soft)', fg: 'var(--red)', arrow: '▼', title: 'පහළ යන්න වැඩි ඉඩක් තියෙනවා', badge: 'badge-red' }
       : { bg: 'var(--amber-soft)', fg: 'var(--amber)', arrow: '↔', title: 'පැහැදිලි දිශාවක් නෑ', badge: 'badge-amber' });
   const biasCls = (b) => (b === 'Bullish' ? 'mtf-t-bull' : (b === 'Bearish' ? 'mtf-t-bear' : 'mtf-dim'));
+  const flat = Math.abs(o.upProb - 0.5) < 0.05;
   const confTxt = o.confidence === 'Medium' ? 'මධ්‍යමයි (timeframe වැඩි ගණනක් එකඟයි)' : 'අඩුයි (timeframe අතර එකඟතාව අඩුයි, නැත්නම් පරණ signals මදි)';
   const bull = f.bias === 'Bullish';
   const simple = [
@@ -1927,6 +1928,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
       : 'දිශාව පැහැදිලි නැති නිසා "වැරදෙන තැනක්" කියන්න බෑ. බලා ඉන්න එක හොඳයි.',
     `විශ්වාසය: <b>${confTxt}</b>.`
   ];
+  if (flat && o.lean !== 'Neutral / mixed') simple.push('සම්භාවිතාව 50% ආසන්නයි: දිශාව indicators වලින් එන්නේ, නමුත් මේ coin එකේ අතීත track record එකෙන් තවම ඔප්පු වී නැහැ. Trade කරනවා නම් කුඩා size එකක් සහ Stop Loss අනිවාර්යයි.');
 
   // trade idea from the forecast
   let idea = '';

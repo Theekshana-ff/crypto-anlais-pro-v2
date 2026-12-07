@@ -539,10 +539,13 @@ export function buildMTFForecast(tfData, tfs, focusTf, horizon = FORECAST_HORIZO
     if (r.bias === 'Bearish') { bear++; wBear += wt; }
   }
   const upProb = sum / w;
-  const lean = upProb >= 0.55 ? 'Bullish lean' : (upProb <= 0.45 ? 'Bearish lean' : 'Neutral / mixed');
+  // Direction = weighted vote of the timeframes' bias (what the indicators say); probability = how much we trust it.
+  // Since v2.13 the odds are honest (near 50 % without a proven record), so the direction can no longer come from the odds alone.
+  const netVote = (wBull - wBear) / w;
+  const lean = (netVote >= 0.3 && upProb >= 0.5) ? 'Bullish lean' : ((netVote <= -0.3 && upProb <= 0.5) ? 'Bearish lean' : 'Neutral / mixed');
   const agreeW = Math.max(wBull, wBear) / w;
   const reliableCount = okRows.filter(r => r.reliable).length;
-  const confidence = (agreeW >= 0.6 && reliableCount >= Math.ceil(okRows.length / 2) && Math.abs(upProb - 0.5) >= 0.05) ? 'Medium' : 'Low';
+  const confidence = (agreeW >= 0.6 && reliableCount >= Math.ceil(okRows.length / 2) && true) ? 'Medium' : 'Low';
 
   const notes = [];
   const htf = [...okRows].sort((a, b) => weightOf(b.tf) - weightOf(a.tf))[0];
@@ -564,7 +567,7 @@ export function buildMTFForecast(tfData, tfs, focusTf, horizon = FORECAST_HORIZO
   const focus = okRows.find(r => r.tf === focusTf) || htf;
   return {
     ok: true, perTf, focus, horizon,
-    overall: { upProb, downProb: 1 - upProb, lean, confidence, bull, bear, total: okRows.length, notes }
+    overall: { upProb, downProb: 1 - upProb, lean, netVote, confidence, bull, bear, total: okRows.length, notes }
   };
 }
 
