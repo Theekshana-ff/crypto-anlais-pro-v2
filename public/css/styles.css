@@ -578,3 +578,13 @@ body.dark .mtf-na { background: #334155; color: #94a3b8; }
 .mtf-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--text-muted); }
 .mtf-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .mtf-guide { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text-sec); line-height: 1.55; display: flex; flex-direction: column; gap: 5px; }
+
+/* Aligned-coins strip (above the coin search bar on the Multi-Timeframe page) */
+.align-strip { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 14px; background: var(--card, transparent); }
+.align-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.align-row { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 2px; -webkit-overflow-scrolling: touch; }
+.align-chip { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 12px; border-radius: 12px; border: 1px solid var(--border-soft); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.align-chip span { font-weight: 800; font-size: 13px; }
+.align-chip small { font-size: 10.5px; opacity: .7; }
+.align-up { background: var(--green-soft); } .align-up span { color: var(--green-dark); }
+.align-down { background: var(--red-soft); } .align-down span { color: var(--red); }
