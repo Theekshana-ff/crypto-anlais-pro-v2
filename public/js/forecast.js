@@ -6,11 +6,19 @@
 // candles never knows the future. Every timeframe also reports how often the same signal was right on this coin's own
 // history, and the plan reports how often the same stop / target distances worked on that history.
 import { weightOf, tfUsability, tfMinutes, planGeometryOk, pickBestPlan } from './mtf.js';
+import { wilsonInterval } from './reliability.js';
 
 export const FORECAST_HORIZON = 6;      // candles ahead, per timeframe
 const MIN_SIGNAL = 0.3;                 // |score| needed to count a past signal in the track record
-const MIN_SAMPLES = 25;                 // fewer past signals than this = track record not reliable
-const HIST_MIN = 15;                    // fewer resolved past setups than this = plan history not reliable
+const MIN_SAMPLES = 20;                 // fewer NON-overlapping past signals than this = track record not reliable
+const HIST_MIN = 30;                    // fewer resolved past setups than this = plan history not reliable
+const START = 55;                       // first candle that has every indicator ready
+const ER_PERIOD = 20, ER_TREND = 0.22;  // Kaufman efficiency ratio: below ER_TREND the market is ranging (trend signals fail there)
+const SPLIT = 0.6;                      // walk-forward: first 60% = learn, last 40% = test
+const SHRINK = 10;                      // pseudo-samples that pull a small track record towards 50 %
+const FUNDING_EXTREME = 0.0005;         // 0.05 % per 8 h = a crowded side
+const OVERLAY_CAP = 0.15;               // funding + BTC can move the score by this much at most
+const W = { trend: 0.26, structure: 0.24, position: 0.12, momentum: 0.12, macd: 0.12, volume: 0.14 };
 const P_MIN = 0.35, P_MAX = 0.65;
 const PLAN_FEE_RT = 0.0011;             // round-trip fee + slippage allowance (same as the other plan methods)
 
@@ -106,6 +114,28 @@ function stdev(arr) {
   return Math.sqrt(arr.reduce((a, b) => a + (b - m) ** 2, 0) / (arr.length - 1));
 }
 
+
+// Kaufman efficiency ratio: net move / total path over `period` candles (1 = straight line, 0 = pure chop).
+function efficiencyArr(closes, period = ER_PERIOD) {
+  const out = new Array(closes.length).fill(NaN);
+  for (let i = period; i < closes.length; i++) {
+    let path = 0;
+    for (let j = i - period + 1; j <= i; j++) path += Math.abs(closes[j] - closes[j - 1]);
+    out[i] = path > 0 ? Math.abs(closes[i] - closes[i - period]) / path : 0;
+  }
+  return out;
+}
+
+// On-balance volume: volume that agrees with the candle direction. An independent input (not derived from price alone).
+function obvArr(candles) {
+  const out = new Array(candles.length).fill(0);
+  for (let i = 1; i < candles.length; i++) {
+    const v = Number(candles[i].volume) || 0;
+    out[i] = out[i - 1] + (candles[i].close > candles[i - 1].close ? v : (candles[i].close < candles[i - 1].close ? -v : 0));
+  }
+  return out;
+}
+
 // Builds the score function once for a candle series: score(i) in [-1, 1] using only data up to candle i.
 function makeScorer(candles) {
   const closes = candles.map(c => c.close);
@@ -113,6 +143,12 @@ function makeScorer(candles) {
   const rsi = rsiArr(closes, 14);
   const hist = macdHistArr(closes);
   const swings = findSwings(candles, 3, 3);
+  const eff = efficiencyArr(closes);
+  const vols = candles.map(c => Number(c.volume) || 0);
+  const vsd = stdev(vols);
+  const hasVol = Number.isFinite(vsd) && vsd > 0;
+  const obv = obvArr(candles);
+  const obvEma = hasVol ? emaArr(obv, 20) : [];
 
   const structureAt = (i) => {
     const highs = [], lows = [];
@@ -129,61 +165,184 @@ function makeScorer(candles) {
   };
 
   const parts = (i) => {
-    if (!Number.isFinite(ema50[i]) || !Number.isFinite(rsi[i]) || !Number.isFinite(hist[i])) return null;
+    if (!Number.isFinite(ema50[i]) || !Number.isFinite(rsi[i]) || !Number.isFinite(hist[i]) || !Number.isFinite(eff[i])) return null;
     return {
       trend: ema20[i] > ema50[i] ? 1 : -1,
       structure: structureAt(i),
       position: closes[i] > ema50[i] ? 1 : -1,
       momentum: rsi[i] > 55 ? 1 : (rsi[i] < 45 ? -1 : 0),
       macd: hist[i] > 0 ? 1 : -1,
+      volume: hasVol && Number.isFinite(obvEma[i]) ? (obv[i] > obvEma[i] ? 1 : (obv[i] < obvEma[i] ? -1 : 0)) : 0,
+      efficiency: eff[i],
+      trending: eff[i] >= ER_TREND,
+      hasVolume: hasVol,
       rsiValue: rsi[i],
       ema20: ema20[i], ema50: ema50[i]
     };
   };
-  const scoreOf = (p) => (p ? 0.30 * p.trend + 0.25 * p.structure + 0.15 * p.position + 0.15 * p.momentum + 0.15 * p.macd : null);
+  const scoreOf = (p) => {
+    if (!p) return null;
+    const wsum = 1 - (p.hasVolume ? 0 : W.volume);
+    return (W.trend * p.trend + W.structure * p.structure + W.position * p.position + W.momentum * p.momentum + W.macd * p.macd + (p.hasVolume ? W.volume * p.volume : 0)) / wsum;
+  };
   return { parts, scoreOf, swings };
 }
 
-// How often did this same rule point the right way N candles later, on this series? (in-sample, simple)
-function trackRecord(candles, scorer, horizon) {
-  let n = 0, hits = 0;
-  for (let i = 60; i < candles.length - horizon; i++) {
-    const s = scorer.scoreOf(scorer.parts(i));
-    if (s == null || Math.abs(s) < MIN_SIGNAL) continue;
-    const up = candles[i + horizon].close > candles[i].close;
-    n++;
-    if ((s > 0) === up) hits++;
+// Past signals that count: only in a trending regime, NON-overlapping (we jump `horizon` candles after each one), so the
+// same price move is never counted twice.
+function collectSignals(candles, scorer, horizon) {
+  const sigs = [];
+  for (let i = START; i < candles.length - horizon; i++) {
+    const p = scorer.parts(i);
+    if (!p || !p.trending) continue;
+    const s = scorer.scoreOf(p);
+    if (Math.abs(s) < MIN_SIGNAL) continue;
+    sigs.push({ i, s, up: candles[i + horizon].close > candles[i].close });
+    i += Math.max(0, horizon - 1);
   }
-  return { samples: n, hits, accuracy: n ? hits / n : null };
+  return sigs;
 }
 
-// Plan history: take every past signal that pointed the same way, place the SAME stop and TP1 distance (in ATR
-// units) from that candle's close, and see which was touched first within 2 x horizon candles. Same-candle touches
-// count as a loss (conservative). Signals do not overlap (we skip `horizon` candles after each one).
-function planHistory(candles, scorer, atrs, long, slMult, tpMult, rr1, horizon) {
+const accOf = (arr) => (arr.length ? arr.filter(x => (x.s > 0) === x.up).length / arr.length : null);
+const kFrom = (hits, n) => clamp(0.10 + (((hits + 0.5 * SHRINK) / (n + SHRINK)) - 0.5) * 0.8, 0.02, 0.16);
+
+// Walk-forward track record + calibration.
+//  1. k (how far a signal may move the odds) is learned on the first 60 % only;
+//  2. it is then judged on the last 40 % (Brier score vs. always saying 50 %), so a rule that stopped working is caught;
+//  3. the final k uses everything, shrunk towards 50 % when there are few signals; the Wilson interval says if it is proven.
+function trackRecord(candles, scorer, horizon) {
+  const sigs = collectSignals(candles, scorer, horizon);
+  const n = sigs.length;
+  const hits = sigs.filter(x => (x.s > 0) === x.up).length;
+  const wil = wilsonInterval(hits, n);
+  const split = Math.floor(candles.length * SPLIT);
+  const train = sigs.filter(x => x.i < split), test = sigs.filter(x => x.i >= split);
+  const kTrain = train.length ? kFrom(train.filter(x => (x.s > 0) === x.up).length, train.length) : 0.04;
+  let brier = null, skill = null;
+  if (test.length) {
+    brier = test.reduce((a, x) => a + (clamp(0.5 + x.s * kTrain, P_MIN, P_MAX) - (x.up ? 1 : 0)) ** 2, 0) / test.length;
+    skill = (0.25 - brier) / 0.25;
+  }
+  const testAcc = accOf(test);
+  const decay = test.length >= 8 && testAcc != null && testAcc < 0.5;
+  const kAll = n >= MIN_SAMPLES ? kFrom(hits, n) : 0.04;
+  const bins = [];
+  for (let lo = P_MIN; lo < P_MAX - 1e-9; lo += 0.05) {
+    const rows = sigs.filter(x => { const p = clamp(0.5 + x.s * kAll, P_MIN, P_MAX); return p >= lo && p < lo + 0.05 + (lo + 0.05 >= P_MAX - 1e-9 ? 1e-9 : 0); });
+    bins.push({ lo: round2(lo), hi: round2(lo + 0.05), n: rows.length, upRate: rows.length ? rows.filter(x => x.up).length / rows.length : null });
+  }
+  return {
+    samples: n, hits, accuracy: n ? hits / n : null, wilsonLow: wil.low, wilsonHigh: wil.high,
+    testSamples: test.length, testAccuracy: testAcc, decay,
+    brier, skill, kAll, bins,
+    reliable: n >= MIN_SAMPLES && wil.low > 0.5 && !decay
+  };
+}
+
+// EWMA volatility (recent candles count more) + EMPIRICAL quantiles of past standardised returns instead of a normal
+// curve, because crypto has fat tails: real 68 % / 95 % ranges are wider than the textbook ones.
+function volModel(closes) {
+  const n = closes.length;
+  const rets = [];
+  for (let i = Math.max(1, n - 250); i < n; i++) rets.push(Math.log(closes[i] / closes[i - 1]));
+  if (rets.length < 40) return null;
+  const lam = 0.94;
+  let v = rets.slice(0, 20).reduce((a, r) => a + r * r, 0) / 20;
+  const zs = [];
+  for (let t = 0; t < rets.length; t++) {
+    if (t >= 20 && v > 0) zs.push(rets[t] / Math.sqrt(v));
+    v = lam * v + (1 - lam) * rets[t] * rets[t];
+  }
+  const sigma1 = Math.sqrt(v);
+  if (!Number.isFinite(sigma1) || sigma1 <= 0 || zs.length < 20) return null;
+  zs.sort((a, b) => a - b);
+  const q = (p) => zs[Math.min(zs.length - 1, Math.max(0, Math.floor(p * zs.length)))];
+  const qa = Math.max(1, (q(0.84) - q(0.16)) / 2);
+  const qb = Math.max(1.96, (q(0.975) - q(0.025)) / 2, qa * 1.5);
+  return { sigma1, qa, qb };
+}
+
+// BTC trend (1 up, -1 down, 0 unclear) from a candle list, used as a market filter for altcoins.
+export function btcTrendOf(candles) {
+  if (!Array.isArray(candles) || candles.length < 60) return 0;
+  const closes = candles.map(c => c.close);
+  const e20 = emaArr(closes, 20), e50 = emaArr(closes, 50);
+  const i = closes.length - 1;
+  if (!Number.isFinite(e20[i]) || !Number.isFinite(e50[i])) return 0;
+  const up = e20[i] > e50[i] && closes[i] > e50[i], down = e20[i] < e50[i] && closes[i] < e50[i];
+  return up ? 1 : (down ? -1 : 0);
+}
+
+// Outside information that price alone does not carry. Only a small push, never more than OVERLAY_CAP.
+function overlayOf(tf, ctx) {
+  let adj = 0;
+  const notes = [];
+  const fr = ctx && ctx.futures ? Number(ctx.futures.fundingRate) : NaN;
+  if (Number.isFinite(fr)) {
+    if (fr >= FUNDING_EXTREME) { adj -= 0.10; notes.push(`Funding rate ${(fr * 100).toFixed(3)}%: longs are crowded, so a long is riskier`); }
+    else if (fr <= -FUNDING_EXTREME) { adj += 0.10; notes.push(`Funding rate ${(fr * 100).toFixed(3)}%: shorts are crowded, so a short is riskier`); }
+  }
+  if (ctx && ctx.btcDir && ctx.isAlt && tfMinutes(tf) >= 15) {
+    adj += 0.06 * ctx.btcDir;
+    notes.push(ctx.btcDir > 0 ? 'BTC trend is up (helps altcoin longs)' : 'BTC trend is down (hurts altcoin longs)');
+  }
+  return { adj: clamp(adj, -OVERLAY_CAP, OVERLAY_CAP), notes };
+}
+
+// Plan history: take every past (trending, non-overlapping) signal that pointed the same way and replay the SAME plan:
+//   - a LIMIT order `offset` ATR from the close, waiting up to `horizon` candles to be touched (no touch = no trade, counted in fillRate);
+//   - the stop is checked on the fill candle itself, the target only from the next candle; a candle that touches both = a loss;
+//   - costs (fee + slippage) are taken off every trade.
+function planHistory(candles, scorer, atrs, long, geo, horizon) {
   const look = horizon * 2;
-  let wins = 0, losses = 0;
-  for (let i = 60; i + look < candles.length; i++) {
-    const s = scorer.scoreOf(scorer.parts(i));
+  const { offset, slMult, tpMult } = geo;
+  let signals = 0, filled = 0, wins = 0, losses = 0, sumR = 0, sumWinR = 0, sumLossR = 0;
+  for (let i = START; i + horizon + look < candles.length; i++) {
+    const p = scorer.parts(i);
+    if (!p || !p.trending) continue;
+    const s = scorer.scoreOf(p);
     if (s == null || (long ? s < MIN_SIGNAL : s > -MIN_SIGNAL)) continue;
     const a = atrs[i];
     if (!Number.isFinite(a) || a <= 0) continue;
-    const e = candles[i].close;
+    signals++;
+    const e = long ? candles[i].close - offset * a : candles[i].close + offset * a;
     const sl = long ? e - slMult * a : e + slMult * a;
     const tp = long ? e + tpMult * a : e - tpMult * a;
-    let res = 0;
-    for (let j = i + 1; j <= i + look; j++) {
-      const c = candles[j];
-      if (long ? c.low <= sl : c.high >= sl) { res = -1; break; }
-      if (long ? c.high >= tp : c.low <= tp) { res = 1; break; }
+    let fillAt = -1;
+    for (let j = i + 1; j <= i + horizon; j++) {
+      if (long ? candles[j].low <= e : candles[j].high >= e) { fillAt = j; break; }
     }
-    if (res === 1) wins++; else if (res === -1) losses++;
+    if (fillAt < 0) { i += Math.max(0, horizon - 1); continue; }
+    filled++;
+    let res = 0;
+    const fc = candles[fillAt];
+    if (long ? fc.low <= sl : fc.high >= sl) res = -1;
+    else {
+      for (let j = fillAt + 1; j <= fillAt + look; j++) {
+        const c = candles[j];
+        if (long ? c.low <= sl : c.high >= sl) { res = -1; break; }
+        if (long ? c.high >= tp : c.low <= tp) { res = 1; break; }
+      }
+    }
+    if (res !== 0) {
+      const risk = slMult * a, cost = e * PLAN_FEE_RT;
+      const r = res === 1 ? (tpMult * a - cost) / risk : -(1 + cost / risk);
+      sumR += r;
+      if (res === 1) { wins++; sumWinR += r; } else { losses++; sumLossR += -r; }
+    }
     i += Math.max(0, horizon - 1);
   }
   const resolved = wins + losses;
   const winRate = resolved ? wins / resolved : null;
-  const expR = resolved ? winRate * rr1 - (1 - winRate) : null;
-  return { resolved, wins, losses, winRate, expR, reliable: resolved >= HIST_MIN };
+  const wil = wilsonInterval(wins, resolved);
+  const avgWin = wins ? sumWinR / wins : 0, avgLoss = losses ? sumLossR / losses : 1;
+  const breakEven = avgWin + avgLoss > 0 ? avgLoss / (avgWin + avgLoss) : 0.5;
+  return {
+    signals, filled, fillRate: signals ? filled / signals : null,
+    resolved, wins, losses, winRate, wilsonLow: wil.low, wilsonHigh: wil.high, breakEven,
+    expR: resolved ? sumR / resolved : null,
+    reliable: resolved >= HIST_MIN
+  };
 }
 
 function horizonLabel(tf, horizon) {
@@ -194,13 +353,15 @@ function horizonLabel(tf, horizon) {
   return `${Math.round(mins / 1440)} days`;
 }
 
-const noPlan = (tf, reason) => ({ tf, ok: false, tier: 'none', method: 'fc', reason });
+const noPlan = (tf, reason, extra = {}) => ({ tf, ok: false, tier: 'none', method: 'fc', reason, ...extra });
 
 // Entry / SL / TP from the forecast. Entry = a pullback zone next to price (limit order), stop = beyond the last swing
 // (or 1.5 x ATR), targets = the nearest swing level and the expected-move edges. TP1 must pay at least 1:1 after costs.
+// A plan is only "detected" (good) when its replayed history is long enough AND clearly beats break-even (Wilson lower bound).
 function buildForecastPlan(o) {
-  const { tf, candles, price, bias, atr, atrs, support, resistance, range1, range2, parts, horizon, scorer } = o;
-  if (bias === 'Neutral') return noPlan(tf, 'The forecast has no clear direction, so there is no Entry / SL / TP. Wait for a clearer bias.');
+  const { tf, candles, price, bias, atr, atrs, support, resistance, range1, range2, parts, horizon, scorer, muted, signalReliable } = o;
+  if (muted) return noPlan(tf, 'Live check: the last forecasts on this coin and timeframe were mostly wrong, so the plan is hidden until they recover.', { muted: true });
+  if (bias === 'Neutral') return noPlan(tf, parts && !parts.trending ? 'The market is ranging (no clear trend), so trend signals are unreliable. No Entry / SL / TP. Wait for a trend.' : 'The forecast has no clear direction, so there is no Entry / SL / TP. Wait for a clearer bias.');
   if (!Number.isFinite(atr) || atr <= 0) return noPlan(tf, 'No volatility data for a stop distance.');
   const long = bias === 'Bullish';
 
@@ -231,7 +392,8 @@ function buildForecastPlan(o) {
   if (!tps.length) return noPlan(tf, `The expected move is too small for the risk: no target pays 1:1 after costs (stop would be about ${slPct}% away).`);
 
   const rr = tps.map(v => round2(netRR(entryMid, risk, v)));
-  const checksOk = ['trend', 'structure', 'position', 'momentum', 'macd'].filter(k => parts[k] === (long ? 1 : -1)).length;
+  const keys = parts.hasVolume ? ['trend', 'structure', 'position', 'momentum', 'macd', 'volume'] : ['trend', 'structure', 'position', 'momentum', 'macd'];
+  const checksOk = keys.filter(k => parts[k] === (long ? 1 : -1)).length;
   const plan = {
     tf, ok: true, method: 'fc', tier: 'plan',
     direction: long ? 'LONG' : 'SHORT',
@@ -242,24 +404,27 @@ function buildForecastPlan(o) {
     stopLoss: sl, slPct, riskInAtr: round2(risk / atr),
     tp1: tps[0], tp2: tps[1] != null ? tps[1] : null, tp3: tps[2] != null ? tps[2] : null,
     rr1: rr[0], rr2: rr[1] != null ? rr[1] : rr[0], rr3: rr[2] != null ? rr[2] : null,
-    checksOk, checksTotal: 5, distancePct: 0, why: []
+    checksOk, checksTotal: keys.length, distancePct: 0, why: [], highQuality: false
   };
   if (!planGeometryOk(plan)) return noPlan(tf, 'The levels failed the geometry check (stop on the loss side, targets in order, TP1 at least 1:1 after costs).');
 
-  const hist = planHistory(candles, scorer, atrs, long, risk / atr, Math.abs(tps[0] - entryMid) / atr, rr[0], horizon);
+  const hist = planHistory(candles, scorer, atrs, long, {
+    offset: Math.abs(price - entryMid) / atr, slMult: risk / atr, tpMult: Math.abs(tps[0] - entryMid) / atr
+  }, horizon);
   plan.history = hist;
-  const good = hist.reliable && hist.expR > 0.1;
+  const good = hist.reliable && hist.expR > 0.1 && hist.wilsonLow > hist.breakEven;
   plan.tier = good ? 'detected' : 'plan';
+  plan.highQuality = !!(good && signalReliable);
   if (!good) {
     plan.status = 'FORECAST · WEAK EDGE';
     plan.why = [hist.reliable
-      ? `On this coin, similar setups hit TP1 before the stop only ${Math.round(hist.winRate * 100)}% of the time (about ${round2(hist.expR)}R per trade).`
-      : `Only ${hist.resolved} similar past setups on this coin: too few to trust these levels.`];
+      ? `On this coin, similar setups (limit fill, fees included) hit TP1 before the stop ${Math.round(hist.winRate * 100)}% of the time (about ${round2(hist.expR)}R per trade); even the pessimistic end ${Math.round(hist.wilsonLow * 100)}% does not clearly beat the ${Math.round(hist.breakEven * 100)}% needed to break even.`
+      : `Only ${hist.resolved} similar past setups on this coin (need ${HIST_MIN}): too few to trust these levels.`];
   }
   return plan;
 }
 
-export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON) {
+export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {}) {
   const gate = tfUsability(entry);
   if (!gate.usable) return { tf, ok: false, reason: gate.reason };
   const candles = entry.candles;
@@ -270,22 +435,26 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON) {
   const price = closes[n - 1];
   const scorer = makeScorer(candles);
   const parts = scorer.parts(n - 1);
-  const score = scorer.scoreOf(parts);
-  if (score == null) return { tf, ok: false, reason: 'Indicators need more history' };
+  const baseScore = scorer.scoreOf(parts);
+  if (baseScore == null) return { tf, ok: false, reason: 'Indicators need more history' };
 
   const rec = trackRecord(candles, scorer, horizon);
-  const reliable = rec.samples >= MIN_SAMPLES;
-  // How far the signal may move the odds: 5% to 16% at most. A weak or short track record shrinks it.
-  const k = reliable ? clamp(0.10 + (rec.accuracy - 0.5) * 0.8, 0.02, 0.16) : 0.04;
-  const upProb = clamp(0.5 + score * k, P_MIN, P_MAX);
-  const bias = score >= 0.3 ? 'Bullish' : (score <= -0.3 ? 'Bearish' : 'Neutral');
+  const muted = !!(ctx.logStats && ctx.logStats[tf] && ctx.logStats[tf].muted);
+  const reliable = rec.reliable && !muted;
+  // How far the signal may move the odds: 2% to 16% at most. A short, decayed or unproven record shrinks it.
+  const k = reliable ? rec.kAll : (rec.decay || muted ? 0.02 : Math.min(rec.kAll, 0.04));
 
-  // Expected range from realised volatility of the last 100 candles, scaled by sqrt(time).
-  const rets = [];
-  for (let i = Math.max(1, n - 100); i < n; i++) rets.push(Math.log(closes[i] / closes[i - 1]));
-  const sigma1 = stdev(rets);
-  const sigmaN = Number.isFinite(sigma1) ? sigma1 * Math.sqrt(horizon) : NaN;
-  if (!Number.isFinite(sigmaN) || sigmaN <= 0) return { tf, ok: false, reason: 'No volatility data' };
+  // Outside information (funding, BTC) + regime: in a ranging market trend signals are switched off.
+  const ov = overlayOf(tf, ctx);
+  const trending = parts.trending;
+  const score = trending ? clamp(baseScore + ov.adj, -1, 1) : 0;
+  const upProb = clamp(0.5 + score * k, P_MIN, P_MAX);
+  const bias = !trending ? 'Neutral' : (score >= 0.3 ? 'Bullish' : (score <= -0.3 ? 'Bearish' : 'Neutral'));
+
+  // Expected range: EWMA volatility scaled by sqrt(time), with empirical (fat-tailed) multipliers.
+  const vm = volModel(closes);
+  if (!vm) return { tf, ok: false, reason: 'No volatility data' };
+  const sigmaN = vm.sigma1 * Math.sqrt(horizon);
   // Centre of the range: the shift that makes P(up) equal upProb for a normal distribution (small, max 0.39 sigma).
   const mu = sigmaN * invNorm(upProb);
 
@@ -302,8 +471,8 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON) {
   const invalidation = bias === 'Bullish' ? (support != null ? support : (Number.isFinite(atr) ? price - 1.5 * atr : null))
     : (bias === 'Bearish' ? (resistance != null ? resistance : (Number.isFinite(atr) ? price + 1.5 * atr : null)) : null);
 
-  const range1 = { lo: price * Math.exp(mu - sigmaN), hi: price * Math.exp(mu + sigmaN) };
-  const range2 = { lo: price * Math.exp(mu - 2 * sigmaN), hi: price * Math.exp(mu + 2 * sigmaN) };
+  const range1 = { lo: price * Math.exp(mu - vm.qa * sigmaN), hi: price * Math.exp(mu + vm.qa * sigmaN) };
+  const range2 = { lo: price * Math.exp(mu - vm.qb * sigmaN), hi: price * Math.exp(mu + vm.qb * sigmaN) };
 
   const reasons = [];
   reasons.push(parts.trend > 0 ? 'EMA20 above EMA50 (uptrend)' : 'EMA20 below EMA50 (downtrend)');
@@ -312,19 +481,26 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON) {
   else reasons.push('Mixed swing structure');
   reasons.push(`RSI ${parts.rsiValue.toFixed(0)} (${parts.momentum > 0 ? 'momentum up' : (parts.momentum < 0 ? 'momentum down' : 'neutral')})`);
   reasons.push(parts.macd > 0 ? 'MACD histogram positive' : 'MACD histogram negative');
+  if (parts.hasVolume) reasons.push(parts.volume > 0 ? 'Volume flow (OBV) rising' : (parts.volume < 0 ? 'Volume flow (OBV) falling' : 'Volume flow flat'));
+  reasons.push(trending ? `Trending market (efficiency ${parts.efficiency.toFixed(2)})` : `Ranging market (efficiency ${parts.efficiency.toFixed(2)}): trend signals switched off`);
+  if (trending) ov.notes.forEach(t => reasons.push(t));
 
   let plan;
-  try { plan = buildForecastPlan({ tf, candles, price, bias, atr, atrs, support, resistance, range1, range2, parts, horizon, scorer }); }
+  try { plan = buildForecastPlan({ tf, candles, price, bias, atr, atrs, support, resistance, range1, range2, parts, horizon, scorer, muted, signalReliable: reliable }); }
   catch (_) { plan = noPlan(tf, 'Calculation error'); }
 
   return {
     tf, ok: true, price, score, bias,
     upProb, downProb: 1 - upProb,
-    sigmaN, mu, sigmaPct: (Math.exp(sigmaN) - 1) * 100,
+    sigmaN, mu, sigmaPct: (Math.exp(sigmaN) - 1) * 100, tailX: vm.qb,
     expected: price * Math.exp(mu),
     range1, range2,
     support, resistance, invalidation, atr,
-    samples: rec.samples, accuracy: rec.accuracy, reliable,
+    samples: rec.samples, accuracy: rec.accuracy, wilsonLow: rec.wilsonLow, wilsonHigh: rec.wilsonHigh, reliable,
+    regime: trending ? 'trending' : 'ranging', efficiency: parts.efficiency,
+    walkForward: { testSamples: rec.testSamples, testAccuracy: rec.testAccuracy, decay: rec.decay },
+    calibration: { brier: rec.brier, skill: rec.skill, bins: rec.bins },
+    overlay: trending ? ov : { adj: 0, notes: [] }, muted,
     horizon, horizonLabel: horizonLabel(tf, horizon),
     reasons, plan,
     // the chart data this forecast was calculated from, so it can be checked against any chart
@@ -339,10 +515,11 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON) {
 }
 
 // tfData: { '1H': { candles, isLive, isStale, ... }, ... }; tfs: the timeframes the page uses; focusTf: the chart timeframe.
-export function buildMTFForecast(tfData, tfs, focusTf, horizon = FORECAST_HORIZON) {
+// ctx (all optional): { futures: {fundingRate}, btcDir: 1|0|-1, isAlt: bool, logStats: { '1H': {muted,...} } }
+export function buildMTFForecast(tfData, tfs, focusTf, horizon = FORECAST_HORIZON, ctx = {}) {
   const list = (Array.isArray(tfs) ? tfs : []).filter(tf => tfData && tfData[tf]);
   const perTf = list.map(tf => {
-    try { return forecastTimeframe(tf, tfData[tf], horizon); }
+    try { return forecastTimeframe(tf, tfData[tf], horizon, ctx || {}); }
     catch (_) { return { tf, ok: false, reason: 'Calculation error' }; }
   });
   const okRows = perTf.filter(r => r.ok);
@@ -367,8 +544,14 @@ export function buildMTFForecast(tfData, tfs, focusTf, horizon = FORECAST_HORIZO
   if (htf && ltf && htf.tf !== ltf.tf && htf.bias !== 'Neutral' && ltf.bias !== 'Neutral' && htf.bias !== ltf.bias) {
     notes.push(`${htf.tf} is ${htf.bias} but ${ltf.tf} is ${ltf.bias}: timeframes disagree, so the odds are close to a coin flip.`);
   }
-  const weak = okRows.filter(r => !r.reliable).map(r => r.tf);
-  if (weak.length) notes.push(`Short track record on ${weak.join(', ')}: those forecasts are pulled towards 50 / 50.`);
+  const weak = okRows.filter(r => !r.reliable && !r.muted).map(r => r.tf);
+  if (weak.length) notes.push(`Unproven track record on ${weak.join(', ')} (too few signals or not clearly better than a coin flip): pulled towards 50 / 50.`);
+  const ranging = okRows.filter(r => r.regime === 'ranging').map(r => r.tf);
+  if (ranging.length) notes.push(`Ranging market on ${ranging.join(', ')}: trend signals are switched off there.`);
+  const decayed = okRows.filter(r => r.walkForward && r.walkForward.decay).map(r => r.tf);
+  if (decayed.length) notes.push(`The signal worked early but not on the most recent data (${decayed.join(', ')}): trust reduced.`);
+  const muted = okRows.filter(r => r.muted).map(r => r.tf);
+  if (muted.length) notes.push(`Live check: recent forecasts on ${muted.join(', ')} were mostly wrong, so they are muted.`);
   const skipped = perTf.filter(r => !r.ok);
   if (skipped.length) notes.push(`Skipped: ${skipped.map(r => `${r.tf} (${r.reason})`).join('; ')}.`);
 

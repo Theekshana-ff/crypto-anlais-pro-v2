@@ -1945,7 +1945,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
       `Forecast: Up ${Math.round(f.upProb * 100)}% / Down ${Math.round(f.downProb * 100)}% for the next ${f.horizonLabel}`,
       'Probability estimate, not a guarantee. Use a Stop Loss.'
     ].join('\n');
-    const tag = fcPlan.tier === 'detected' ? '<span class="plan-tag plan-tag-info">📍 Setup ready · use LIMIT</span>' : '<span class="plan-tag plan-tag-warn">⚠ Weak edge · watch only</span>';
+    const tag = fcPlan.highQuality ? '<span class="plan-tag plan-tag-info">⭐ High quality · use LIMIT</span>' : fcPlan.tier === 'detected' ? '<span class="plan-tag plan-tag-info">📍 Setup ready · use LIMIT</span>' : '<span class="plan-tag plan-tag-warn">⚠ Weak edge · watch only</span>';
     idea = `
       <div style="margin-top:12px;padding:10px 12px;border:1px solid var(--border-soft);border-radius:12px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -1958,9 +1958,10 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
           <div class="kv-row"><span>Stop Loss${Number.isFinite(fcPlan.slPct) ? ` (${fcPlan.slPct}%)` : ''}</span><b class="down">${fp(fcPlan.stopLoss)}</b></div>
           ${tps.map(t => `<div class="kv-row"><span>${t[0]} · RR 1:${Number.isFinite(t[2]) ? t[2] : '—'}</span><b class="up">${fp(t[1])}</b></div>`).join('')}
         </div>
-        ${h && h.resolved ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">මේ coin එකේ පරණ දත්ත වල සමාන setups ${h.resolved}ක්: ${Math.round(h.winRate * 100)}% වතාවක් TP1 පළමුව ඇවිත් (stop එකට කලින්).${h.reliable ? '' : ' නියැදිය කුඩායි, විශ්වාස කරන්න එපා.'}</div>` : ''}
+        ${h && h.resolved ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">මේ coin එකේ පරණ දත්ත වල සමාන setups ${h.resolved}ක් (limit fill + fees ඇතුළත්): ${Math.round(h.winRate * 100)}% වතාවක් TP1 පළමුව ඇවිත් (95% range ${Math.round(h.wilsonLow * 100)}–${Math.round(h.wilsonHigh * 100)}%, break-even ${Math.round(h.breakEven * 100)}%).${h.reliable ? '' : ' නියැදිය කුඩායි, විශ්වාස කරන්න එපා.'}${Number.isFinite(h.fillRate) ? ` Limit order එක fill වුණේ ${Math.round(h.fillRate * 100)}% වතාවක්.` : ''}</div>` : ''}
         ${fcPlan.why && fcPlan.why.length ? `<ul class="mtf-plan-why">${fcPlan.why.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="alert-btn" data-action="fc-tg-toggle">${fc.tgOn ? '🔕 Telegram alerts නවත්වන්න' : '🔔 Telegram alerts (high-quality only)'}</button>
           <button type="button" class="alert-btn" data-action="fc-copy-plan" data-plan-text="${escapeHtml(planText)}">📋 Plan එක copy කරන්න</button>
           ${planMethod === 'fc'
             ? '<span class="mtf-dim" style="font-size:12px;">✓ chart එකේ ප්‍රධාන plan එක ලෙස පෙන්නනවා.</span>'
@@ -1986,9 +1987,22 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
     ? `<div class="mtf-ins-row"><span class="mtf-ins-label"><b>${escapeHtml(r.tf)}</b> · ${escapeHtml(r.horizonLabel)}</span><span class="${biasCls(r.bias)}">${escapeHtml(r.bias)} · Up ${Math.round(r.upProb * 100)}%</span></div>`
     : `<div class="mtf-ins-row"><span class="mtf-ins-label"><b>${escapeHtml(r.tf)}</b></span><span class="mtf-dim">${escapeHtml(r.reason)}</span></div>`
   ).join('');
+  const pc = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
   const track = f.samples
-    ? `${f.accuracy != null ? Math.round(f.accuracy * 100) : '—'}% right in ${f.samples} past signals${f.reliable ? '' : ' (too few, low trust)'}`
+    ? `${pc(f.accuracy)} right in ${f.samples} separate past signals (95% range ${pc(f.wilsonLow)}–${pc(f.wilsonHigh)})${f.reliable ? '' : ' · not proven, pulled towards 50/50'}`
     : 'Not enough past signals';
+  const wf = f.walkForward && f.walkForward.testSamples
+    ? `Last 40% of data: ${pc(f.walkForward.testAccuracy)} right in ${f.walkForward.testSamples} signals${f.walkForward.decay ? ' · WORSE recently' : ''}`
+    : 'Not enough recent signals to test';
+  const cal = f.calibration && Number.isFinite(f.calibration.skill)
+    ? `${f.calibration.skill > 0 ? 'Better' : 'Not better'} than a coin flip on unseen data (skill ${(f.calibration.skill * 100).toFixed(1)}%)`
+    : 'Not enough data to check';
+  const lv = fc.live && fc.live[f.tf] ? fc.live[f.tf] : null;
+  const liveTxt = lv && lv.resolved
+    ? `${pc(lv.hitRate)} right in ${lv.resolved} live forecasts (95% range ${pc(lv.wilsonLow)}–${pc(lv.wilsonHigh)})${lv.muted ? ' · MUTED' : ''}`
+    : (lv && lv.open ? `${lv.open} forecasts waiting for the result` : 'Collecting: every forecast is saved and checked later');
+  const regimeTxt = f.regime === 'ranging' ? 'Ranging (trend signals off)' : 'Trending';
+  const ovTxt = f.overlay && f.overlay.notes && f.overlay.notes.length ? f.overlay.notes.join('; ') : 'None (funding normal, no BTC filter)';
 
   return `
     <section class="card">
@@ -2014,6 +2028,11 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
           <div class="mtf-ins-row"><span class="mtf-ins-label">Resistance above</span><span>${fp(f.resistance)}</span></div>
           <div class="mtf-ins-row"><span class="mtf-ins-label">Support below</span><span>${fp(f.support)}</span></div>
           <div class="mtf-ins-row"><span class="mtf-ins-label">Signal track record</span><span>${escapeHtml(track)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Walk-forward test</span><span>${escapeHtml(wf)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Calibration</span><span>${escapeHtml(cal)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Live record (this tool)</span><span>${escapeHtml(liveTxt)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Market regime</span><span>${escapeHtml(regimeTxt)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Funding / BTC filter</span><span>${escapeHtml(ovTxt)}</span></div>
         </div>
         <ul class="mtf-dim" style="font-size:12px;margin:8px 0 0 16px;padding:0;">${f.reasons.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
         ${f.data && f.indicators ? `

@@ -16,7 +16,8 @@ import {
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
-import { buildMTFForecast, buildForecastPlanSet, calcPositionSize } from './forecast.js';
+import { buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf } from './forecast.js';
+import { makeLogEntry, upsertLog, resolveAll, logStatsByTf, formatForecastAlert } from './forecastlog.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
@@ -428,6 +429,50 @@ function recordMtfHistory(summary) {
   lsSet(MTF_HIST_KEY, JSON.stringify(state.mtfHistory));
 }
 
+// ---- Forecast forward-test log (update 10) ----
+const FC_LOG_KEY = 'ca_fc_log_v1';
+const FC_ALERTED_KEY = 'ca_fc_alerted_v1';
+function loadFcLog() {
+  try { const v = JSON.parse(lsGet(FC_LOG_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+}
+
+// Builds what the forecast needs besides candles (funding, BTC trend, live record), writes down this round of forecasts,
+// checks the old ones against the candles that came after them, and sends a Telegram message for a NEW high-quality plan
+// when the person switched that on.
+function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
+  let log = resolveAll(loadFcLog(), pair, tfData);
+  const ctx = {
+    futures: futures && futures.ok ? futures : null,
+    btcDir: btcRes && btcRes.isLive && !btcRes.isStale ? btcTrendOf(btcRes.candles) : 0,
+    isAlt,
+    logStats: logStatsByTf(log, pair, tfs)
+  };
+  try {
+    const fc = buildMTFForecast(tfData, tfs, resolveMtfFocus(tfs), undefined, ctx);
+    const entries = (fc.perTf || []).filter(r => r.ok).map(r => makeLogEntry({ pair, tf: r.tf, row: r }));
+    log = upsertLog(log, entries);
+    lsSet(FC_LOG_KEY, JSON.stringify(log));
+    ctx.logStats = logStatsByTf(log, pair, tfs);
+    if (lsGet('ca_fc_tg') === '1') {
+      let alerted = [];
+      try { alerted = JSON.parse(lsGet(FC_ALERTED_KEY) || '[]'); } catch (_) { alerted = []; }
+      const rowsFc = fc.perTf || [];
+      for (const r of rowsFc) {
+        const e = r.ok ? makeLogEntry({ pair, tf: r.tf, row: r }) : null;
+        const txt = e ? formatForecastAlert(pair, r) : null;
+        if (!txt || alerted.includes(e.id)) continue;
+        const tgTok = lsGet('ca_tg_token'), tgChat = lsGet('ca_tg_chat');
+        if ((tgTok && tgChat) || state.tgEnv) {
+          sendTelegramAlert(tgTok, tgChat, `🎯 <b>CryptoAnlais Forecast</b>\n${txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
+          alerted.push(e.id);
+        }
+      }
+      lsSet(FC_ALERTED_KEY, JSON.stringify(alerted.slice(-100)));
+    }
+  } catch (_) { /* the forecast still works without the log */ }
+  return ctx;
+}
+
 async function loadMTF({ record = false } = {}) {
   const token = ++state.mtfReq;
   const pair = state.pair;
@@ -437,11 +482,18 @@ async function loadMTF({ record = false } = {}) {
     state.mtfData = null;
     renderCurrentView();
   }
-  const results = await Promise.all(tfs.map(tf => fetchCandles(pair, tf, 250)));
+  // 500 candles (not 250): more past signals = a track record that can actually be trusted.
+  const isAlt = pair !== 'BTCUSDT';
+  const [results, futures, btcRes] = await Promise.all([
+    Promise.all(tfs.map(tf => fetchCandles(pair, tf, 500))),
+    fetchFuturesMetrics(pair).catch(() => null),
+    isAlt ? fetchCandles('BTCUSDT', '4H', 250).catch(() => null) : Promise.resolve(null)
+  ]);
   if (token !== state.mtfReq || state.route !== 'mtf' || pair !== state.pair || !sameTfs(tfs, state.mtfTfs)) return;
   const tfData = {};
   tfs.forEach((tf, i) => { tfData[tf] = results[i]; });
-  state.mtfData = { pair, tfs, tfData, matrix: buildMTFMatrix(tfData, Date.now(), tfs), loadedAt: Date.now() };
+  const ctx = prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt);
+  state.mtfData = { pair, tfs, tfData, ctx, matrix: buildMTFMatrix(tfData, Date.now(), tfs), loadedAt: Date.now() };
   const liveRes = results.find(r => r && r.isLive && r.livePrice > 0);
   if (liveRes) getCoinByPair(pair).price = liveRes.livePrice;
   if (record) recordMtfHistory(summarizeMTF(state.mtfData.matrix, state.mtfMethod));
@@ -625,7 +677,7 @@ function renderCurrentView() {
       const summary = summarizeMTF(md.matrix, state.mtfMethod);
       report = buildFocusReport(md.tfData, focus, summary);
       planSets = buildAllMethodPlans(md.tfData, summary);
-      try { forecast = buildMTFForecast(md.tfData, md.tfs, focus); } catch (_) { forecast = null; }
+      try { forecast = buildMTFForecast(md.tfData, md.tfs, focus, undefined, md.ctx || {}); if (forecast && md.ctx) { forecast.live = md.ctx.logStats; forecast.tgOn = lsGet('ca_fc_tg') === '1'; } } catch (_) { forecast = null; }
       try { planSets.fc = buildForecastPlanSet(forecast, planSets.smc.biasUsable, planSets.smc.wantDir, md.tfs); } catch (_) { /* plan tab stays empty */ }
     }
     appEl.innerHTML = renderMTFPage({
@@ -795,6 +847,14 @@ function bindViewEvents() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }));
   appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF({ record: true }); }));
+
+  // Forecast card: Telegram alerts for high-quality plans only (off by default)
+  appEl.querySelectorAll('[data-action="fc-tg-toggle"]').forEach(btn => btn.addEventListener('click', () => {
+    const on = lsGet('ca_fc_tg') === '1';
+    lsSet('ca_fc_tg', on ? '0' : '1');
+    showToast('Forecast alerts', on ? 'Telegram forecast alerts නවත්වලා.' : 'High-quality forecast plan එකක් ආවොත් විතරක් Telegram එකට යවනවා.');
+    renderCurrentView();
+  }));
 
   // Forecast card: copy the plan as text
   appEl.querySelectorAll('[data-action="fc-copy-plan"]').forEach(btn => btn.addEventListener('click', async () => {
