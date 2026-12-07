@@ -836,10 +836,11 @@ export const MTF_CHART_LAYERS = [
   { id: 'gp', label: 'Golden Pocket' },
   { id: 'fib', label: 'Fib levels' },
   { id: 'liq', label: 'Liquidity' },
+  { id: 'forecast', label: '🔮 Forecast' },
   { id: 'plan', label: 'Entry · SL · TP' }
 ];
 
-export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0) {
+export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null) {
   const { ctx, w, h } = setupCanvas(canvas, 330);
   const vis = getVisibleSlice(candles, visCount, panOffset);
   if (!vis.length || !ov) return;
@@ -853,19 +854,24 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
   const L = layers || {};
+  // Forecast cone lives in empty space to the right of the newest candle (only when the newest candle is in view).
+  const showFc = !!(L.forecast && fcRow && fcRow.ok && pan === 0 && fcRow.range2);
+  const futureSlots = showFc ? Math.max(10, Math.round(vis.length * 0.3)) : 0;
+  const slotsTotal = vis.length + futureSlots;
 
   let lo = Math.min(...vis.map(c => c.low)), hi = Math.max(...vis.map(c => c.high));
   const span = Math.max(hi - lo, 1e-12);
   const room = (v) => Number.isFinite(v) && v > lo - span * 0.7 && v < hi + span * 0.7;
   const planVals = L.plan && plan && plan.ok ? [plan.stopLoss, plan.entryLow, plan.entryHigh, plan.tp1, plan.tp2, plan.tp3].filter(room) : [];
+  if (showFc) { for (const v of [fcRow.range2.lo, fcRow.range2.hi]) if (room(v)) planVals.push(v); }
   if (L.fib && ov.fib) { for (const v of [...ov.fib.levels.map(x => x.price), ov.fib.swingHigh, ov.fib.swingLow]) if (room(v)) planVals.push(v); }
   if (L.gp && ov.fib && room(ov.fib.gp.low) && room(ov.fib.gp.high)) planVals.push(ov.fib.gp.low, ov.fib.gp.high);
   if (planVals.length) { lo = Math.min(lo, ...planVals); hi = Math.max(hi, ...planVals); }
   lo *= 0.997; hi *= 1.003;
-  const xFor = (i) => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = (i) => pad.left + ((i + 0.5) / slotsTotal) * plotW;
   const yFor = (p) => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const clampY = (y) => Math.max(pad.top, Math.min(pad.top + plotH, y));
-  const cw = Math.max(3, Math.min(9, (plotW / vis.length) * 0.62));
+  const cw = Math.max(3, Math.min(9, (plotW / slotsTotal) * 0.62));
   const right = pad.left + plotW;
   const font = (px, wt = 600) => { ctx.font = `${wt} ${px}px Inter, sans-serif`; };
   // halo in the card's own background colour keeps labels readable over candles and lines (light and dark theme)
@@ -976,6 +982,42 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2); ctx.stroke();
       text(lab, Math.max(pad.left + 2, Math.min(right - 40, sx - 20)), up ? Math.max(11, sy - 10) : Math.min(h - 4, sy + 17), '#4b5563', 9, 600);
     }
+  }
+
+  // Forecast cone: where price may go over the next candles (dark = about 68%, light = about 95%), plus the levels that matter.
+  if (showFc) {
+    const x0 = xFor(vis.length - 1), x1 = right - 2;
+    const p0 = fcRow.price;
+    const sig = Math.log(1 + fcRow.sigmaPct / 100);
+    const tilt = (fcRow.upProb - 0.5) * 2 * sig * 0.35;          // gentle visual lean only, not a target
+    const at = (k, m) => p0 * Math.exp(tilt * k + m * sig * Math.sqrt(k));
+    const steps = 14;
+    const tone = fcRow.bias === 'Bullish' ? '22,163,74' : (fcRow.bias === 'Bearish' ? '220,38,38' : '100,116,139');
+    const poly = (m, fill, stroke) => {
+      ctx.beginPath();
+      for (let st = 0; st <= steps; st++) { const k = st / steps; const x = x0 + (x1 - x0) * k, y = clampY(yFor(at(k, m))); if (st) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+      for (let st = steps; st >= 0; st--) { const k = st / steps; ctx.lineTo(x0 + (x1 - x0) * k, clampY(yFor(at(k, -m)))); }
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke();
+    };
+    drawDashedLine(ctx, x0, pad.top, x0, pad.top + plotH, '#94a3b8', [2, 3], 1);
+    poly(2, `rgba(${tone},0.09)`, `rgba(${tone},0.30)`);
+    poly(1, `rgba(${tone},0.20)`, `rgba(${tone},0.55)`);
+    ctx.beginPath();
+    for (let st = 0; st <= steps; st++) { const k = st / steps; const x = x0 + (x1 - x0) * k, y = clampY(yFor(at(k, 0))); if (st) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+    ctx.strokeStyle = `rgba(${tone},0.9)`; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
+    const lvls = [[fcRow.resistance, 'R', '#b91c1c'], [fcRow.support, 'S', '#15803d'], [fcRow.invalidation, 'Invalid ✕', '#7c3aed']];
+    for (const [pv, t, c] of lvls) {
+      if (!Number.isFinite(pv)) continue;
+      if (t !== 'Invalid ✕' && pv === fcRow.invalidation) continue;
+      const y = hline(x0, right, pv, c, [2, 3], 1);
+      if (y != null) text(`${t} ${formatPrice(pv)}`, x0 + 3, y - 3, c, 9, 700);
+    }
+    const yHi = yFor(at(1, 1)), yLo = yFor(at(1, -1));
+    if (yHi > pad.top + 8 && yHi < pad.top + plotH) text(formatPrice(at(1, 1)), x1 - 2, yHi - 3, `rgb(${tone})`, 9, 700, 'right');
+    if (yLo > pad.top && yLo < pad.top + plotH - 4) text(formatPrice(at(1, -1)), x1 - 2, yLo + 11, `rgb(${tone})`, 9, 700, 'right');
+    const arrow = fcRow.bias === 'Bullish' ? '▲' : (fcRow.bias === 'Bearish' ? '▼' : '↔');
+    text(`🔮 ${arrow} Up ${Math.round(fcRow.upProb * 100)}% · Down ${Math.round(fcRow.downProb * 100)}%`, right - 4, pad.top + 24, `rgb(${tone})`, 10, 800, 'right');
+    text(`next ${fcRow.horizonLabel}`, right - 4, pad.top + 36, '#64748b', 9, 600, 'right');
   }
 
   // Entry / SL / TP of the selected method (with Risk/Reward shaded boxes)

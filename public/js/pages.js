@@ -1795,7 +1795,8 @@ function renderMTFTradePlans(sets, method, focusTf, coin) {
   const how = {
     SMC: "Levels come from the SMC setup engine (sweep, structure break, zone, ≥ 1:1 after fees).",
     ICT: "Entry = order block / FVG (refined by the OTE 62–78.6% band). Stop beyond the zone and the sweep. Targets = real liquidity: equal highs/lows, previous day/week levels, swing.",
-    Fibonacci: "Entry = golden pocket 0.618–0.65 of the last impulse leg. Stop beyond 0.786. Targets = swing extreme, then 1.272 and 1.618 extensions."
+    Fibonacci: "Entry = golden pocket 0.618–0.65 of the last impulse leg. Stop beyond 0.786. Targets = swing extreme, then 1.272 and 1.618 extensions.",
+    Forecast: "Entry = a pullback LIMIT zone next to price in the forecast direction. Stop beyond the last swing (or 1.5 ATR). Targets = nearest swing level and the edges of the expected-move range. The plan also shows how often similar setups worked on this coin."
   }[mLabel] || '';
   const bestBox = best ? `
     <div class="plan-best">
@@ -1891,8 +1892,9 @@ function renderMTFHistory(history, open) {
     </section>`;
 }
 
-// Forecast card: probabilistic outlook for the next candles (built by forecast.js). Never a guarantee.
-function renderMTFForecastCard(fc, coin, focusTf) {
+// Forecast card: plain-language outlook for the next candles + the forecast trade idea (built by forecast.js).
+// Never a guarantee: probabilities are held between 35% and 65%.
+function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
   if (!fc) return '';
   const head = `
       <div class="card-title-row">
@@ -1908,47 +1910,102 @@ function renderMTFForecastCard(fc, coin, focusTf) {
   }
   const o = fc.overall, f = fc.focus;
   const up = Math.round(o.upProb * 100), down = 100 - up;
-  const leanCls = o.lean === 'Bullish lean' ? 'badge-green' : (o.lean === 'Bearish lean' ? 'badge-red' : 'badge-amber');
+  const fp = (v) => (Number.isFinite(v) ? formatPrice(v) : '—');
+  const tone = o.lean === 'Bullish lean'
+    ? { bg: 'var(--green-soft)', fg: 'var(--green-dark)', arrow: '▲', title: 'ඉහළ යන්න වැඩි ඉඩක් තියෙනවා', badge: 'badge-green' }
+    : (o.lean === 'Bearish lean'
+      ? { bg: 'var(--red-soft)', fg: 'var(--red)', arrow: '▼', title: 'පහළ යන්න වැඩි ඉඩක් තියෙනවා', badge: 'badge-red' }
+      : { bg: 'var(--amber-soft)', fg: 'var(--amber)', arrow: '↔', title: 'පැහැදිලි දිශාවක් නෑ', badge: 'badge-amber' });
   const biasCls = (b) => (b === 'Bullish' ? 'mtf-t-bull' : (b === 'Bearish' ? 'mtf-t-bear' : 'mtf-dim'));
-  const lvl = (v) => (v == null ? '—' : formatPrice(v));
-  const track = f.samples
-    ? `${f.accuracy != null ? Math.round(f.accuracy * 100) : '—'}% right in ${f.samples} past signals${f.reliable ? '' : ' (too few, low trust)'}`
-    : 'Not enough past signals';
+  const confTxt = o.confidence === 'Medium' ? 'මධ්‍යමයි (timeframe වැඩි ගණනක් එකඟයි)' : 'අඩුයි (timeframe අතර එකඟතාව අඩුයි, නැත්නම් පරණ signals මදි)';
+  const bull = f.bias === 'Bullish';
+  const simple = [
+    `${escapeHtml(coin.base)} දැන් <b>${fp(f.price)}</b>. ඊළඟ <b>${escapeHtml(f.horizonLabel)}</b> (${escapeHtml(f.tf)}) තුළ <b>${fp(f.range1.lo)} – ${fp(f.range1.hi)}</b> අතර තියෙන්න ~68% ඉඩක් තියෙනවා.`,
+    f.invalidation != null
+      ? `<b>${fp(f.invalidation)}</b> ${f.bias === 'Neutral' ? '' : (bull ? 'ට පහළට' : 'ට ඉහළට')} ${f.bias === 'Neutral' ? '' : 'ගියොත් මේ ඇස්තමේන්තුව වැරදියි. එතන trade එකේ ඉන්න එපා.'}`
+      : 'දිශාව පැහැදිලි නැති නිසා "වැරදෙන තැනක්" කියන්න බෑ. බලා ඉන්න එක හොඳයි.',
+    `විශ්වාසය: <b>${confTxt}</b>.`
+  ];
+
+  // trade idea from the forecast
+  let idea = '';
+  if (fcPlan && fcPlan.ok) {
+    const isLong = fcPlan.direction === 'LONG';
+    const tps = [['TP1', fcPlan.tp1, fcPlan.rr1], ['TP2', fcPlan.tp2, fcPlan.rr2], ['TP3', fcPlan.tp3, fcPlan.rr3]].filter(x => Number.isFinite(x[1]));
+    const h = fcPlan.history;
+    const tag = fcPlan.tier === 'detected' ? '<span class="plan-tag plan-tag-info">📍 Setup ready · use LIMIT</span>' : '<span class="plan-tag plan-tag-warn">⚠ Weak edge · watch only</span>';
+    idea = `
+      <div style="margin-top:12px;padding:10px 12px;border:1px solid var(--border-soft);border-radius:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <b>🎯 Forecast trade idea · ${escapeHtml(String(fcPlan.tf).toUpperCase())} <span class="${isLong ? 'up' : 'down'}">${isLong ? '▲ LONG' : '▼ SHORT'}</span></b>
+          ${tag}
+        </div>
+        <div class="kv-list plan-kv" style="margin-top:6px;">
+          <div class="kv-row"><span>Entry · LIMIT zone</span><b>${fp(fcPlan.entryLow)} – ${fp(fcPlan.entryHigh)}</b></div>
+          <div class="kv-row"><span>Stop Loss${Number.isFinite(fcPlan.slPct) ? ` (${fcPlan.slPct}%)` : ''}</span><b class="down">${fp(fcPlan.stopLoss)}</b></div>
+          ${tps.map(t => `<div class="kv-row"><span>${t[0]} · RR 1:${Number.isFinite(t[2]) ? t[2] : '—'}</span><b class="up">${fp(t[1])}</b></div>`).join('')}
+        </div>
+        ${h && h.resolved ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">මේ coin එකේ පරණ දත්ත වල සමාන setups ${h.resolved}ක්: ${Math.round(h.winRate * 100)}% වතාවක් TP1 පළමුව ඇවිත් (stop එකට කලින්).${h.reliable ? '' : ' නියැදිය කුඩායි, විශ්වාස කරන්න එපා.'}</div>` : ''}
+        ${fcPlan.why && fcPlan.why.length ? `<ul class="mtf-plan-why">${fcPlan.why.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}
+        <div style="margin-top:8px;">${planMethod === 'fc'
+          ? '<span class="mtf-dim" style="font-size:12px;">✓ Entry · SL · TP chart එකේ පෙන්නනවා.</span>'
+          : '<button type="button" class="alert-btn" data-mtf-plan-method="fc">📈 Chart එකේ පෙන්නන්න</button>'}</div>
+      </div>
+      <div id="fc-risk-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border-soft);border-radius:12px;"
+           data-entry="${fcPlan.entryPrice}" data-stop="${fcPlan.stopLoss}" data-tp1="${fcPlan.tp1 ?? ''}" data-tp2="${fcPlan.tp2 ?? ''}" data-tp3="${fcPlan.tp3 ?? ''}" data-base="${escapeHtml(coin.base)}">
+        <b>🧮 Risk calculator</b>
+        <div class="mtf-dim" style="font-size:11.5px;margin:2px 0 8px;">Stop Loss එකට වදින්න ඕන නම් ඔයාට නැති වෙන්නේ කොච්චරද කියලා තීරණය කරන්න. ඒකෙන් position size එක ගණන් වෙනවා.</div>
+        <div class="calc-grid">
+          <div class="calc-field"><label for="fc-acct">Account (USDT)</label><input id="fc-acct" type="number" inputmode="decimal" min="0" step="any" value="1000" /></div>
+          <div class="calc-field"><label for="fc-riskpct">Risk per trade (%)</label><input id="fc-riskpct" type="number" inputmode="decimal" min="0" max="100" step="any" value="1" /></div>
+        </div>
+        <div id="fc-risk-out" class="kv-list" style="margin-top:6px;"></div>
+        <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Fees සහ slippage ඇතුළත් නෑ. Risk % එක 1–2% ට යටින් තියාගන්න එක සාමාන්‍ය නීතියක්.</div>
+      </div>`;
+  } else if (fcPlan) {
+    idea = `<div class="info-note" style="margin:12px 0 0;"><span class="info-ico">i</span><span>Forecast trade idea (${escapeHtml(String(fcPlan.tf).toUpperCase())}): ${escapeHtml(fcPlan.reason || 'No valid levels right now.')}</span></div>`;
+  }
+
   const rows = fc.perTf.map(r => r.ok
     ? `<div class="mtf-ins-row"><span class="mtf-ins-label"><b>${escapeHtml(r.tf)}</b> · ${escapeHtml(r.horizonLabel)}</span><span class="${biasCls(r.bias)}">${escapeHtml(r.bias)} · Up ${Math.round(r.upProb * 100)}%</span></div>`
     : `<div class="mtf-ins-row"><span class="mtf-ins-label"><b>${escapeHtml(r.tf)}</b></span><span class="mtf-dim">${escapeHtml(r.reason)}</span></div>`
   ).join('');
+  const track = f.samples
+    ? `${f.accuracy != null ? Math.round(f.accuracy * 100) : '—'}% right in ${f.samples} past signals${f.reliable ? '' : ' (too few, low trust)'}`
+    : 'Not enough past signals';
+
   return `
     <section class="card">
       ${head}
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px;">
-        <span class="badge ${leanCls}">${escapeHtml(o.lean)}</span>
-        <span class="mtf-dim" style="font-size:11.5px;">Confidence: <b>${escapeHtml(o.confidence)}</b> · ${o.bull} Bull / ${o.bear} Bear of ${o.total} TF</span>
+      <div style="background:${tone.bg};color:${tone.fg};border-radius:14px;padding:12px 14px;margin-top:6px;">
+        <div style="font-size:17px;font-weight:800;">${tone.arrow} ${tone.title}</div>
+        <div style="font-size:12.5px;font-weight:600;margin-top:2px;">Up ${up}% · Down ${down}% · timeframe ${o.total}ක් එකතුවෙන් (ලොකු timeframe එකට වැඩි බර)</div>
       </div>
-      <div style="display:flex;height:26px;border-radius:8px;overflow:hidden;font-size:12px;font-weight:700;color:#fff;">
-        <div style="width:${up}%;background:var(--green);display:flex;align-items:center;padding-left:8px;">Up ${up}%</div>
-        <div style="width:${down}%;background:var(--red);display:flex;align-items:center;justify-content:flex-end;padding-right:8px;">Down ${down}%</div>
+      <div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:8px 0 2px;">
+        <div style="width:${up}%;background:var(--green);"></div>
+        <div style="width:${down}%;background:var(--red);"></div>
       </div>
-      <div class="mtf-dim" style="font-size:11px;margin:6px 0 10px;">All selected timeframes, weighted (higher timeframe counts more).</div>
-
-      <div style="font-size:13.5px;font-weight:700;margin-bottom:4px;">${escapeHtml(f.tf)} · next ${escapeHtml(f.horizonLabel)}</div>
-      <div class="mtf-ins">
-        <div class="mtf-ins-row"><span class="mtf-ins-label">Bias</span><span class="${biasCls(f.bias)}">${escapeHtml(f.bias)} · Up ${Math.round(f.upProb * 100)}%</span></div>
-        <div class="mtf-ins-row"><span class="mtf-ins-label">Likely range (≈68%)</span><span>${formatPrice(f.range1.lo)} – ${formatPrice(f.range1.hi)}</span></div>
-        <div class="mtf-ins-row"><span class="mtf-ins-label">Wide range (≈95%)</span><span>${formatPrice(f.range2.lo)} – ${formatPrice(f.range2.hi)}</span></div>
-        <div class="mtf-ins-row"><span class="mtf-ins-label">Resistance above</span><span>${lvl(f.resistance)}</span></div>
-        <div class="mtf-ins-row"><span class="mtf-ins-label">Support below</span><span>${lvl(f.support)}</span></div>
-        <div class="mtf-ins-row"><span class="mtf-ins-label">Forecast invalid if price hits</span><span>${lvl(f.invalidation)}</span></div>
-        <div class="mtf-ins-row"><span class="mtf-ins-label">Signal track record</span><span>${escapeHtml(track)}</span></div>
-      </div>
-      <ul class="mtf-dim" style="font-size:12px;margin:8px 0 0 16px;padding:0;">
-        ${f.reasons.map(x => `<li>${escapeHtml(x)}</li>`).join('')}
+      <ul style="font-size:13.5px;margin:10px 0 0 18px;padding:0;line-height:1.55;">
+        ${simple.map(x => `<li>${x}</li>`).join('')}
       </ul>
-
-      <div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">Each timeframe</div>
-      <div class="mtf-ins">${rows}</div>
-      ${o.notes.length ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${o.notes.map(escapeHtml).join(' ')}</span></div>` : ''}
-      <div class="mtf-dim" style="font-size:11px;margin-top:8px;">Probability estimate from past candles only, kept between 35% and 65% on purpose. It is not a guarantee and not financial advice: price can move against any forecast, so always use a Stop Loss.</div>
+      ${idea}
+      <details style="margin-top:12px;">
+        <summary style="cursor:pointer;font-weight:700;font-size:13.5px;">වැඩි විස්තර (${escapeHtml(f.tf)} + හැම timeframe එකක්ම)</summary>
+        <div class="mtf-ins" style="margin-top:6px;">
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Bias</span><span class="${biasCls(f.bias)}">${escapeHtml(f.bias)} · Up ${Math.round(f.upProb * 100)}%</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Likely range (≈68%)</span><span>${fp(f.range1.lo)} – ${fp(f.range1.hi)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Wide range (≈95%)</span><span>${fp(f.range2.lo)} – ${fp(f.range2.hi)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Resistance above</span><span>${fp(f.resistance)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Support below</span><span>${fp(f.support)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Signal track record</span><span>${escapeHtml(track)}</span></div>
+        </div>
+        <ul class="mtf-dim" style="font-size:12px;margin:8px 0 0 16px;padding:0;">${f.reasons.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
+        <div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">Each timeframe</div>
+        <div class="mtf-ins">${rows}</div>
+        ${o.notes.length ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${o.notes.map(escapeHtml).join(' ')}</span></div>` : ''}
+      </details>
+      <div class="mtf-dim" style="font-size:11.5px;margin-top:10px;">Chart එකේ <b>🔮 Forecast</b> layer එක on නම් ඉදිරි price cone එක පෙනෙනවා: අඳුරු කොටස ≈ 68%, ලා කොටස ≈ 95% ඉඩ.</div>
+      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Probability estimate from past candles only, kept between 35% and 65% on purpose. It is not a guarantee and not financial advice: price can move against any forecast, so always use a Stop Loss.</div>
     </section>`;
 }
 
@@ -2097,7 +2154,7 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
     ${renderMTFDataBanner(summary)}
     ${controls}
     ${renderMTFFinalCard(summary, meth, coin, loadedAt, n)}
-    ${renderMTFForecastCard(forecast, coin, focus)}
+    ${renderMTFForecastCard(forecast, coin, focus, (sets && sets.fc && Array.isArray(sets.fc.plans)) ? sets.fc.plans.find(p => p.tf === focus) : null, planMethod)}
     ${renderMTFResultsTable(summary, focus)}
     ${renderMTFChartAndInsights(report, focus, coin, chartLayers, (PLAN_METHODS.find(m => m.id === planMethod) || PLAN_METHODS[0]).label)}
     ${renderMTFTradePlans(sets, planMethod, focus, coin)}

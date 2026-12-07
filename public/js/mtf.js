@@ -663,7 +663,8 @@ export function pickBestPlan(plans) {
 export const PLAN_METHODS = [
   { id: 'smc', label: 'SMC', checksLabel: 'SMC' },
   { id: 'ict', label: 'ICT', checksLabel: 'ICT' },
-  { id: 'fib', label: 'Fibonacci', checksLabel: 'Fib' }
+  { id: 'fib', label: 'Fibonacci', checksLabel: 'Fib' },
+  { id: 'fc', label: 'Forecast', checksLabel: 'Forecast' }
 ];
 const PLAN_FEE_RT = 0.0011;
 const netRRof = (entry, risk, tp) => (Math.abs(tp - entry) - entry * PLAN_FEE_RT) / (risk + entry * PLAN_FEE_RT);

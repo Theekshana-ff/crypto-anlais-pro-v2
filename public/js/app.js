@@ -16,7 +16,7 @@ import {
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
-import { buildMTFForecast } from './forecast.js';
+import { buildMTFForecast, buildForecastPlanSet, calcPositionSize } from './forecast.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
@@ -40,7 +40,7 @@ function loadJsonLS(key, fallback) {
 }
 
 function loadMtfLayers() {
-  const base = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, plan: true };
+  const base = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, forecast: true, plan: true };
   const saved = loadJsonLS('ca_mtf_layers', null);
   if (saved && typeof saved === 'object') for (const k of Object.keys(base)) if (typeof saved[k] === 'boolean') base[k] = saved[k];
   return base;
@@ -78,7 +78,7 @@ const state = {
   newsState: { ok: false, items: [], error: null, loaded: false },
   scannerState: { loading: false, rows: [], tf: null },
   mtfMethod: (MTF_METHODS.some(m => m.id === lsGet('ca_mtfmethod')) ? lsGet('ca_mtfmethod') : 'all'),
-  mtfPlanMethod: (['smc', 'ict', 'fib'].includes(lsGet('ca_mtf_planmethod')) ? lsGet('ca_mtf_planmethod') : 'smc'),   // method shown in the Entry/SL/TP card and on the chart
+  mtfPlanMethod: (['smc', 'ict', 'fib', 'fc'].includes(lsGet('ca_mtf_planmethod')) ? lsGet('ca_mtf_planmethod') : 'smc'),   // method shown in the Entry/SL/TP card and on the chart
   mtfLayers: loadMtfLayers(),   // chart overlays: { bos, choch, ob, fvg, gp, fib, liq, plan }
   mtfData: null,      // { pair, tfs, tfData, matrix, loadedAt } for the Multi-Timeframe Bias page
   mtfReq: 0,          // request counter: late responses for an old coin are dropped
@@ -626,6 +626,7 @@ function renderCurrentView() {
       report = buildFocusReport(md.tfData, focus, summary);
       planSets = buildAllMethodPlans(md.tfData, summary);
       try { forecast = buildMTFForecast(md.tfData, md.tfs, focus); } catch (_) { forecast = null; }
+      try { planSets.fc = buildForecastPlanSet(forecast, planSets.smc.biasUsable, planSets.smc.wantDir, md.tfs); } catch (_) { /* plan tab stays empty */ }
     }
     appEl.innerHTML = renderMTFPage({
       coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null,
@@ -641,7 +642,8 @@ function renderCurrentView() {
         const set = planSets && planSets[state.mtfPlanMethod];
         const plan = set && set.plans ? set.plans.find(x => x.tf === focus) : null;
         requestAnimationFrame(() => {
-          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan);
+          const fcRow = forecast && forecast.ok ? (forecast.perTf.find(r => r.tf === focus && r.ok) || null) : null;
+          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow);
           else renderHomeChart(mtfCanvas, fc.candles, state.mtfZoom, state.mtfPan);
           const mtfOhlc = document.getElementById('mtf-ohlc-bar');
           if (mtfOhlc) attachChartInspector(mtfCanvas, fc.candles, state.mtfZoom, mtfOhlc, state.mtfPan);
@@ -792,6 +794,34 @@ function bindViewEvents() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }));
   appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF({ record: true }); }));
+
+  // Forecast card: position-size calculator (account, risk %) for the forecast trade idea
+  const fcRiskBox = document.getElementById('fc-risk-box');
+  if (fcRiskBox) {
+    const acctEl = document.getElementById('fc-acct'), pctEl = document.getElementById('fc-riskpct'), outEl = document.getElementById('fc-risk-out');
+    const sa = lsGet('ca_fc_acct'), sp = lsGet('ca_fc_riskpct');
+    if (acctEl && sa) acctEl.value = sa;
+    if (pctEl && sp) pctEl.value = sp;
+    const n2 = (v) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : (v >= 1 ? v.toFixed(2) : Number(v.toPrecision(3)).toString()));
+    const calc = () => {
+      if (!acctEl || !pctEl || !outEl) return;
+      const d = fcRiskBox.dataset;
+      const r = calcPositionSize({ account: acctEl.value, riskPct: pctEl.value, entry: d.entry, stop: d.stop });
+      if (!r) { outEl.innerHTML = '<span class="mtf-dim">Account එකත් Risk % (0–100) එකත් නිවැරදිව ඇතුල් කරන්න.</span>'; return; }
+      const entry = Number(d.entry);
+      const gain = (tp) => (Number.isFinite(Number(tp)) && Number(tp) > 0 ? `+${n2(r.units * Math.abs(Number(tp) - entry))} USDT` : '—');
+      outEl.innerHTML = `
+        <div class="kv-row"><span>Max loss if Stop Loss hits</span><b class="down">−${n2(r.riskAmt)} USDT</b></div>
+        <div class="kv-row"><span>Position size</span><b>${n2(r.units)} ${escapeHtml(d.base || '')}</b></div>
+        <div class="kv-row"><span>Position value</span><b>${n2(r.notional)} USDT${r.leverage > 1 ? ` (≈ ${r.leverage.toFixed(1)}× leverage)` : ''}</b></div>
+        <div class="kv-row"><span>Profit at TP1</span><b class="up">${gain(d.tp1)}</b></div>
+        <div class="kv-row"><span>Profit at TP2</span><b class="up">${gain(d.tp2)}</b></div>
+        <div class="kv-row"><span>Profit at TP3</span><b class="up">${gain(d.tp3)}</b></div>`;
+    };
+    if (acctEl) acctEl.addEventListener('input', () => { lsSet('ca_fc_acct', acctEl.value); calc(); });
+    if (pctEl) pctEl.addEventListener('input', () => { lsSet('ca_fc_riskpct', pctEl.value); calc(); });
+    calc();
+  }
 
   // Multi-Timeframe Bias: manual timeframes, presets, focus, history, links from other pages
   const keepScroll = (fn) => { const y = window.scrollY; fn(); window.scrollTo({ top: y, behavior: 'instant' }); };
