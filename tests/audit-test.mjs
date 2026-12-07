@@ -825,7 +825,68 @@ console.log('ALL v2.9 AUDIT TESTS PASSED SUCCESSFULLY!');
   assert.ok(html.includes('data-mtf-plan-method="fc"'), 'Forecast tab / show-on-chart button is on the page');
   assert.ok(html.includes('id="fc-risk-box"') && html.includes('id="fc-acct"'), 'risk calculator is on the page');
   assert.ok(html.includes('not a guarantee'), 'disclaimer is kept');
+  assert.ok(html.includes('F·ENTRY / F·SL / F·TP'), 'card says the forecast plan is drawn on the chart automatically');
+  assert.ok(html.includes('data-action="fc-copy-plan"') && html.includes('Entry:') && html.includes('Stop Loss:'), 'copy-plan button carries the plan text');
+  assert.ok(html.includes('Chart data used') && html.includes('EMA20 / EMA50') && html.includes('ATR(14)'), 'chart data used is shown');
   // when the forecast plan is already on the chart the button turns into a status line
   const htmlFc = renderMTFPage({ coin: { base: 'BTC', pair: 'BTCUSDT', name: 'Bitcoin' }, method: 'all', matrix: matrixH, tfs: tfsG, focusTf: '1H', planSets: setsH, planMethod: 'fc', forecast: fcH });
-  assert.ok(htmlFc.includes('chart එකේ පෙන්නනවා'), 'status line when the forecast plan is on the chart');
+  assert.ok(htmlFc.includes('chart එකේ ප්‍රධාන plan එක ලෙස පෙන්නනවා'), 'status line when the forecast plan is the main plan on the chart');
+}
+
+// v2.9.7: plan status, forecast plan drawn on the chart automatically
+{
+  const { planStatus } = await import('../public/js/forecast.js');
+  const long = { ok: true, direction: 'LONG', entryLow: 99, entryHigh: 100, entryPrice: 99.5, stopLoss: 96, tp1: 104, tp2: 108, tp3: null };
+  const short = { ok: true, direction: 'SHORT', entryLow: 100, entryHigh: 101, entryPrice: 100.5, stopLoss: 104, tp1: 96, tp2: 92, tp3: null };
+  assert.equal(planStatus(long, 99.5).code, 'zone');
+  assert.equal(planStatus(long, 102).code, 'waiting');
+  assert.equal(planStatus(long, 97.5).code, 'below');
+  assert.equal(planStatus(long, 96).code, 'invalid');
+  assert.equal(planStatus(long, 95).code, 'invalid');
+  assert.equal(planStatus(long, 105).code, 'late');
+  assert.equal(planStatus(short, 100.5).code, 'zone');
+  assert.equal(planStatus(short, 98).code, 'waiting');
+  assert.equal(planStatus(short, 102.5).code, 'below');
+  assert.equal(planStatus(short, 104).code, 'invalid');
+  assert.equal(planStatus(short, 95).code, 'late');
+  assert.equal(planStatus(null, 100), null);
+  assert.equal(planStatus({ ok: false }, 100), null);
+  assert.equal(planStatus(long, NaN), null);
+
+  // the chart draws the forecast plan ladder without errors, also when another method is the selected plan
+  const { buildMTFForecast, buildForecastPlanSet } = await import('../public/js/forecast.js');
+  const { MTF_TIMEFRAMES: tfsK, buildMTFMatrix: bmK, summarizeMTF: sumK, buildAllMethodPlans: allK, buildChartOverlay: ovK } = await import('../public/js/mtf.js');
+  const { renderMTFChart } = await import('../public/js/charts.js');
+  const rngK = (seed) => { let x = seed; return () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; }; };
+  const walkK = (n, drift, step, seed) => { const r = rngK(seed); const end = Date.now(); let p = 100; const out = []; for (let i = 0; i < n; i++) { const open = p; const close = p * (1 + drift + (r() - 0.5) * 0.02); const high = Math.max(open, close) * (1 + r() * 0.006); const low = Math.min(open, close) * (1 - r() * 0.006); const time = end - (n - i) * step; out.push({ time, closeTime: time + step - 1, open, high, low, close, volume: 1000 }); p = close; } return out; };
+  const STEPK = { '1D': 864e5, '4H': 144e5, '1H': 36e5, '15m': 9e5, '5m': 3e5 };
+  const dK = {}; Object.keys(STEPK).forEach((tf, i) => { dK[tf] = { candles: walkK(249, 0.004, STEPK[tf], 7 + i), isLive: true, isStale: false, dataSource: 'binance-proxy', dataQuality: {} }; });
+  const sumKK = sumK(bmK(dK, Date.now(), tfsK), 'all');
+  const setsK = allK(dK, sumKK);
+  const fcK = buildMTFForecast(dK, tfsK, '1H');
+  setsK.fc = buildForecastPlanSet(fcK, setsK.smc.biasUsable, setsK.smc.wantDir, tfsK);
+  const rowK = fcK.perTf.find(r => r.tf === '1H' && r.ok);
+  assert.ok(rowK.data && rowK.data.candles === 249 && rowK.data.source === 'binance-proxy' && rowK.data.live === true, 'forecast row carries the data it used');
+  assert.ok(Number.isFinite(rowK.indicators.ema20) && Number.isFinite(rowK.indicators.rsi), 'forecast row carries indicator values');
+  const fcPlanK = setsK.fc.plans.find(p => p.tf === '1H');
+  const smcPlanK = setsK.smc.plans.find(p => p.tf === '1H');
+  let strokes = 0;
+  const ctxK = new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 20 }) : (k in t ? t[k] : (...a) => { if (k === 'stroke') strokes++; })), set: (t, k, v) => { t[k] = v; return true; } });
+  const keep = [globalThis.window, globalThis.document, globalThis.getComputedStyle];
+  globalThis.window = { devicePixelRatio: 1 }; globalThis.document = { body: { classList: { contains: () => false } } }; globalThis.getComputedStyle = () => ({ backgroundColor: 'rgb(255,255,255)' });
+  try {
+    const cv = { getContext: () => ctxK, style: {}, parentElement: { getBoundingClientRect: () => ({ width: 360 }) } };
+    const layers = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, forecast: true, plan: true };
+    const base = () => { strokes = 0; };
+    base(); renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, smcPlanK, 64, 0, rowK, null); const without = strokes;
+    base(); renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, smcPlanK, 64, 0, rowK, fcPlanK); const withPlan = strokes;
+    if (fcPlanK && fcPlanK.ok) assert.ok(withPlan > without, 'forecast plan adds Entry / SL / TP lines to the chart');
+    renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, fcPlanK, 64, 0, rowK, fcPlanK);   // forecast is the selected plan: no double drawing, no error
+    renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, smcPlanK, 64, 20, rowK, fcPlanK); // panned back: no cone, no forecast ladder
+  } finally {
+    globalThis.window = keep[0]; globalThis.document = keep[1]; globalThis.getComputedStyle = keep[2];
+    if (keep[0] === undefined) delete globalThis.window;
+    if (keep[1] === undefined) delete globalThis.document;
+    if (keep[2] === undefined) delete globalThis.getComputedStyle;
+  }
 }
