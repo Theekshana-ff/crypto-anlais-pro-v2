@@ -87,6 +87,7 @@ module.exports = async function handler(req, res) {
           const valid = data.filter(validateKlineRow);
           if (valid.length >= 40) {
             res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20');
+            res.setHeader('X-Kline-Source', 'binance');
             return res.status(200).json(valid);
           }
         }
@@ -102,7 +103,9 @@ module.exports = async function handler(req, res) {
 
     // Multi-exchange fallback: Bybit v5 & OKX v5 (normalized to Binance kline array format)
   const BYBIT_INT = { '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '6h': '360', '12h': '720', '1d': 'D', '3d': 'D', '1w': 'W' };
-  const OKX_INT = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H', '6h': '6H', '12h': '12H', '1d': '1D', '3d': '3D', '1w': '1W' };
+  // OKX opens 6H and longer bars at 00:00 UTC+8 by default. The "utc" variants line up with Binance (00:00 UTC), so the
+  // fallback gives the same candles and the same higher-timeframe bias.
+  const OKX_INT = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H', '6h': '6Hutc', '12h': '12Hutc', '1d': '1Dutc', '3d': '3Dutc', '1w': '1Wutc' };
   const STEP_MS = { '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '2h': 7200000, '4h': 14400000, '6h': 21600000, '12h': 43200000, '1d': 86400000, '3d': 259200000, '1w': 604800000 };
   const stepMs = STEP_MS[interval] || 14400000;
 
@@ -113,7 +116,7 @@ module.exports = async function handler(req, res) {
       const list = bData && bData.result && Array.isArray(bData.result.list) ? bData.result.list : [];
       if (list.length >= 40) {
         const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
-        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); return res.status(200).json(norm); }
+        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); res.setHeader('X-Kline-Source', 'bybit'); return res.status(200).json(norm); }
       }
     } catch (_) {}
   }
@@ -126,7 +129,7 @@ module.exports = async function handler(req, res) {
       const list = oData && Array.isArray(oData.data) ? oData.data : [];
       if (list.length >= 40) {
         const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
-        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); return res.status(200).json(norm); }
+        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); res.setHeader('X-Kline-Source', 'okx'); return res.status(200).json(norm); }
       }
     } catch (_) {}
   }
