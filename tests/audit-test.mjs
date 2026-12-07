@@ -563,7 +563,7 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
   // ---- v2.9: Entry / SL / TP for SMC, ICT and Fibonacci + chart overlay ----
   {
     const sets = buildAllMethodPlans(upData, sumUp);
-    assert.deepEqual(PLAN_METHODS.map(m => m.id), ['smc', 'ict', 'fib']);
+    assert.deepEqual(PLAN_METHODS.map(m => m.id), ['smc', 'ict', 'fib', 'fc']);
     for (const m of ['smc', 'ict', 'fib']) {
       assert.equal(sets[m].plans.length, upTfs.length, `${m}: one plan row per timeframe`);
       for (const p of sets[m].plans) {
@@ -744,4 +744,88 @@ console.log('ALL v2.9 AUDIT TESTS PASSED SUCCESSFULLY!');
   assert.ok(html.includes('not a guarantee'), 'forecast card carries the disclaimer');
   const html2 = renderMTFPage({ coin: coinF, method: 'all', matrix: matrixF, tfs: tfsF, focusTf: '1H', forecast: { ok: false, reason: 'Needs at least 2 usable timeframes', perTf: [] } });
   assert.ok(html2.includes('Needs at least 2 usable timeframes') && !html2.includes('Likely range'), 'failed forecast shows the reason only');
+}
+
+// v2.9.6: forecast plans (Entry / SL / TP), forecast chart layer, risk calculator, plain-language card
+{
+  const { buildMTFForecast, buildForecastPlanSet, calcPositionSize } = await import('../public/js/forecast.js');
+  const { MTF_TIMEFRAMES: tfsG, buildMTFMatrix: bmG, summarizeMTF: sumG, buildAllMethodPlans: allG, buildChartOverlay: ovG, planGeometryOk: geoG } = await import('../public/js/mtf.js');
+  const { MTF_CHART_LAYERS, renderMTFChart } = await import('../public/js/charts.js');
+  const rngG = (seed) => { let s = seed; return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; };
+  const walkG = (n, drift, step, seed) => {
+    const r = rngG(seed); const end = Date.now(); let p = 100; const out = [];
+    for (let i = 0; i < n; i++) {
+      const open = p; const close = p * (1 + drift + (r() - 0.5) * 0.02);
+      const high = Math.max(open, close) * (1 + r() * 0.006); const low = Math.min(open, close) * (1 - r() * 0.006);
+      const time = end - (n - i) * step; out.push({ time, closeTime: time + step - 1, open, high, low, close, volume: 1000 }); p = close;
+    }
+    return out;
+  };
+  const STEPG = { '1D': 864e5, '4H': 144e5, '1H': 36e5, '15m': 9e5, '5m': 3e5 };
+  const feedG = (drift) => { const d = {}; Object.keys(STEPG).forEach((tf, i) => { d[tf] = { candles: walkG(249, drift, STEPG[tf], 7 + i), isLive: true, isStale: false, dataSource: 'binance-proxy', dataQuality: {} }; }); return d; };
+
+  assert.ok(MTF_CHART_LAYERS.some(l => l.id === 'forecast'), 'chart has a Forecast layer');
+  for (const drift of [0.004, -0.004, 0]) {
+    const d = feedG(drift);
+    const summary = sumG(bmG(d, Date.now(), tfsG), 'all');
+    const sets = allG(d, summary);
+    const fc = buildMTFForecast(d, tfsG, '1H');
+    const fcSet = buildForecastPlanSet(fc, sets.smc.biasUsable, sets.smc.wantDir, tfsG);
+    assert.equal(fcSet.plans.length, tfsG.length, 'one forecast plan per timeframe');
+    for (const p of fcSet.plans) {
+      assert.equal(p.method, 'fc');
+      if (!p.ok) { assert.ok(p.reason, 'a plan without levels explains why'); continue; }
+      assert.ok(geoG(p), 'forecast plan passes the geometry check (SL side, target order, TP1 >= 1:1 after fees)');
+      assert.equal(p.entryType, 'LIMIT', 'forecast entry is a limit zone, never a chase');
+      assert.ok(p.tier === 'detected' || p.tier === 'plan');
+    }
+    // a failed forecast never yields numbers
+    const dead = buildForecastPlanSet({ ok: false, reason: 'x', perTf: [{ tf: '1H', ok: false, reason: 'x' }] }, false, null, ['1H']);
+    assert.equal(dead.plans[0].ok, false);
+    // the chart draws the forecast cone without errors, with and without panning
+    const calls = {};
+    const ctx = new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 20 }) : (k in t ? t[k] : (...a) => { calls[k] = (calls[k] || 0) + 1; })), set: (t, k, v) => { t[k] = v; return true; } });
+    const prevWin = globalThis.window, prevDoc = globalThis.document, prevGcs = globalThis.getComputedStyle;
+    globalThis.window = { devicePixelRatio: 1 };
+    globalThis.document = { body: { classList: { contains: () => false } } };
+    globalThis.getComputedStyle = () => ({ backgroundColor: 'rgb(255,255,255)' });
+    try {
+      const canvas = { getContext: () => ctx, style: {}, parentElement: { getBoundingClientRect: () => ({ width: 360 }) } };
+      const layers = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, forecast: true, plan: true };
+      const row = fc.perTf.find(r => r.tf === '1H' && r.ok);
+      const plan = fcSet.plans.find(p => p.tf === '1H');
+      renderMTFChart(canvas, d['1H'].candles, ovG(d, '1H'), layers, plan, 64, 0, row);
+      renderMTFChart(canvas, d['1H'].candles, ovG(d, '1H'), layers, plan, 64, 12, row);
+      renderMTFChart(canvas, d['1H'].candles, ovG(d, '1H'), { ...layers, forecast: false }, plan, 64, 0, row);
+    } finally {
+      globalThis.window = prevWin; globalThis.document = prevDoc; globalThis.getComputedStyle = prevGcs;
+      if (prevWin === undefined) delete globalThis.window;
+      if (prevDoc === undefined) delete globalThis.document;
+      if (prevGcs === undefined) delete globalThis.getComputedStyle;
+    }
+  }
+
+  // position-size calculator
+  const ps = calcPositionSize({ account: 1000, riskPct: 1, entry: 100, stop: 95 });
+  assert.ok(Math.abs(ps.riskAmt - 10) < 1e-9 && Math.abs(ps.units - 2) < 1e-9 && Math.abs(ps.notional - 200) < 1e-9, '1% of 1000 with a 5-point stop = 2 units');
+  assert.equal(calcPositionSize({ account: 0, riskPct: 1, entry: 100, stop: 95 }), null);
+  assert.equal(calcPositionSize({ account: 1000, riskPct: 150, entry: 100, stop: 95 }), null);
+  assert.equal(calcPositionSize({ account: 1000, riskPct: 1, entry: 100, stop: 100 }), null);
+  assert.equal(calcPositionSize({ account: 'abc', riskPct: 1, entry: 100, stop: 95 }), null);
+
+  // the card: plain-language headline, trade idea, calculator, "show on chart" button, disclaimer
+  const dH = feedG(0.004);
+  const sumH = sumG(bmG(dH, Date.now(), tfsG), 'all');
+  const setsH = allG(dH, sumH);
+  const fcH = buildMTFForecast(dH, tfsG, '1H');
+  setsH.fc = buildForecastPlanSet(fcH, setsH.smc.biasUsable, setsH.smc.wantDir, tfsG);
+  const matrixH = bmG(dH, Date.now(), tfsG);
+  const html = renderMTFPage({ coin: { base: 'BTC', pair: 'BTCUSDT', name: 'Bitcoin' }, method: 'all', matrix: matrixH, tfs: tfsG, focusTf: '1H', planSets: setsH, planMethod: 'smc', forecast: fcH });
+  assert.ok(html.includes('ඉහළ යන්න වැඩි ඉඩක්'), 'card has a plain-language headline');
+  assert.ok(html.includes('data-mtf-plan-method="fc"'), 'Forecast tab / show-on-chart button is on the page');
+  assert.ok(html.includes('id="fc-risk-box"') && html.includes('id="fc-acct"'), 'risk calculator is on the page');
+  assert.ok(html.includes('not a guarantee'), 'disclaimer is kept');
+  // when the forecast plan is already on the chart the button turns into a status line
+  const htmlFc = renderMTFPage({ coin: { base: 'BTC', pair: 'BTCUSDT', name: 'Bitcoin' }, method: 'all', matrix: matrixH, tfs: tfsG, focusTf: '1H', planSets: setsH, planMethod: 'fc', forecast: fcH });
+  assert.ok(htmlFc.includes('chart එකේ පෙන්නනවා'), 'status line when the forecast plan is on the chart');
 }
