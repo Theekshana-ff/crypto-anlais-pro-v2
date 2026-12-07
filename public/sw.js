@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.9.7';
+const CACHE_NAME = 'cryptoanlais-v2.12.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -17,7 +17,10 @@ const STATIC_ASSETS = [
   '/js/backtest.js',
   '/js/charts.js',
   '/js/pages.js',
-  '/js/reliability.js'
+  '/js/reliability.js',
+  '/js/forecast.js',
+  '/js/forecastlog.js',
+  '/js/alignscan.js'
 ];
 
 self.addEventListener('install', (event) => {
