@@ -163,3 +163,17 @@ Educational analysis only. Not financial advice.
 
 ---
 සිංහලෙන් කෙටියෙන්: Backtester එක දැන් signal එකට "විශ්වාසනීයත්ව ශ්‍රේණියක්" දෙනවා. Trades 30ට අඩු නම් "UNPROVEN" ලෙස පෙන්වනවා. SMC පිටුවේ trade setup එක ළඟම ඒ ශ්‍රේණිය පෙනෙනවා. ඒ සඳහා Backtester එක coin/timeframe එකකට වරක් විවෘත කළ යුතුයි.
+
+## v2.10 – Forecast reliability update (10 changes)
+1. Track record uses non-overlapping signals only (one per horizon).
+2. Walk-forward test: learn on the first 60 %, judge on the last 40 %; a rule that stopped working is flagged.
+3. Calibration: Brier score vs. a 50/50 guess and per-probability bins.
+4. Wilson 95 % interval decides "reliable" (its lower end must beat 50 %).
+5. Market regime filter (efficiency ratio): ranging market = Neutral, no plan.
+6. Independent inputs: volume flow (OBV), funding rate, BTC trend for altcoins (small capped nudge).
+7. EWMA volatility + empirical fat-tailed 68 % / 95 % ranges.
+8. Plan history replays the LIMIT order (fill rate, stop on fill candle, fees).
+9. "Good plan" needs 30+ resolved setups, edge > 0.1R and Wilson low > break-even.
+10. Forward-test log (localStorage): every forecast is saved and checked later; a signal that keeps failing live is muted; optional Telegram alert for high-quality plans only.
+
+MTF page now loads 500 candles per timeframe. Run `npm test` (includes `tests/forecast-test.mjs`).
