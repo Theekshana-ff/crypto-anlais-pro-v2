@@ -15,7 +15,7 @@ const HIST_MIN = 30;                    // fewer resolved past setups than this 
 const START = 55;                       // first candle that has every indicator ready
 const ER_PERIOD = 20, ER_TREND = 0.22;  // Kaufman efficiency ratio: below ER_TREND the market is ranging (trend signals fail there)
 const SPLIT = 0.6;                      // walk-forward: first 60% = learn, last 40% = test
-const SHRINK = 10;                      // pseudo-samples that pull a small track record towards 50 %
+const SHRINK = 30;                      // pseudo-samples that pull a track record towards 50 % (a lucky streak must not become a big edge)
 const FUNDING_EXTREME = 0.0005;         // 0.05 % per 8 h = a crowded side
 const OVERLAY_CAP = 0.15;               // funding + BTC can move the score by this much at most
 const W = { trend: 0.26, structure: 0.24, position: 0.12, momentum: 0.12, macd: 0.12, volume: 0.14 };
@@ -204,7 +204,10 @@ function collectSignals(candles, scorer, horizon) {
 }
 
 const accOf = (arr) => (arr.length ? arr.filter(x => (x.s > 0) === x.up).length / arr.length : null);
-const kFrom = (hits, n) => clamp(0.10 + (((hits + 0.5 * SHRINK) / (n + SHRINK)) - 0.5) * 0.8, 0.02, 0.16);
+// Calibrated step: a signal of average strength must move the odds by exactly the (shrunk) edge the history proved, so
+// k = shrunk edge / average |score|. No proven edge (accuracy near 50 %) gives k = 0, i.e. an honest 50 / 50.
+const kFrom = (hits, n, meanAbs) => clamp(((hits + 0.5 * SHRINK) / (n + SHRINK) - 0.5) / Math.max(0.3, meanAbs || 0.5), 0, 0.16);
+const meanAbsOf = (arr) => (arr.length ? arr.reduce((a, x) => a + Math.abs(x.s), 0) / arr.length : 0.5);
 
 // Walk-forward track record + calibration.
 //  1. k (how far a signal may move the odds) is learned on the first 60 % only;
@@ -217,7 +220,7 @@ function trackRecord(candles, scorer, horizon) {
   const wil = wilsonInterval(hits, n);
   const split = Math.floor(candles.length * SPLIT);
   const train = sigs.filter(x => x.i < split), test = sigs.filter(x => x.i >= split);
-  const kTrain = train.length ? kFrom(train.filter(x => (x.s > 0) === x.up).length, train.length) : 0.04;
+  const kTrain = train.length ? kFrom(train.filter(x => (x.s > 0) === x.up).length, train.length, meanAbsOf(train)) : 0.03;
   let brier = null, skill = null;
   if (test.length) {
     brier = test.reduce((a, x) => a + (clamp(0.5 + x.s * kTrain, P_MIN, P_MAX) - (x.up ? 1 : 0)) ** 2, 0) / test.length;
@@ -225,7 +228,10 @@ function trackRecord(candles, scorer, horizon) {
   }
   const testAcc = accOf(test);
   const decay = test.length >= 8 && testAcc != null && testAcc < 0.5;
-  const kAll = n >= MIN_SAMPLES ? kFrom(hits, n) : 0.04;
+  // The step is the middle between the shrunk edge and the pessimistic end (Wilson lower bound): the best-looking coins and
+  // timeframes are partly lucky, so the odds never follow the best case alone.
+  const mAll = meanAbsOf(sigs);
+  const kAll = n >= MIN_SAMPLES ? (kFrom(hits, n, mAll) + clamp((wil.low - 0.5) / Math.max(0.3, mAll), 0, 0.16)) / 2 : 0.03;
   const bins = [];
   for (let lo = P_MIN; lo < P_MAX - 1e-9; lo += 0.05) {
     const rows = sigs.filter(x => { const p = clamp(0.5 + x.s * kAll, P_MIN, P_MAX); return p >= lo && p < lo + 0.05 + (lo + 0.05 >= P_MAX - 1e-9 ? 1e-9 : 0); });
@@ -441,8 +447,8 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
   const rec = trackRecord(candles, scorer, horizon);
   const muted = !!(ctx.logStats && ctx.logStats[tf] && ctx.logStats[tf].muted);
   const reliable = rec.reliable && !muted;
-  // How far the signal may move the odds: 2% to 16% at most. A short, decayed or unproven record shrinks it.
-  const k = reliable ? rec.kAll : (rec.decay || muted ? 0.02 : Math.min(rec.kAll, 0.04));
+  // How far the signal may move the odds: 0 to 16% per unit of score. A short, decayed, muted or unproven record shrinks it.
+  const k = reliable ? rec.kAll : (rec.decay || muted ? 0 : Math.min(rec.kAll, 0.03));
 
   // Outside information (funding, BTC) + regime: in a ranging market trend signals are switched off.
   const ov = overlayOf(tf, ctx);
