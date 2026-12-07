@@ -177,3 +177,8 @@ Educational analysis only. Not financial advice.
 10. Forward-test log (localStorage): every forecast is saved and checked later; a signal that keeps failing live is muted; optional Telegram alert for high-quality plans only.
 
 MTF page now loads 500 candles per timeframe. Run `npm test` (includes `tests/forecast-test.mjs`).
+
+## v2.11 – "Timeframes all agree" strip
+Above the coin search bar on the Multi-Timeframe page, the app scans the 12 hottest coins on the SAME timeframes you selected
+and lists the ones where every usable timeframe agrees (all Bullish or all Bearish, at least 3 timeframes). Tap a coin to open it; ↻ rescans.
+Results are cached for 5 minutes and the scan runs in the background (3 coins at a time, 300 candles per timeframe).
