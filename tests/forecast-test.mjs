@@ -155,4 +155,32 @@ const entryOf = (candles) => ({ candles, isLive: true, isStale: false, dataSourc
   assert.ok(fc.overall.upProb >= 0.35 && fc.overall.upProb <= 0.65);
   assert.equal(buildMTFForecast(tfData, ['1H', '4H', '1D'], '1H').ok, true, 'works with no context at all');
 }
+
+// Aligned-coins scan: only coins where EVERY usable timeframe agrees are returned
+{
+  const { evaluateAlignment, rankAligned, scanAligned } = await import('../public/js/alignscan.js');
+  const tfs = ['1H', '4H', '1D'];
+  const mkFeed = (drift, seed) => (pair, tf) => Promise.resolve(entryOf(walk(300, { drift, seed: seed + tf.length })));
+  const up = await scanAligned({ coins: [{ pair: 'UPUSDT', base: 'UP' }], tfs, fetchFn: mkFeed(0.004, 3) });
+  assert.equal(up.rows.length, 1); assert.equal(up.rows[0].dir, 'LONG'); assert.equal(up.rows[0].total, 3);
+  const dn = await scanAligned({ coins: [{ pair: 'DNUSDT', base: 'DN' }], tfs, fetchFn: mkFeed(-0.004, 3) });
+  assert.equal(dn.rows[0].dir, 'SHORT');
+  // mixed: 1H up-trend but 1D down-trend = not aligned
+  const mixed = (pair, tf) => Promise.resolve(entryOf(walk(300, { drift: tf === '1D' ? -0.004 : 0.004, seed: 8 })));
+  const mx = await scanAligned({ coins: [{ pair: 'MXUSDT', base: 'MX' }], tfs, fetchFn: mixed });
+  assert.equal(mx.rows.length, 0, 'one disagreeing timeframe = not aligned');
+  // data failure never throws, and too few usable timeframes is never "aligned"
+  const bad = await scanAligned({ coins: [{ pair: 'BADUSDT', base: 'BAD' }, { pair: 'UPUSDT', base: 'UP' }], tfs, fetchFn: (p, tf) => (p === 'BADUSDT' ? Promise.reject(new Error('x')) : mkFeed(0.004, 3)(p, tf)) });
+  assert.equal(bad.failed, 1); assert.equal(bad.rows.length, 1);
+  assert.equal(evaluateAlignment({ ok: true, perTf: [{ ok: true, tf: '1H', bias: 'Bullish', upProb: 0.6 }, { ok: true, tf: '4H', bias: 'Bullish', upProb: 0.6 }] }), null, 'needs at least 3 timeframes');
+  assert.equal(evaluateAlignment(null), null);
+  const ranked = rankAligned([{ reliableCount: 0, total: 3, edge: 0.1 }, { reliableCount: 2, total: 3, edge: 0.01 }, { reliableCount: 2, total: 5, edge: 0.01 }]);
+  assert.deepEqual(ranked.map(r => r.total), [5, 3, 3]); assert.equal(ranked[1].reliableCount, 2);
+  // the strip is on the page above the search bar
+  const { renderMTFPage } = await import('../public/js/pages.js');
+  const html = renderMTFPage({ coin: { base: 'BTC', pair: 'BTCUSDT', name: 'Bitcoin', price: 1, change: 0 }, method: 'all', loading: true,
+    aligned: { loading: false, rows: [{ pair: 'UPUSDT', base: 'UP', dir: 'LONG', total: 3, upProb: 0.6, reliableCount: 1 }] } });
+  assert.ok(html.includes('data-action="align-pick"') && html.includes('data-pair="UPUSDT"'));
+  assert.ok(html.indexOf('align-strip') < html.indexOf('data-coin-search'), 'strip sits above the search bar');
+}
 console.log('FORECAST UPDATE 1-10 TESTS PASSED');
