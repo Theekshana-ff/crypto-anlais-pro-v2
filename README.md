@@ -1,4 +1,4 @@
-# CryptoAnlais Pro v2.9.6
+# CryptoAnlais Pro v2.9.7
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
@@ -11,6 +11,14 @@ npm test                  # audit suite
 ```
 `server.js` reuses the exact `api/*.js` handlers that Vercel runs, so local and deployed behaviour match.
 Set `TRUST_PROXY=1` only if you run behind your own reverse proxy.
+
+## v2.9.7: Forecast plan on the chart automatically + plan status + chart data
+
+- **Chart**: the forecast's Entry zone, Stop Loss and TP1 / TP2 / TP3 are now drawn on the chart by themselves (tags `F·ENTRY`, `F·SL`, `F·TP1..3`) inside the forecast zone, whichever method tab is selected. Choosing the Forecast tab still shows it as the main plan. Same rule as the cone: only while the newest candle is in view.
+- **Plan status** on the forecast trade idea, checked against the live price: in the entry zone, waiting for the pullback (with the distance), moved through the zone towards the stop, TP1 already reached (do not chase), or Stop Loss level already touched (plan is dead). Same rules for LONG and SHORT.
+- **Chart data used** (inside "වැඩි විස්තර"): data source and live flag, closed candles used, last closed candle time, last close, EMA20 / EMA50, RSI(14), ATR(14) and the 1 sigma expected move, so every number can be checked against any chart.
+- **📋 Copy plan** button: pair, timeframe, direction, entry zone, stop, targets with RR and the forecast odds, as plain text for notes or chat.
+- New tests: status rules for both directions, forecast ladder on the chart (and not when panned back), data carried by the forecast row, copy button and data panel on the page.
 
 ## v2.9.6: Forecast on the chart + trade idea + risk calculator
 
