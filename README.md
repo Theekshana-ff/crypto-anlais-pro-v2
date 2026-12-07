@@ -1,4 +1,15 @@
-# CryptoAnlais Pro v2.9.7
+# CryptoAnlais Pro v2.12.0
+
+## v2.12.0: Multi-timeframe accuracy fixes (full scan)
+
+- **SMC / ICT plans ignored the timeframes you selected.** The higher-timeframe context was hard-wired to 1D / 4H / 1H / 15m / 5m, so a selection such as 15m / 30m / 2H or 6H / 12H / 3D / 1W had no HTF bias and every plan was rejected. The context now follows your selection: for each timeframe the two highest selected timeframes above it are the HTF, the three highest below it are the LTF (the highest timeframe uses itself as the reference). New `smcContextMap()` in `mtf.js`; the SMC page keeps the classic five.
+- **PDH / PDL / PWH / PWL were one period behind.** The app holds closed candles only, so "today" was computed as yesterday and PDH / PDL were really the day before yesterday. The reference time is now the end of the newest closed candle. A level is also left empty (not a partial range) when the data does not reach back a full previous day / week, e.g. 5m candles only.
+- **OKX fallback used the wrong candles for 6H and longer.** OKX opens those bars at 00:00 UTC+8; the fallback now asks for the UTC bars (`6Hutc`, `12Hutc`, `1Dutc`, `3Dutc`, `1Wutc`) so they match Binance.
+- **Data source is now honest.** `/api/klines` sends `X-Kline-Source` (binance / bybit / okx) and the Data check shows the real exchange (e.g. `okx-proxy`) instead of always "binance-proxy".
+- Candle cache is bounded (no unlimited growth during the multi-coin scan). Service worker precaches `forecast.js`, `forecastlog.js`, `alignscan.js` and uses a new cache name, so old files are not kept.
+- New `tests/mtf-context-test.mjs` (in `npm test`).
+
+---
 
 Mobile-first crypto technical analysis app (Home dashboard + 10 analysis pages + Multi-Timeframe Bias + scanner + backtester).
 Runs on Termux (Android), any machine with Node 18+, and Vercel.
