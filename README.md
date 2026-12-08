@@ -1,4 +1,14 @@
-# CryptoAnlais Pro v2.21.0
+# CryptoAnlais Pro v2.23.0
+
+## v2.23.0: security fixes
+- **Action needed:** server Telegram credentials now also need a `TELEGRAM_ALERT_KEY` env var (a long random text). Enter the same text in the app's Alert Key field. Without it, server-credential alerts are refused.
+- Journal CSV export: closed a spreadsheet formula injection gap.
+- Tickers API has an overall time limit; online counter memory is capped.
+
+## v2.22.0
+- `start.sh` works from any folder and checks for Node.js 18+.
+- Clear message when the port is already in use.
+- Windows: double-click `start.bat`.
 
 ## v2.21.0: BUY / SELL / WATCH / WAIT signal
 - The forecast card now opens with one clear verdict. **BUY / SELL** appears only when all 8 gates pass; otherwise **WATCH** (leaning, but a gate holds it back) or **WAIT**. The card names every failed gate.

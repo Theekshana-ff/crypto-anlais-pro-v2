@@ -212,6 +212,12 @@ const server = http.createServer(async (req, res) => {
   sendStatic(pathname, res);
 });
 
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Stop the other server or run: PORT=${PORT + 1} node server.js`);
+  else console.error(`Server could not start: ${err.message}`);
+  process.exit(1);
+});
+
 server.listen(PORT, HOST, () => {
   console.log(`\n================================================`);
   console.log(`  CryptoAnlais Pro v${PKG_VERSION} is running!`);
