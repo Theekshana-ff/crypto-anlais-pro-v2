@@ -20,6 +20,15 @@ function limited(req) {
   return false;
 }
 
+// Server (env) credentials: refuse other websites, and cap the total per instance.
+// This is not authentication: a script can still forge the Origin header.
+let envSends = [];
+function foreignOrigin(req) {
+  const h = req.headers || {};
+  if (!h.origin) return false;
+  try { return new URL(h.origin).host !== (h['x-forwarded-host'] || h.host); } catch (_) { return true; }
+}
+
 function envCreds() {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
   const chatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();
@@ -47,6 +56,10 @@ module.exports = async function handler(req, res) {
     if (!env) {
       return res.status(400).json({ ok: false, error: 'No Telegram credentials: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel, or save them in the app' });
     }
+    if (foreignOrigin(req)) return res.status(403).json({ ok: false, error: 'Origin not allowed' });
+    envSends = envSends.filter((ts) => Date.now() - ts < 3600000);
+    if (envSends.length >= 60) return res.status(429).json({ ok: false, error: 'Hourly alert limit reached' });
+    envSends.push(Date.now());
     token = env.token;
     chatId = env.chatId;
   }
