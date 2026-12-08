@@ -624,6 +624,7 @@ export async function sendTelegramAlert(token, chatId, text) {
   try {
     const payload = { text };
     if (token && chatId) { payload.token = token; payload.chatId = chatId; }
+    else { try { payload.key = localStorage.getItem('ca_tg_key') || ''; } catch (_) {} }
     const r = await fetch('/api/telegram', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -17,7 +17,7 @@ import {
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
-import { buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf } from './forecast.js';
+import { buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf, stabilizeSignal } from './forecast.js';
 import { eventNear } from './events.js';
 import { scanAligned } from './alignscan.js';
 import { makeLogEntry, upsertLog, resolveAll, logStatsByTf, formatForecastAlert } from './forecastlog.js';
@@ -82,6 +82,7 @@ const state = {
   dataSource: 'loading',
   newsState: { ok: false, items: [], error: null, loaded: false },
   scannerState: { loading: false, rows: [], tf: null },
+  signalMemo: {},      // per coin + timeframes: last shown signal (keeps WAIT / WATCH from flickering)
   alignScan: null,    // { loading, rows, done, total, key, loadedAt } coins where every selected timeframe agrees
   mtfMethod: (MTF_METHODS.some(m => m.id === lsGet('ca_mtfmethod')) ? lsGet('ca_mtfmethod') : 'all'),
   mtfPlanMethod: (['smc', 'ict', 'fib', 'fc'].includes(lsGet('ca_mtf_planmethod')) ? lsGet('ca_mtf_planmethod') : 'smc'),   // method shown in the Entry/SL/TP card and on the chart
@@ -733,6 +734,11 @@ function renderCurrentView() {
       report = buildFocusReport(md.tfData, focus, summary);
       planSets = buildAllMethodPlans(md.tfData, summary);
       try { forecast = buildMTFForecast(md.tfData, md.tfs, focus, undefined, { ...(md.ctx || {}), eventNear: eventNear(), livePrice: coin.price }); if (forecast && md.ctx) { forecast.live = md.ctx.logStats; forecast.tgOn = lsGet('ca_fc_tg') === '1'; } } catch (_) { forecast = null; }
+      if (forecast && forecast.ok && forecast.overall.signal) {
+        const mk = `${state.pair}|${md.tfs.join(",")}`;
+        const st = stabilizeSignal(forecast.overall.signal, state.signalMemo[mk]);
+        forecast.overall.signal = st.sig; state.signalMemo[mk] = st.memo;
+      }
       try { planSets.fc = buildForecastPlanSet(forecast, planSets.smc.biasUsable, planSets.smc.wantDir, md.tfs); } catch (_) { /* plan tab stays empty */ }
     }
     appEl.innerHTML = renderMTFPage({
@@ -1384,4 +1390,8 @@ init().catch((err) => {
   if (root) {
     root.innerHTML = '<div class="loading-splash"><div>⚠ App එක පූරණය කිරීමට නොහැකි විය. Page එක refresh කරන්න.</div></div>';
   }
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target && e.target.id === 'tg-key') { try { localStorage.setItem('ca_tg_key', e.target.value.trim()); } catch (_) {} }
 });

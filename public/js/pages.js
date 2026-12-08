@@ -410,6 +410,10 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
           <input id="tg-chat" type="text" class="calc-input" placeholder="e.g. 987654321" value="${escapeHtml((typeof localStorage !== 'undefined' && localStorage.getItem('ca_tg_chat')) || '')}" />
         </div>
       </div>
+      <div class="calc-field">
+        <label>Alert Key (only for server credentials; saved as you type)</label>
+        <input id="tg-key" type="password" class="calc-input" value="${escapeHtml((typeof localStorage !== 'undefined' && localStorage.getItem('ca_tg_key')) || '')}" />
+      </div>
       <div style="display:flex;gap:8px;margin-top:8px;">
         <button type="button" id="tg-save-btn" class="alert-btn" style="flex:1;">Save Telegram</button>
         <button type="button" id="tg-test-btn" class="tz-toggle-btn" style="flex:1;">Send Test Alert</button>

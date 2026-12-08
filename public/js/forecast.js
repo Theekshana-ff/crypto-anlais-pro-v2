@@ -637,6 +637,25 @@ const SIGNAL_SL_MIN = 0.25, SIGNAL_SL_MAX = 6;    // stop distance in %: tighter
 const RSI_CHASE_HI = 75, RSI_CHASE_LO = 25;       // a long is not chased above RSI 75, a short not below RSI 25
 const LIVE_PROVEN_MIN = 20;                       // live forecasts needed before the live record counts as a bonus
 
+const signalHeadline = (action) => (action === 'WATCH' ? 'බලා ඉන්න: signal එක තවම සම්පූර්ණ නෑ' : 'WAIT: trade එකක් නෑ');
+
+// Stops the card flickering between WAIT and WATCH while the live candle moves. BUY / SELL (and leaving BUY / SELL) always show at once,
+// because a gate that just failed must never be hidden. A WAIT <-> WATCH change shows only after it has held 3 checks in a row over 3 minutes.
+export function stabilizeSignal(sig, memo, now = Date.now(), hold = { checks: 3, ms: 3 * 60 * 1000 }) {
+  const go = (a) => a === 'BUY' || a === 'SELL';
+  const m = memo ? { ...memo } : { action: sig.action, cand: null, n: 0, candSince: 0 };
+  let shown = m.action;
+  if (!memo || go(sig.action) || go(m.action)) { shown = sig.action; m.cand = null; m.n = 0; }
+  else if (sig.action === m.action) { m.cand = null; m.n = 0; }
+  else {
+    if (m.cand === sig.action) m.n++; else { m.cand = sig.action; m.n = 1; m.candSince = now; }
+    if (m.n >= hold.checks && now - m.candSince >= hold.ms) { shown = sig.action; m.cand = null; m.n = 0; }
+  }
+  m.action = shown;
+  const out = shown === sig.action ? sig : { ...sig, action: shown, headline: signalHeadline(shown), held: true };
+  return { sig: out, memo: m };
+}
+
 // okRows: usable per-timeframe forecasts; lean / strength / passes come from the overall verdict.
 // ctx (optional): { livePrice, eventNear: {name,at}|null, logStats }. skipped = number of selected timeframes that could not be used.
 export function buildSignal({ okRows, lean, strength, passes = 0, skipped = 0, ctx = {} }) {
@@ -681,9 +700,9 @@ export function buildSignal({ okRows, lean, strength, passes = 0, skipped = 0, c
   }
 
   // WATCH = the direction is leaning and most checks pass, but at least one gate holds the signal back.
-  const action = allOk ? (dirSign > 0 ? 'BUY' : 'SELL') : (has && passes >= 4 ? 'WATCH' : 'WAIT');
-  const headline = allOk ? (dirSign > 0 ? 'BUY signal (LIMIT order)' : 'SELL signal (LIMIT order)')
-    : (action === 'WATCH' ? 'බලා ඉන්න: signal එක තවම සම්පූර්ණ නෑ' : 'WAIT: trade එකක් නෑ');
+  const gatesOk = gates.length - failed.length;
+  const action = allOk ? (dirSign > 0 ? 'BUY' : 'SELL') : (has && strength !== 'Weak' && passes >= 4 && gatesOk >= 5 ? 'WATCH' : 'WAIT');
+  const headline = allOk ? (dirSign > 0 ? 'BUY signal (LIMIT order)' : 'SELL signal (LIMIT order)') : signalHeadline(action);
   return {
     action, grade, headline, dir: allOk ? want : null, tf: allOk ? pick.tf : null,
     gates, blockers: has ? failed.map(g => g.label) : ['පැහැදිලි දිශාවක් නෑ: timeframe අතර එකඟතාව මදි, නැත්නම් වෙළඳපොළ ranging']

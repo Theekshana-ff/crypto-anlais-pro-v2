@@ -2,7 +2,7 @@ import { summarizeLog } from './forecastlog.js';
 const KEY = 'ca_journal_v1';
 const $ = (id) => document.getElementById(id);
 let trades = [];
-try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v)) trades = v; } catch (_) {}
+try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v)) trades = v.filter((t) => t && typeof t === 'object'); } catch (_) {}
 
 // R multiple after round-trip cost (% of entry price)
 function rMultiple(t) {
@@ -48,7 +48,7 @@ $('f').onsubmit = (e) => {
 };
 
 $('csv').onclick = () => {
-  const cell = (v) => `"${String(v).replace(/^[=+\-@](?!\d)/, "'$&").replace(/"/g, '""')}"`;
+  const cell = (v) => `"${String(v).replace(/^(?=[=+\-@\t\r])(?![+-]?\d+(\.\d+)?$)/, "'").replace(/"/g, '""')}"`;
   const cols = ['date', 'pair', 'side', 'entry', 'sl', 'exit', 'cost', 'note'];
   const csv = [[...cols, 'R'], ...trades.map((t) => [...cols.map((c) => t[c]), rMultiple(t).toFixed(2)])].map((r) => r.map(cell).join(',')).join('\n');
   const a = document.createElement('a');
