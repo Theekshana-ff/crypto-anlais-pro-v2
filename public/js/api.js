@@ -1,6 +1,7 @@
 import { mergeLiveTickers, getCoinByPair, sanitizeUrl } from './coins.js';
 
 export const TF_MAP = {
+  '1m': '1m',
   '5m': '5m',
   '15m': '15m',
   '30m': '30m',
@@ -15,6 +16,7 @@ export const TF_MAP = {
 };
 
 export const TF_MS = {
+  '1m': 60 * 1000,
   '5m': 5 * 60 * 1000,
   '15m': 15 * 60 * 1000,
   '30m': 30 * 60 * 1000,
@@ -645,4 +647,62 @@ export async function fetchTelegramStatus() {
   } catch (_) {
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Real-time Kline Stream for TradingView-style Chart Analysis (emits every tick + candle close)
+// ---------------------------------------------------------------------------
+export function connectLiveKlineStream(pair, tf, onKlineTick, onStatus) {
+  const clean = String(pair || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const interval = (TF_MAP[tf] || String(tf || '1h').toLowerCase());
+  if (!clean.endsWith('usdt') || typeof WebSocket === 'undefined') return () => {};
+  let ws = null;
+  let closed = false;
+  let attempt = 0;
+  let timer = null;
+  const endpoints = [
+    `wss://stream.binance.com:9443/ws/${clean}@kline_${interval}`,
+    `wss://data-stream.binance.vision/ws/${clean}@kline_${interval}`
+  ];
+  const open = () => {
+    if (closed) return;
+    try {
+      ws = new WebSocket(endpoints[attempt % endpoints.length]);
+      ws.onopen = () => {
+        attempt = 0;
+        if (typeof onStatus === 'function') onStatus(true);
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg && msg.k && typeof onKlineTick === 'function') {
+            const k = msg.k;
+            onKlineTick({
+              time: Number(k.t),
+              closeTime: Number(k.T),
+              open: parseFloat(k.o),
+              high: parseFloat(k.h),
+              low: parseFloat(k.l),
+              close: parseFloat(k.c),
+              volume: parseFloat(k.v),
+              isClosed: !!k.x
+            });
+          }
+        } catch (_) {}
+      };
+      ws.onerror = () => { try { ws.close(); } catch (_) {} };
+      ws.onclose = () => {
+        if (typeof onStatus === 'function') onStatus(false);
+        if (closed) return;
+        attempt++;
+        timer = setTimeout(open, Math.min(20000, 1200 * Math.pow(1.5, Math.min(attempt, 6))));
+      };
+    } catch (_) {}
+  };
+  open();
+  return () => {
+    closed = true;
+    if (timer) clearTimeout(timer);
+    if (ws) { try { ws.close(); } catch (_) {} }
+  };
 }

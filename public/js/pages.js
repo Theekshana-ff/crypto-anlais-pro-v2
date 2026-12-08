@@ -47,6 +47,7 @@ function formatCandlesAgoSi(candlesAgo, tf) {
 export const MENU_ITEMS = [
   { id: 'home', num: '⌂', title: 'Home', short: 'Home Dashboard', cat: 'Overview' },
   { id: 'mtf', num: '🧭', title: 'Multi-Timeframe Bias', short: 'Multi-Timeframe Bias (custom timeframes)', cat: 'Multi-Timeframe' },
+  { id: 'chart-analysis', num: '📈', title: 'Chart Analysis', short: 'TradingView-style Live Chart & Drawing Tools', cat: 'Charting' },
   { id: 'zones', num: '1', title: 'Crypto Zones', short: 'Support & Resistance + Supply/Demand', cat: 'Price Action' },
   { id: 'smc', num: '2', title: 'SMC / ICT', short: 'Smart Money Concepts (OB, FVG, Liquidity)', cat: 'Price Action' },
   { id: 'patterns', num: '3', title: 'Patterns', short: 'Candlestick & Chart Patterns', cat: 'Price Action' },

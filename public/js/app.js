@@ -1,5 +1,6 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
 import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus } from './api.js';
+import { renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
@@ -54,6 +55,7 @@ const state = {
   route: 'home',
   pair: (PAIR_RE.test(String(lsGet('ca_pair') || '').toUpperCase()) ? String(lsGet('ca_pair')).toUpperCase() : 'BTCUSDT'),
   tf: lsGet('ca_tf') || '4H',
+  caTf: lsGet('ca_ca_tf') || '1H',
   topMode: (['hot', 'gainers', 'losers', 'volume'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
   kzTz: lsGet('ca_kztz') || 'SLST',
   watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
@@ -182,7 +184,7 @@ function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;
-    if (state.route === 'scanner' || state.route === 'backtest') return;
+    if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis') return;
     loadAndRender();
   });
 }
@@ -573,7 +575,8 @@ async function loadAndRender() {
   }
 
   const coin = getCoinByPair(state.pair);
-  const klineRes = await fetchCandles(state.pair, state.tf, state.route === 'backtest' ? 1000 : 250);
+  const activeTf = state.route === 'chart-analysis' ? state.caTf : state.tf;
+  const klineRes = await fetchCandles(state.pair, activeTf, state.route === 'backtest' ? 1000 : (state.route === 'chart-analysis' ? 300 : 250));
   state.candles = klineRes.candles;
   state.isLive = klineRes.isLive;
   state.isStale = !!klineRes.isStale;
@@ -721,7 +724,22 @@ function renderCurrentView() {
   const candles = state.candles;
   const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
 
-  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf');
+  if (state.route !== 'chart-analysis') destroyChartAnalysis();
+  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf' || state.route === 'chart-analysis');
+
+  if (state.route === 'chart-analysis') {
+    appEl.innerHTML = renderChartAnalysisPage({ coin, tf: state.caTf, ...meta });
+    bindViewEvents();
+    appEl.querySelectorAll('[data-ca-tf]').forEach(btn => btn.addEventListener('click', () => {
+      const nextTf = btn.dataset.caTf;
+      if (!nextTf || nextTf === state.caTf) return;
+      state.caTf = nextTf;
+      lsSet('ca_ca_tf', nextTf);
+      loadAndRender();
+    }));
+    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, showToast });
+    return;
+  }
 
   if (state.route === 'mtf') {
     const md = state.mtfData && state.mtfData.pair === state.pair ? state.mtfData : null;
