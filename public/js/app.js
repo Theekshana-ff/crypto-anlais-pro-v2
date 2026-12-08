@@ -501,8 +501,8 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
   return ctx;
 }
 
-// Scan the hottest coins on the selected timeframes; keep the ones where every timeframe agrees. Runs in the background.
-const ALIGN_COINS = 12, ALIGN_TTL = 5 * 60 * 1000;
+// Scan the 25 hottest coins on the selected timeframes; keep the ones where every timeframe agrees. Runs in the background.
+const ALIGN_COINS = 25, ALIGN_TTL = 5 * 60 * 1000;
 async function runAlignScan(force = false) {
   const tfs = [...state.mtfTfs];
   const key = tfs.join(',');
