@@ -44,8 +44,11 @@ export const CA_TOOL_CATEGORIES = [
     ]
   },
   {
-    id: 'fib', title: 'Gann and Fibonacci (15)', color: '#f59e0b',
+    id: 'fib', title: 'Gann and Fibonacci (18)', color: '#f59e0b',
     items: [
+      { id: 'fib_retest', label: 'Fib retest + Golden pocket', pts: 2, color: '#f59e0b' },
+      { id: 'golden_pocket', label: 'Golden pocket zone', pts: 2, color: '#fbbf24' },
+      { id: 'auto_fib', label: 'Auto Fib (last swing)', mode: 'action' },
       { id: 'fib_retracement', label: 'Fib retracement', pts: 2, color: '#f59e0b' },
       { id: 'fib_extension', label: 'Fib extension', pts: 3, color: '#22c55e' },
       { id: 'fib_channel', label: 'Fib channel', pts: 3, color: '#eab308' },
@@ -158,6 +161,7 @@ function toolIconSvg(id) {
     case 'hline': case 'hray': return `<svg viewBox="0 0 24 24" ${s}><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2.2"/></svg>`;
     case 'vline': return `<svg viewBox="0 0 24 24" ${s}><line x1="12" y1="3" x2="12" y2="21"/><circle cx="12" cy="12" r="2.2"/></svg>`;
     case 'crossline': return `<svg viewBox="0 0 24 24" ${s}><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/></svg>`;
+    case 'fib_retest': case 'golden_pocket': case 'auto_fib': return `<svg viewBox="0 0 24 24" ${s}><line x1="4" y1="5" x2="20" y2="5"/><rect x="4" y="10" width="16" height="4" fill="rgba(245,158,11,0.35)" stroke="#f59e0b"/><line x1="4" y1="19" x2="20" y2="19"/><path d="M9 17l3-3 3 3" /></svg>`;
     case 'fib_retracement': case 'fib_extension': case 'fib_channel': return `<svg viewBox="0 0 24 24" ${s}><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="7" cy="6" r="1.5"/><circle cx="17" cy="18" r="1.5"/></svg>`;
     case 'long_pos': return `<svg viewBox="0 0 24 24" ${s}><rect x="4" y="4" width="16" height="9" fill="rgba(34,197,94,0.25)" stroke="#22c55e"/><rect x="4" y="13" width="16" height="7" fill="rgba(239,68,68,0.25)" stroke="#ef4444"/></svg>`;
     case 'short_pos': return `<svg viewBox="0 0 24 24" ${s}><rect x="4" y="4" width="16" height="7" fill="rgba(239,68,68,0.25)" stroke="#ef4444"/><rect x="4" y="11" width="16" height="9" fill="rgba(34,197,94,0.25)" stroke="#22c55e"/></svg>`;
@@ -185,7 +189,18 @@ function toolIconSvg(id) {
   }
 }
 
-const LEFT_BAR_TOOLS = ['cursor', 'trendline', 'hline', 'fib_retracement', 'long_pos', 'rectangle', 'brush', 'text', 'more'];
+const LEFT_BAR_TOOLS = ['cursor', 'trendline', 'hline', 'fib_retest', 'fib_retracement', 'long_pos', 'rectangle', 'brush', 'text', 'more'];
+
+// Full screen is kept at module level so it survives a timeframe / coin re-render
+let caFs = false;
+export function isChartAnalysisFullscreen() { return caFs; }
+
+const HDR_ICONS = {
+  saved: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16l-8-4-8 4z"/></svg>',
+  set: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/></svg>',
+  img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>',
+  fs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>'
+};
 
 // Render HTML shell for the Chart Analysis page
 export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
@@ -194,15 +209,21 @@ export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
   const SEARCH_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`;
 
   return `
-    <div class="ca-shell" id="ca-shell">
+    <div class="ca-shell${caFs ? ' ca-fs' : ''}" id="ca-shell">
       <header class="ca-header">
         <div class="ca-header-left">
           <button class="menu-btn menu-btn-inline" data-action="open-drawer" aria-label="Open menu">${HAMBURGER_SVG}</button>
           <div class="ca-title">Chart Analysis</div>
         </div>
-        <div class="ca-live-pill ${isLive ? '' : 'offline'}" id="ca-live-pill">
-          <span class="ca-live-dot"></span>
-          <span id="ca-live-text">${isLive ? 'Live' : 'Offline'}</span>
+        <div class="ca-header-right">
+          <button type="button" class="ca-hdr-btn" id="ca-btn-saved" title="Saved analyses (all coins)" aria-label="Saved analyses">${HDR_ICONS.saved}</button>
+          <button type="button" class="ca-hdr-btn" id="ca-btn-chartset" title="Chart settings" aria-label="Chart settings">${HDR_ICONS.set}</button>
+          <button type="button" class="ca-hdr-btn" id="ca-btn-export" title="Download / share chart image" aria-label="Download or share chart image">${HDR_ICONS.img}</button>
+          <button type="button" class="ca-hdr-btn" id="ca-btn-fs" title="Full screen (F)" aria-label="Full screen">${HDR_ICONS.fs}</button>
+          <div class="ca-live-pill ${isLive ? '' : 'offline'}" id="ca-live-pill">
+            <span class="ca-live-dot"></span>
+            <span id="ca-live-text">${isLive ? 'Live' : 'Offline'}</span>
+          </div>
         </div>
       </header>
 
@@ -234,6 +255,7 @@ export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
         </div>
         <div class="ca-sel-bar hidden" id="ca-sel-bar">
           ${PALETTE.map(c => `<button type="button" class="ca-color-dot" style="background:${c}" data-ca-color="${c}" title="Color"></button>`).join('')}
+          <button type="button" class="ca-sel-btn" id="ca-sel-set" title="Line width, style, text">Style</button>
           <button type="button" class="ca-sel-btn" id="ca-sel-clone" title="Duplicate">Copy</button>
           <button type="button" class="ca-sel-btn danger" id="ca-sel-del" title="Delete">Delete</button>
         </div>
@@ -242,6 +264,7 @@ export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
           <button type="button" id="ca-finish-poly" style="display:none;background:rgba(34,197,94,0.25);color:#86efac;">Done</button>
           <button type="button" id="ca-cancel-draw">Cancel</button>
         </div>
+        <button type="button" class="ca-jump-latest hidden" id="ca-jump-latest" title="Back to latest candle">Latest ▸▸</button>
         <canvas id="ca-canvas" class="ca-canvas"></canvas>
       </section>
 
@@ -327,17 +350,70 @@ function calcVWAPFrom(candles, startIdx = 0) {
   return out;
 }
 
+function calcHeikinAshi(candles) {
+  const out = [];
+  for (let i = 0; i < candles.length; i++) {
+    const c = candles[i];
+    const close = (c.open + c.high + c.low + c.close) / 4;
+    const open = i === 0 ? (c.open + c.close) / 2 : (out[i - 1].open + out[i - 1].close) / 2;
+    out.push({ open, close, high: Math.max(c.high, open, close), low: Math.min(c.low, open, close) });
+  }
+  return out;
+}
+
 // ---- Active Chart Controller (one instance at a time) ----
 let activeCleanup = null;
-export function destroyChartAnalysis() {
+function runCleanup() {
   if (activeCleanup) {
     activeCleanup();
     activeCleanup = null;
   }
 }
+// Called when the person leaves the Chart Analysis page: also leaves full screen
+export function destroyChartAnalysis() {
+  runCleanup();
+  if (caFs) {
+    caFs = false;
+    document.body.classList.remove('ca-fs-lock');
+    if (document.fullscreenElement) { try { document.exitFullscreen().catch(() => {}); } catch (_) {} }
+  }
+}
 
-export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToast }) {
-  destroyChartAnalysis();
+// Saved-analysis index (all coins): { "BTCUSDT|1H": { pair, tf, count, updated, note, thumb } }
+const INDEX_KEY = 'ca_analysis_index_v1';
+const DRAW_KEY_RE = /^ca_drawings_([A-Z0-9]{2,20}USDT)_(1m|5m|15m|1H|4H|1D|1W)$/;
+function readIndex() {
+  try {
+    const o = JSON.parse(localStorage.getItem(INDEX_KEY) || 'null');
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  } catch (_) { return {}; }
+}
+function writeIndex(o) {
+  try { localStorage.setItem(INDEX_KEY, JSON.stringify(o)); return true; } catch (_) { return false; }
+}
+// Adds analyses saved by older versions (drawings exist but were never indexed)
+function syncIndexFromStorage() {
+  const idx = readIndex();
+  let changed = false;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      const m = k && DRAW_KEY_RE.exec(k);
+      if (!m) continue;
+      const key = `${m[1]}|${m[2]}`;
+      let n = 0;
+      try { const a = JSON.parse(localStorage.getItem(k) || '[]'); n = Array.isArray(a) ? a.length : 0; } catch (_) { n = 0; }
+      if (!n) { if (idx[key]) { delete idx[key]; changed = true; } continue; }
+      if (!idx[key]) { idx[key] = { pair: m[1], tf: m[2], count: n, updated: 0, note: '', thumb: '' }; changed = true; }
+      else if (idx[key].count !== n) { idx[key].count = n; changed = true; }
+    }
+  } catch (_) {}
+  if (changed) writeIndex(idx);
+  return idx;
+}
+
+export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToast, onOpenAnalysis }) {
+  runCleanup();
   const canvas = document.getElementById('ca-canvas');
   const stage = document.getElementById('ca-stage');
   const ohlcEl = document.getElementById('ca-ohlc');
@@ -346,11 +422,27 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
   const storageKey = `ca_drawings_${pair}_${tf}`;
   const indKey = 'ca_chart_indicators';
 
+  const prefKey = 'ca_chart_prefs_v1';
+  const loadPrefs = () => {
+    try {
+      const o = JSON.parse(localStorage.getItem(prefKey) || 'null');
+      const type = o && ['candles', 'hollow', 'ha', 'line', 'area'].includes(o.type) ? o.type : 'candles';
+      return { type, grid: !(o && o.grid === false) };
+    } catch (_) { return { type: 'candles', grid: true }; }
+  };
   const loadDrawings = () => {
     try {
       const raw = localStorage.getItem(storageKey);
       const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr : [];
+      if (!Array.isArray(arr)) return [];
+      // Points saved with a timestamp are placed by time, so they stay on the right candle after a reload
+      return arr.filter(d => d && Array.isArray(d.pts) && d.pts.length).map(d => ({
+        ...d,
+        pts: d.pts.filter(p => p && Number.isFinite(p.price)).map(p => {
+          const bi = barOfTime(p.t);
+          return { barIdx: bi == null ? p.barIdx : bi, price: p.price };
+        })
+      })).filter(d => d.pts.length);
     } catch (_) { return []; }
   };
   const loadInds = () => {
@@ -364,6 +456,26 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
   // Clone candles so live WebSocket ticks mutate cleanly
   const candles = (initialCandles || []).map(c => ({ ...c }));
   const stepMs = TF_MS[tf] || 3600000;
+
+  // Bar index <-> time (exact / fractional) so drawings can be saved by time
+  const timeOfBarExact = (b) => {
+    const n = candles.length;
+    if (!n) return Date.now();
+    if (b <= 0) return candles[0].time + b * stepMs;
+    if (b >= n - 1) return candles[n - 1].time + (b - (n - 1)) * stepMs;
+    const i = Math.floor(b), f = b - i;
+    return candles[i].time + f * (candles[i + 1].time - candles[i].time);
+  };
+  const barOfTime = (t) => {
+    const n = candles.length;
+    if (!n || !Number.isFinite(t)) return null;
+    if (t <= candles[0].time) return (t - candles[0].time) / stepMs;
+    if (t >= candles[n - 1].time) return (n - 1) + (t - candles[n - 1].time) / stepMs;
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (candles[mid].time <= t) lo = mid; else hi = mid; }
+    const span = candles[hi].time - candles[lo].time || stepMs;
+    return lo + (t - candles[lo].time) / span;
+  };
 
   // Viewport state: viewStart (float bar index at left edge), viewBars (number of bars visible)
   const st = {
@@ -382,6 +494,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     measureDraft: null, // temporary measure ruler
     selectedId: null,
     indicators: loadInds(),
+    prefs: loadPrefs(),
     pointer: null,      // { x, y, barIdx, price }
     dragMode: null,     // 'pan' | 'yscale' | 'handle' | 'move' | 'freehand'
     dragInfo: null,
@@ -395,9 +508,58 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     if (st.undoStack.length > 40) st.undoStack.shift();
   };
 
+  const serializeDrawings = () => st.drawings.map(d => ({
+    ...d,
+    pts: d.pts.map(p => ({ barIdx: p.barIdx, price: p.price, t: timeOfBarExact(p.barIdx) }))
+  }));
+
+  // Small preview image for the Saved analyses list
+  let thumbTimer = null;
+  let alive = true;
+  const makeThumb = () => {
+    if (!canvas.width || !canvas.height) return '';
+    try {
+      const w = 260, h = Math.max(90, Math.min(200, Math.round(w * canvas.height / canvas.width)));
+      const o = document.createElement('canvas');
+      o.width = w; o.height = h;
+      const c = o.getContext('2d');
+      c.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, w, h);
+      return o.toDataURL('image/jpeg', 0.55);
+    } catch (_) { return ''; }
+  };
+  const updateThumb = () => {
+    if (!alive) return;
+    const idx = readIndex();
+    const key = `${pair}|${tf}`;
+    if (!idx[key]) return;
+    const pp = st.pointer, sel = st.selectedId;
+    st.pointer = null; st.selectedId = null;
+    render();
+    const th = makeThumb();
+    st.pointer = pp; st.selectedId = sel;
+    render();
+    if (!th) return;
+    idx[key].thumb = th;
+    if (!writeIndex(idx)) { idx[key].thumb = ''; writeIndex(idx); }
+  };
+  const touchIndex = (thumbSoon) => {
+    const idx = readIndex();
+    const key = `${pair}|${tf}`;
+    if (!st.drawings.length) {
+      if (idx[key]) { delete idx[key]; writeIndex(idx); }
+      return;
+    }
+    const prev = idx[key] || {};
+    idx[key] = { pair, tf, count: st.drawings.length, updated: Date.now(), note: prev.note || '', thumb: prev.thumb || '' };
+    if (!writeIndex(idx)) { idx[key].thumb = ''; writeIndex(idx); }
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(updateThumb, thumbSoon ? 60 : 1800);
+  };
+
   const saveDrawings = (silent = false) => {
-    try { localStorage.setItem(storageKey, JSON.stringify(st.drawings)); } catch (_) {}
-    if (!silent && typeof showToast === 'function') showToast('Saved', `${st.drawings.length} drawing(s) saved for ${pair} ${tf}`);
+    try { localStorage.setItem(storageKey, JSON.stringify(serializeDrawings())); } catch (_) {}
+    touchIndex(!silent);
+    if (!silent && typeof showToast === 'function') showToast('Saved', `${st.drawings.length} drawing(s) saved for ${pair} ${tf}. Open the bookmark icon to see all saved analyses.`);
   };
 
   // Layout & Coordinate conversions
@@ -522,8 +684,44 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     ctx.restore();
   };
 
+  // Fib retest helper: where is the golden pocket (0.618-0.65) and has price come back to it?
+  const FIB_LEVELS_FULL = [0, 0.236, 0.382, 0.5, 0.618, 0.65, 0.786, 1];
+  const fibRetestInfo = (d) => {
+    const a = d.pts[0], b = d.pts[1] || d.pts[0];
+    const up = b.price > a.price;                 // swing went up, so the retest comes down into the zone
+    const diff = a.price - b.price;
+    const pa = (r) => b.price + diff * r;
+    const zHi = Math.max(pa(0.618), pa(0.65)), zLo = Math.min(pa(0.618), pa(0.65));
+    const lvl786 = pa(0.786), origin = a.price;
+    const endIdx = Math.max(0, Math.min(candles.length - 1, Math.round(Math.max(a.barIdx, b.barIdx))));
+    const events = [];
+    let inside = false, invalid = false;
+    for (let i = endIdx + 1; i < candles.length; i++) {
+      const c = candles[i];
+      if (up ? c.close < origin : c.close > origin) { invalid = true; break; }
+      const touch = c.low <= zHi && c.high >= zLo;
+      if (touch && !inside) events.push({ idx: i });
+      inside = touch;
+    }
+    const last = candles[candles.length - 1];
+    let status = 'Waiting';
+    if (invalid) status = 'Invalidated';
+    else if (events.length) {
+      if (up) status = last.close > zHi ? 'Held' : (last.close < lvl786 ? 'Broke 0.786' : 'In zone');
+      else status = last.close < zLo ? 'Held' : (last.close > lvl786 ? 'Broke 0.786' : 'In zone');
+    }
+    let distPct = null;
+    if (last && last.close > 0) {
+      if (last.close > zHi) distPct = ((last.close - zHi) / last.close) * 100;
+      else if (last.close < zLo) distPct = ((zLo - last.close) / last.close) * 100;
+      else distPct = 0;
+    }
+    return { up, zHi, zLo, events, status, invalid, distPct, count: events.length };
+  };
+
   const renderDrawing = (ctx, d, isSelected, isDraft) => {
     if (!d || !Array.isArray(d.pts) || !d.pts.length) return;
+    if (d.hidden && !isDraft) return;
     const col = d.color || '#3b82f6';
     const pts = d.pts.map(p => ({ x: xOfBar(p.barIdx), y: yOfPrice(p.price), barIdx: p.barIdx, price: p.price }));
     const p0 = pts[0], p1 = pts[1] || p0, p2 = pts[2] || p1;
@@ -535,8 +733,11 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
 
     ctx.strokeStyle = col;
     ctx.fillStyle = col;
-    ctx.lineWidth = isSelected ? 2.4 : 1.7;
+    const baseLw = Number(d.lw) > 0 ? Number(d.lw) : 1.7;
+    ctx.lineWidth = isSelected ? baseLw + 0.7 : baseLw;
     if (isDraft) ctx.setLineDash([4, 3]);
+    else if (d.dash === 'dashed') ctx.setLineDash([7, 5]);
+    else if (d.dash === 'dotted') ctx.setLineDash([2, 4]);
 
     const t = d.type;
 
@@ -646,6 +847,53 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
       }
       ctx.setLineDash([4, 4]); ctx.strokeStyle = col;
       ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    } else if (t === 'fib_retest' || t === 'golden_pocket') {
+      const full = t === 'fib_retest';
+      const priceAt = (r) => p1.price + (p0.price - p1.price) * r;
+      const xL = Math.min(p0.x, p1.x), xR = PAD.left + plotW;
+      const info = fibRetestInfo(d);
+      const yA = yOfPrice(priceAt(0.618)), yB = yOfPrice(priceAt(0.65));
+      const zTop = Math.min(yA, yB), zH = Math.max(3, Math.abs(yA - yB));
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+      ctx.fillRect(xL, zTop, xR - xL, zH);
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      const levels = full ? FIB_LEVELS_FULL : [0.618, 0.65];
+      ctx.setLineDash([]);
+      for (const r of levels) {
+        const gp = r === 0.618 || r === 0.65;
+        const y = yOfPrice(priceAt(r));
+        ctx.strokeStyle = gp ? '#f59e0b' : (r === 0.5 ? '#3b82f6' : (r === 0.786 ? '#a855f7' : col + 'aa'));
+        ctx.beginPath(); ctx.moveTo(xL, y); ctx.lineTo(xR, y); ctx.stroke();
+        ctx.fillStyle = gp ? '#fbbf24' : '#cbd5e1';
+        // labels stay on screen (clear of the left tool bar) even when the swing starts off screen
+        ctx.fillText(`${r} (${formatPrice(priceAt(r))})`, Math.max(xL, PAD.left + 62) + 4, r === 0.65 ? y + 11 : y - 3);
+      }
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = col;
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+      ctx.setLineDash([]);
+      info.events.forEach((ev, n) => {
+        const c = candles[ev.idx];
+        if (!c) return;
+        const x = xOfBar(ev.idx);
+        const y = yOfPrice(info.up ? c.low : c.high);
+        const dir = info.up ? 1 : -1;
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(x, y + dir * 4);
+        ctx.lineTo(x - 5, y + dir * 13);
+        ctx.lineTo(x + 5, y + dir * 13);
+        ctx.closePath(); ctx.fill();
+        ctx.font = '700 9.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`R${n + 1}`, x, y + dir * 24);
+      });
+      const stCol = info.status === 'Held' ? '#16a34a' : (info.status === 'Invalidated' || info.status === 'Broke 0.786' ? '#dc2626' : (info.status === 'In zone' ? '#d97706' : '#475569'));
+      let lbl;
+      if (info.status === 'Invalidated') lbl = 'Golden Pocket · Invalidated';
+      else if (info.status === 'Waiting') lbl = `Golden Pocket · Waiting${info.distPct != null ? ` · ${info.distPct.toFixed(1)}% away` : ''}`;
+      else lbl = `Golden Pocket · retested x${info.count} · ${info.status}`;
+      drawLabelPill(ctx, xR - 4, Math.max(PAD.top + 11, zTop - 26), lbl, stCol, '#ffffff', 'right');
     } else if (t === 'fib_extension') {
       const diff = p1.price - p0.price;
       const ratios = [0, 0.618, 1, 1.272, 1.618, 2.618];
@@ -905,6 +1153,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     if (st.hideDrawings) return null;
     for (let i = st.drawings.length - 1; i >= 0; i--) {
       const d = st.drawings[i];
+      if (d.hidden) continue;
       const pts = d.pts.map(p => ({ x: xOfBar(p.barIdx), y: yOfPrice(p.price) }));
       for (let h = 0; h < pts.length; h++) {
         if (Math.hypot(x - pts[h].x, y - pts[h].y) <= 11) return { drawing: d, handleIdx: h };
@@ -921,6 +1170,15 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
         const x1 = Math.min(pts[0].x, pts[1].x), x2 = Math.max(pts[0].x, pts[1].x);
         const y1 = Math.min(pts[0].y, pts[1].y), y2 = Math.max(pts[0].y, pts[1].y);
         if (x >= x1 - 6 && x <= x2 + 6 && y >= y1 - 6 && y <= y2 + 6) return { drawing: d, handleIdx: -1 };
+      } else if ((d.type === 'fib_retest' || d.type === 'golden_pocket') && pts.length >= 2) {
+        if (x >= Math.min(pts[0].x, pts[1].x) - 6) {
+          const rs = d.type === 'fib_retest' ? FIB_LEVELS_FULL : [0.618, 0.65];
+          for (const r of rs) {
+            const yy = yOfPrice(d.pts[1].price + (d.pts[0].price - d.pts[1].price) * r);
+            if (Math.abs(y - yy) <= 8) return { drawing: d, handleIdx: -1 };
+          }
+        }
+        if (distToSeg(x, y, pts[0].x, pts[0].y, pts[1].x, pts[1].y) <= 9) return { drawing: d, handleIdx: -1 };
       } else if (pts.length >= 2) {
         for (let k = 0; k < pts.length - 1; k++) {
           if (distToSeg(x, y, pts[k].x, pts[k].y, pts[k + 1].x, pts[k + 1].y) <= 9) return { drawing: d, handleIdx: -1 };
@@ -932,12 +1190,14 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     return null;
   };
 
+  const jumpBtn = document.getElementById('ca-jump-latest');
+
   // ---- Main Render Loop ----
   const render = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = stage.getBoundingClientRect();
-    W = Math.max(300, Math.floor(rect.width));
-    H = Math.max(380, Math.floor(rect.height));
+    W = Math.max(280, Math.floor(rect.width));
+    H = Math.max(200, Math.floor(rect.height));
     if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
       canvas.width = Math.floor(W * dpr);
       canvas.height = Math.floor(H * dpr);
@@ -958,7 +1218,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     const rows = 6;
     for (let i = 0; i <= rows; i++) {
       const y = PAD.top + (plotH / rows) * i;
-      ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(PAD.left + plotW, y); ctx.stroke();
+      if (st.prefs.grid) { ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(PAD.left + plotW, y); ctx.stroke(); }
       const pr = priceHi - ((priceHi - priceLo) / rows) * i;
       ctx.fillStyle = '#94a3b8';
       ctx.font = '600 10.5px Inter, sans-serif';
@@ -972,7 +1232,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
       const b = startBar + (st.viewBars / (vCols + 1)) * i;
       const x = xOfBar(b);
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-      ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + plotH); ctx.stroke();
+      if (st.prefs.grid) { ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + plotH); ctx.stroke(); }
       ctx.fillStyle = '#94a3b8';
       ctx.font = '600 10px Inter, sans-serif';
       ctx.textAlign = 'center';
@@ -1029,22 +1289,51 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     if (st.indicators.ema200) drawSeries(calcEMA(candles, 200), '#a855f7', 1.8);
     if (st.indicators.vwap) drawSeries(calcVWAPFrom(candles, Math.max(0, candles.length - 120)), '#ec4899', 1.5, [3, 3]);
 
-    // Candles
-    for (let i = i0; i <= i1; i++) {
-      const c = candles[i];
-      if (!c) continue;
-      const x = xOfBar(i);
-      const up = c.close >= c.open;
-      const col = up ? '#22c55e' : '#ef4444';
-      ctx.strokeStyle = col;
-      ctx.fillStyle = col;
-      ctx.lineWidth = 1.3;
+    // Price series (candles / hollow / Heikin Ashi / line / area)
+    const ctype = st.prefs.type;
+    if (ctype === 'line' || ctype === 'area') {
       ctx.beginPath();
-      ctx.moveTo(x, yOfPrice(c.high));
-      ctx.lineTo(x, yOfPrice(c.low));
-      ctx.stroke();
-      const yO = yOfPrice(c.open), yC = yOfPrice(c.close);
-      ctx.fillRect(x - cw / 2, Math.min(yO, yC), cw, Math.max(1.5, Math.abs(yC - yO)));
+      let started = false, firstX = 0, lastX = 0;
+      for (let i = i0; i <= i1; i++) {
+        const c = candles[i];
+        if (!c) continue;
+        const x = xOfBar(i), y = yOfPrice(c.close);
+        if (!started) { ctx.moveTo(x, y); firstX = x; started = true; } else ctx.lineTo(x, y);
+        lastX = x;
+      }
+      if (started) {
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.stroke();
+        if (ctype === 'area') {
+          ctx.lineTo(lastX, PAD.top + plotH); ctx.lineTo(firstX, PAD.top + plotH); ctx.closePath();
+          const g = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + plotH);
+          g.addColorStop(0, 'rgba(56,189,248,0.32)'); g.addColorStop(1, 'rgba(56,189,248,0.02)');
+          ctx.fillStyle = g; ctx.fill();
+        }
+      }
+    } else {
+      const ha = ctype === 'ha' ? calcHeikinAshi(candles) : null;
+      for (let i = i0; i <= i1; i++) {
+        const raw = candles[i];
+        if (!raw) continue;
+        const c = ha ? ha[i] : raw;
+        const x = xOfBar(i);
+        const up = c.close >= c.open;
+        const col = up ? '#22c55e' : '#ef4444';
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(x, yOfPrice(c.high));
+        ctx.lineTo(x, yOfPrice(c.low));
+        ctx.stroke();
+        const yO = yOfPrice(c.open), yC = yOfPrice(c.close);
+        const top = Math.min(yO, yC), bh = Math.max(1.5, Math.abs(yC - yO));
+        if (ctype === 'hollow' && up) {
+          ctx.strokeRect(x - cw / 2 + 0.5, top, Math.max(1, cw - 1), bh);
+        } else {
+          ctx.fillRect(x - cw / 2, top, cw, bh);
+        }
+      }
     }
     ctx.restore();
 
@@ -1106,6 +1395,9 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
       drawLabelPill(ctx, PAD.left + plotW + 2, y, formatPrice(priceOfY(y)), '#334155', '#f8fafc');
       drawLabelPill(ctx, x, H - 12, fmtAxisTime(timeOfBar(barOfX(x))), '#334155', '#f8fafc', 'center');
     }
+
+    // "Latest" button when the chart is scrolled away from the newest candle
+    if (jumpBtn) jumpBtn.classList.toggle('hidden', st.viewEnd >= candles.length + 2 && Math.abs(st.yPan) < 1e-9 && st.yZoom === 1);
   };
 
   // ---- UI Sync Helpers ----
@@ -1131,6 +1423,64 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     else selBar.classList.add('hidden');
   };
 
+  // Auto Fib: finds the last swing (fractal high / low) and draws Fib retest + Golden pocket on it
+  const findLastSwing = (k) => {
+    const n = candles.length;
+    let hi = -1, lo = -1;
+    for (let i = n - 1 - k; i >= k && (hi < 0 || lo < 0); i--) {
+      const c = candles[i];
+      let isH = true, isL = true;
+      for (let j = i - k; j <= i + k; j++) {
+        if (j === i) continue;
+        if (candles[j].high >= c.high) isH = false;
+        if (candles[j].low <= c.low) isL = false;
+        if (!isH && !isL) break;
+      }
+      if (isH && hi < 0) hi = i;
+      if (isL && lo < 0) lo = i;
+    }
+    if (hi < 0 || lo < 0) return null;
+    const a = hi < lo ? { barIdx: hi, price: candles[hi].high } : { barIdx: lo, price: candles[lo].low };
+    const b = hi < lo ? { barIdx: lo, price: candles[lo].low } : { barIdx: hi, price: candles[hi].high };
+    const range = Math.abs(a.price - b.price) / Math.max(1e-12, Math.min(a.price, b.price)) * 100;
+    return { a, b, range };
+  };
+  const autoFib = () => {
+    if (candles.length < 40) { if (typeof showToast === 'function') showToast('Auto Fib', 'Not enough candles on this chart yet.'); return; }
+    let found = null;
+    for (const k of [5, 8, 12, 20]) {
+      const sw = findLastSwing(k);
+      if (sw) { found = sw; if (sw.range >= 1) break; }
+    }
+    if (!found) { if (typeof showToast === 'function') showToast('Auto Fib', 'No clear swing found. Draw it by hand with the Fib retest tool.'); return; }
+    pushUndo();
+    const d = { id: `d_${Date.now()}`, type: 'fib_retest', color: '#f59e0b', pts: [found.a, found.b] };
+    st.drawings.push(d);
+    st.selectedId = d.id;
+    st.tool = 'cursor';
+    saveDrawings(true);
+    syncUI(); render();
+    if (typeof showToast === 'function') showToast('Auto Fib', `Last swing ${found.b.price > found.a.price ? 'up' : 'down'} (${found.range.toFixed(1)}%) drawn. Drag the dots to adjust.`);
+  };
+
+  const undoLast = () => {
+    if (!st.undoStack.length) return;
+    st.drawings = JSON.parse(st.undoStack.pop());
+    st.selectedId = null;
+    saveDrawings(true);
+    syncUI(); render();
+  };
+  const deleteSelected = () => {
+    if (!st.selectedId) return;
+    const d = st.drawings.find(x => x.id === st.selectedId);
+    if (d && d.locked) { if (typeof showToast === 'function') showToast('Locked', 'Unlock it first (Style button or Layers).'); return; }
+    pushUndo();
+    st.drawings = st.drawings.filter(x => x.id !== st.selectedId);
+    st.selectedId = null;
+    saveDrawings(true);
+    syncUI(); render();
+  };
+
   const setTool = (id) => {
     const info = TOOL_MAP.get(id);
     if (!info) return;
@@ -1144,7 +1494,10 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     }
     if (info.mode === 'action') {
       if (id === 'remove_all') {
-        if (st.drawings.length) { pushUndo(); st.drawings = []; st.selectedId = null; saveDrawings(true); }
+        const keep = st.drawings.filter(d => d.locked);   // locked drawings stay
+        if (st.drawings.length > keep.length) { pushUndo(); st.drawings = keep; st.selectedId = null; saveDrawings(true); }
+      } else if (id === 'auto_fib') {
+        autoFib();
       } else if (id === 'zoom_in') {
         st.viewBars = Math.max(15, st.viewBars * 0.78);
       } else if (id === 'zoom_out') {
@@ -1203,7 +1556,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
 
     if (st.tool === 'eraser') {
       const hit = hitTestDrawing(x, y);
-      if (hit && !st.lockAll) {
+      if (hit && !st.lockAll && !hit.drawing.locked) {
         pushUndo();
         st.drawings = st.drawings.filter(d => d.id !== hit.drawing.id);
         if (st.selectedId === hit.drawing.id) st.selectedId = null;
@@ -1217,7 +1570,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
       const hit = hitTestDrawing(x, y);
       if (hit) {
         st.selectedId = hit.drawing.id;
-        if (!st.lockAll) {
+        if (!st.lockAll && !hit.drawing.locked) {
           pushUndo();
           st.dragMode = hit.handleIdx >= 0 ? 'handle' : 'move';
           st.dragInfo = {
@@ -1377,7 +1730,9 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     render();
   };
 
-  const onDblClick = () => {
+  const onDblClick = (ev) => {
+    const lp = getLocalPos(ev);
+    if (lp.x > PAD.left + plotW) { st.yZoom = 1; st.yPan = 0; render(); return; }   // double tap price axis = reset scale
     if (st.draft && TOOL_MAP.get(st.tool)?.mode === 'poly' && st.draft.pts.length >= 3) {
       st.draft.pts.pop();
       finishDrawing(st.draft);
@@ -1456,19 +1811,256 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     } else {
       sheetBody.innerHTML = `<div class="ca-list">${st.drawings.slice().reverse().map(d => {
         const name = TOOL_MAP.get(d.type)?.label || d.type;
+        const id = escapeHtml(d.id);
         return `<div class="ca-list-row">
-          <span style="display:flex;align-items:center;gap:8px;"><span style="width:10px;height:10px;border-radius:50%;background:${d.color || '#3b82f6'}"></span><b>${escapeHtml(name)}</b>${d.text ? ` · ${escapeHtml(d.text)}` : ''}</span>
-          <button type="button" class="ca-toggle-btn danger" data-del-draw="${escapeHtml(d.id)}">Delete</button>
+          <span style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:0 0 10px;width:10px;height:10px;border-radius:50%;background:${escapeHtml(d.color || '#3b82f6')}"></span><b>${escapeHtml(name)}</b>${d.text ? ` · ${escapeHtml(d.text)}` : ''}</span>
+          <span class="ca-row-actions">
+            <button type="button" class="ca-toggle-btn ${d.hidden ? '' : 'on'}" data-hide-draw="${id}">${d.hidden ? 'Hidden' : 'Shown'}</button>
+            <button type="button" class="ca-toggle-btn ${d.locked ? 'on' : ''}" data-lock-draw="${id}">${d.locked ? 'Locked' : 'Lock'}</button>
+            <button type="button" class="ca-toggle-btn danger" data-del-draw="${id}">Delete</button>
+          </span>
         </div>`;
       }).join('')}</div>`;
+      sheetBody.querySelectorAll('[data-hide-draw]').forEach(b => b.addEventListener('click', () => {
+        const d = st.drawings.find(x => x.id === b.dataset.hideDraw);
+        if (!d) return;
+        d.hidden = !d.hidden;
+        if (d.hidden && st.selectedId === d.id) st.selectedId = null;
+        saveDrawings(true); openLayersSheet(); syncUI(); render();
+      }));
+      sheetBody.querySelectorAll('[data-lock-draw]').forEach(b => b.addEventListener('click', () => {
+        const d = st.drawings.find(x => x.id === b.dataset.lockDraw);
+        if (!d) return;
+        d.locked = !d.locked;
+        saveDrawings(true); openLayersSheet(); render();
+      }));
       sheetBody.querySelectorAll('[data-del-draw]').forEach(b => b.addEventListener('click', () => {
+        const d = st.drawings.find(x => x.id === b.dataset.delDraw);
+        if (d && d.locked) { if (typeof showToast === 'function') showToast('Locked', 'Unlock it first.'); return; }
         pushUndo();
-        st.drawings = st.drawings.filter(d => d.id !== b.dataset.delDraw);
+        st.drawings = st.drawings.filter(x => x.id !== b.dataset.delDraw);
         if (st.selectedId === b.dataset.delDraw) st.selectedId = null;
         saveDrawings(true);
         openLayersSheet(); syncUI(); render();
       }));
     }
+    backdrop.classList.remove('hidden');
+  };
+
+  // ---- Style sheet for the selected drawing (width, line style, text, lock) ----
+  const openStyleSheet = () => {
+    const d = st.drawings.find(x => x.id === st.selectedId);
+    if (!d) return;
+    const name = TOOL_MAP.get(d.type)?.label || d.type;
+    sheetTitle.textContent = `Style: ${name}`;
+    const lw = Number(d.lw) > 0 ? Number(d.lw) : 1.7;
+    const dash = d.dash || 'solid';
+    const hasText = d.text !== undefined || !!TOOL_MAP.get(d.type)?.prompt;
+    sheetBody.innerHTML = `<div class="ca-list">
+      <div class="ca-list-row"><span>Line width</span><span class="ca-row-actions">${[1, 2, 3, 4].map(w => `<button type="button" class="ca-toggle-btn ${Math.round(lw) === w ? 'on' : ''}" data-st-lw="${w}">${w}</button>`).join('')}</span></div>
+      <div class="ca-list-row"><span>Line style</span><span class="ca-row-actions">${['solid', 'dashed', 'dotted'].map(x => `<button type="button" class="ca-toggle-btn ${dash === x ? 'on' : ''}" data-st-dash="${x}">${x}</button>`).join('')}</span></div>
+      ${hasText ? `<div class="ca-list-row"><span>Text: ${escapeHtml(d.text || '(none)')}</span><button type="button" class="ca-toggle-btn" id="ca-st-text">Edit</button></div>` : ''}
+      <div class="ca-list-row"><span>Lock this drawing</span><button type="button" class="ca-toggle-btn ${d.locked ? 'on' : ''}" id="ca-st-lock">${d.locked ? 'Locked' : 'Unlocked'}</button></div>
+      <div style="font-size:11.5px;color:#94a3b8;padding:2px 4px;">Width and style apply to line based tools. Fib levels keep their own colours.</div>
+    </div>`;
+    sheetBody.querySelectorAll('[data-st-lw]').forEach(b => b.addEventListener('click', () => {
+      pushUndo(); d.lw = Number(b.dataset.stLw); saveDrawings(true); openStyleSheet(); render();
+    }));
+    sheetBody.querySelectorAll('[data-st-dash]').forEach(b => b.addEventListener('click', () => {
+      pushUndo(); d.dash = b.dataset.stDash; saveDrawings(true); openStyleSheet(); render();
+    }));
+    document.getElementById('ca-st-text')?.addEventListener('click', () => {
+      const v = window.prompt('Text:', d.text || '');
+      if (v === null) return;
+      pushUndo(); d.text = v.slice(0, 200); saveDrawings(true); openStyleSheet(); render();
+    });
+    document.getElementById('ca-st-lock')?.addEventListener('click', () => {
+      d.locked = !d.locked; saveDrawings(true); openStyleSheet(); render();
+    });
+    backdrop.classList.remove('hidden');
+  };
+
+  // ---- Chart settings (chart type, grid, shortcuts) ----
+  const savePrefs = () => { try { localStorage.setItem(prefKey, JSON.stringify(st.prefs)); } catch (_) {} };
+  const openChartSettingsSheet = () => {
+    sheetTitle.textContent = 'Chart settings';
+    const types = [['candles', 'Candles'], ['hollow', 'Hollow'], ['ha', 'Heikin Ashi'], ['line', 'Line'], ['area', 'Area']];
+    sheetBody.innerHTML = `<div class="ca-list">
+      <div class="ca-cat-head"><span class="ca-cat-pill" style="background:#3b82f6"></span><span>Chart type</span></div>
+      <div class="ca-chip-row">${types.map(([id, label]) => `<button type="button" class="ca-toggle-btn ${st.prefs.type === id ? 'on' : ''}" data-ctype="${id}">${label}</button>`).join('')}</div>
+      <div class="ca-list-row"><span>Grid lines</span><button type="button" class="ca-toggle-btn ${st.prefs.grid ? 'on' : ''}" id="ca-set-grid">${st.prefs.grid ? 'ON' : 'OFF'}</button></div>
+      <div class="ca-cat-head"><span class="ca-cat-pill" style="background:#22c55e"></span><span>Shortcuts (keyboard)</span></div>
+      <div class="ca-shortcuts">
+        <div><b>Alt+T</b> Trendline</div><div><b>Alt+H</b> Horizontal line</div>
+        <div><b>Alt+V</b> Vertical line</div><div><b>Alt+F</b> Fib retracement</div>
+        <div><b>Alt+G</b> Fib retest + Golden pocket</div><div><b>F</b> Full screen</div>
+        <div><b>Del</b> Delete selected</div><div><b>Ctrl+Z</b> Undo</div>
+        <div><b>Esc</b> Cancel / close</div><div>Double tap price axis: reset scale</div>
+      </div>
+    </div>`;
+    sheetBody.querySelectorAll('[data-ctype]').forEach(b => b.addEventListener('click', () => {
+      st.prefs.type = b.dataset.ctype; savePrefs(); openChartSettingsSheet(); render();
+    }));
+    document.getElementById('ca-set-grid')?.addEventListener('click', () => {
+      st.prefs.grid = !st.prefs.grid; savePrefs(); openChartSettingsSheet(); render();
+    });
+    backdrop.classList.remove('hidden');
+  };
+
+  // ---- Chart image: download / share (chart only, no buttons) ----
+  const buildExportCanvas = () => {
+    const pp = st.pointer, sel = st.selectedId;
+    st.pointer = null; st.selectedId = null;
+    render();
+    const sc = canvas.width / Math.max(1, W);
+    const headH = Math.round(44 * sc), footH = Math.round(24 * sc);
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = headH + canvas.height + footH;
+    const c = out.getContext('2d');
+    c.fillStyle = '#0b1220';
+    c.fillRect(0, 0, out.width, out.height);
+    c.drawImage(canvas, 0, headH);
+    c.textBaseline = 'middle';
+    c.textAlign = 'left';
+    c.fillStyle = '#f8fafc';
+    c.font = `800 ${Math.round(16 * sc)}px Inter, sans-serif`;
+    c.fillText(`${pair.replace(/USDT$/, '/USDT')} · ${tf} · Binance`, Math.round(12 * sc), Math.round(headH / 2));
+    const last = candles[candles.length - 1];
+    if (last) {
+      const chg = last.open > 0 ? ((last.close - last.open) / last.open) * 100 : 0;
+      c.textAlign = 'right';
+      c.fillStyle = last.close >= last.open ? '#22c55e' : '#ef4444';
+      c.font = `800 ${Math.round(15 * sc)}px Inter, sans-serif`;
+      c.fillText(`${formatPrice(last.close)}  (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)`, out.width - Math.round(12 * sc), Math.round(headH / 2));
+    }
+    c.fillStyle = '#64748b';
+    c.font = `600 ${Math.round(11 * sc)}px Inter, sans-serif`;
+    c.textAlign = 'left';
+    c.fillText('CryptoAnlais Pro', Math.round(12 * sc), headH + canvas.height + Math.round(footH / 2));
+    c.textAlign = 'right';
+    c.fillText(new Date().toLocaleString(), out.width - Math.round(12 * sc), headH + canvas.height + Math.round(footH / 2));
+    st.pointer = pp; st.selectedId = sel;
+    render();
+    return out;
+  };
+  const exportBlob = () => new Promise((resolve) => {
+    try { buildExportCanvas().toBlob((b) => resolve(b), 'image/png'); } catch (_) { resolve(null); }
+  });
+  const exportName = () => `${pair}_${tf}_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`;
+  const downloadBlob = (blob, name) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+  const toast = (t, b) => { if (typeof showToast === 'function') showToast(t, b); };
+
+  const openExportSheet = () => {
+    sheetTitle.textContent = 'Chart image';
+    const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+    const canCopy = typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function';
+    sheetBody.innerHTML = `<div class="ca-list">
+      <div style="font-size:12.5px;color:#94a3b8;padding:0 2px 4px;">Only the chart with your drawings is saved (no buttons). Pair, timeframe, price and time are added on top.</div>
+      <button type="button" class="ca-big-btn" id="ca-ex-dl">Download PNG</button>
+      ${canShare ? '<button type="button" class="ca-big-btn alt" id="ca-ex-share">Share image</button>' : ''}
+      ${canCopy ? '<button type="button" class="ca-big-btn alt" id="ca-ex-copy">Copy image</button>' : ''}
+    </div>`;
+    document.getElementById('ca-ex-dl')?.addEventListener('click', async () => {
+      const blob = await exportBlob();
+      if (!blob) { toast('Image', 'Could not build the image.'); return; }
+      downloadBlob(blob, exportName());
+      toast('Downloaded', exportName());
+      closeSheet();
+    });
+    document.getElementById('ca-ex-share')?.addEventListener('click', async () => {
+      const blob = await exportBlob();
+      if (!blob) { toast('Image', 'Could not build the image.'); return; }
+      const file = new File([blob], exportName(), { type: 'image/png' });
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: `${pair} ${tf} analysis` });
+        } else {
+          downloadBlob(blob, exportName());
+          toast('Share', 'Sharing files is not supported here, so the image was downloaded.');
+        }
+        closeSheet();
+      } catch (e) {
+        if (!e || e.name !== 'AbortError') toast('Share', 'Share failed. Try Download PNG.');
+      }
+    });
+    document.getElementById('ca-ex-copy')?.addEventListener('click', async () => {
+      const blob = await exportBlob();
+      if (!blob) { toast('Image', 'Could not build the image.'); return; }
+      try {
+        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+        toast('Copied', 'Chart image copied to clipboard.');
+        closeSheet();
+      } catch (_) { toast('Copy', 'Copy was blocked. Use Download PNG.'); }
+    });
+    backdrop.classList.remove('hidden');
+  };
+
+  // ---- Saved analyses (every coin / timeframe you drew on) ----
+  const fmtSavedDate = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'saved earlier');
+  const safeThumb = (t) => (typeof t === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(t) ? t : '');
+  const openSavedSheet = () => {
+    sheetTitle.textContent = 'Saved analyses';
+    const idx = syncIndexFromStorage();
+    const rows = Object.values(idx)
+      .filter(r => r && /^[A-Z0-9]{2,20}USDT$/.test(r.pair || '') && CA_TIMEFRAMES.includes(r.tf))
+      .sort((x, y) => (y.updated || 0) - (x.updated || 0));
+    if (!rows.length) {
+      sheetBody.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">No saved analysis yet. Draw something on any coin and it is saved here automatically.</div>';
+    } else {
+      sheetBody.innerHTML = `<div class="ca-list">${rows.map(r => {
+        const cur = r.pair === pair && r.tf === tf;
+        const key = escapeHtml(`${r.pair}|${r.tf}`);
+        const th = safeThumb(r.thumb);
+        return `<div class="ca-saved-row ${cur ? 'current' : ''}">
+          <div class="ca-saved-thumb">${th ? `<img src="${th}" alt="" />` : '<span>No preview</span>'}</div>
+          <div class="ca-saved-info">
+            <div class="ca-saved-title"><b>${escapeHtml(r.pair.replace(/USDT$/, '/USDT'))}</b> · ${escapeHtml(r.tf)}${cur ? ' <span class="ca-pill">open now</span>' : ''}</div>
+            <div class="ca-saved-meta">${Number(r.count) || 0} drawing(s) · ${escapeHtml(fmtSavedDate(r.updated))}</div>
+            ${r.note ? `<div class="ca-saved-note">${escapeHtml(String(r.note).slice(0, 140))}</div>` : ''}
+            <div class="ca-saved-actions">
+              <button type="button" class="ca-toggle-btn on" data-sav-open="${key}">${cur ? 'Close' : 'Open'}</button>
+              <button type="button" class="ca-toggle-btn" data-sav-note="${key}">Note</button>
+              <button type="button" class="ca-toggle-btn danger" data-sav-del="${key}">Delete</button>
+            </div>
+          </div>
+        </div>`;
+      }).join('')}</div>`;
+    }
+    const parseKey = (k) => { const [pr, tfx] = String(k).split('|'); return { pr, tfx }; };
+    sheetBody.querySelectorAll('[data-sav-open]').forEach(b => b.addEventListener('click', () => {
+      const { pr, tfx } = parseKey(b.dataset.savOpen);
+      closeSheet();
+      if (pr === pair && tfx === tf) return;
+      if (typeof onOpenAnalysis === 'function') onOpenAnalysis({ pair: pr, tf: tfx });
+    }));
+    sheetBody.querySelectorAll('[data-sav-note]').forEach(b => b.addEventListener('click', () => {
+      const { pr, tfx } = parseKey(b.dataset.savNote);
+      const all = readIndex();
+      const row = all[`${pr}|${tfx}`];
+      if (!row) return;
+      const v = window.prompt('Note for this analysis:', row.note || '');
+      if (v === null) return;
+      row.note = v.slice(0, 140);
+      writeIndex(all);
+      openSavedSheet();
+    }));
+    sheetBody.querySelectorAll('[data-sav-del]').forEach(b => b.addEventListener('click', () => {
+      const { pr, tfx } = parseKey(b.dataset.savDel);
+      if (!window.confirm(`Delete saved analysis ${pr.replace(/USDT$/, '/USDT')} ${tfx}?`)) return;
+      try { localStorage.removeItem(`ca_drawings_${pr}_${tfx}`); } catch (_) {}
+      const all = readIndex();
+      delete all[`${pr}|${tfx}`];
+      writeIndex(all);
+      if (pr === pair && tfx === tf) { st.drawings = []; st.selectedId = null; st.undoStack = []; syncUI(); render(); }
+      openSavedSheet();
+    }));
     backdrop.classList.remove('hidden');
   };
 
@@ -1482,12 +2074,16 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
   document.getElementById('ca-btn-ind')?.addEventListener('click', openIndSheet);
   document.getElementById('ca-btn-layers')?.addEventListener('click', openLayersSheet);
   document.getElementById('ca-btn-save')?.addEventListener('click', () => saveDrawings(false));
-  document.getElementById('ca-btn-undo')?.addEventListener('click', () => {
-    if (!st.undoStack.length) return;
-    st.drawings = JSON.parse(st.undoStack.pop());
-    st.selectedId = null;
-    saveDrawings(true);
-    syncUI(); render();
+  document.getElementById('ca-btn-undo')?.addEventListener('click', undoLast);
+  document.getElementById('ca-btn-saved')?.addEventListener('click', openSavedSheet);
+  document.getElementById('ca-btn-chartset')?.addEventListener('click', openChartSettingsSheet);
+  document.getElementById('ca-btn-export')?.addEventListener('click', openExportSheet);
+  document.getElementById('ca-btn-fs')?.addEventListener('click', () => setFullscreen(!caFs));
+  document.getElementById('ca-sel-set')?.addEventListener('click', openStyleSheet);
+  jumpBtn?.addEventListener('click', () => {
+    st.viewEnd = candles.length + 10;
+    st.yPan = 0; st.yZoom = 1;
+    render();
   });
   document.getElementById('ca-cancel-draw')?.addEventListener('click', () => {
     st.draft = null; st.measureDraft = null; st.tool = 'cursor'; syncUI(); render();
@@ -1500,16 +2096,9 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
   });
   document.querySelectorAll('[data-ca-color]').forEach(b => b.addEventListener('click', () => {
     const d = st.drawings.find(x => x.id === st.selectedId);
-    if (d) { pushUndo(); d.color = b.dataset.caColor; saveDrawings(true); render(); }
+    if (d && !d.locked) { pushUndo(); d.color = b.dataset.caColor; saveDrawings(true); render(); }
   }));
-  document.getElementById('ca-sel-del')?.addEventListener('click', () => {
-    if (!st.selectedId) return;
-    pushUndo();
-    st.drawings = st.drawings.filter(x => x.id !== st.selectedId);
-    st.selectedId = null;
-    saveDrawings(true);
-    syncUI(); render();
-  });
+  document.getElementById('ca-sel-del')?.addEventListener('click', deleteSelected);
   document.getElementById('ca-sel-clone')?.addEventListener('click', () => {
     const d = st.drawings.find(x => x.id === st.selectedId);
     if (!d) return;
@@ -1535,8 +2124,12 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
       last.closeTime = k.closeTime;
     } else if (k.time > last.time) {
       candles.push({ ...k });
-      if (candles.length > 500) candles.shift();
-      else st.viewEnd += 1;
+      if (candles.length > 500) {
+        candles.shift();
+        // keep drawings on the same candle after the oldest one is dropped
+        for (const dr of st.drawings) for (const pt of dr.pts) pt.barIdx -= 1;
+        if (st.draft) for (const pt of st.draft.pts) pt.barIdx -= 1;
+      } else st.viewEnd += 1;
     }
     if (!st.pointer) updateOHLC(candles.length - 1);
     render();
@@ -1548,18 +2141,89 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
     }
   });
 
+  // ---- Full screen (CSS layout + native Fullscreen API where the browser allows it) ----
+  let nativeFs = false;
+  const syncFsBtn = () => {
+    const b = document.getElementById('ca-btn-fs');
+    if (b) { b.classList.toggle('active', caFs); b.title = caFs ? 'Exit full screen (F / Esc)' : 'Full screen (F)'; }
+  };
+  const setFullscreen = (on) => {
+    caFs = !!on;
+    document.getElementById('ca-shell')?.classList.toggle('ca-fs', caFs);
+    document.body.classList.toggle('ca-fs-lock', caFs);
+    const root = document.documentElement;
+    if (caFs) {
+      if (!document.fullscreenElement) {
+        try {
+          const req = root.requestFullscreen || root.webkitRequestFullscreen;
+          const pr = req ? req.call(root) : null;
+          if (pr && pr.then) pr.then(() => { nativeFs = true; }).catch(() => { nativeFs = false; });
+        } catch (_) { nativeFs = false; }
+      }
+    } else if (document.fullscreenElement) {
+      try { const pr = document.exitFullscreen(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+    }
+    syncFsBtn();
+    requestAnimationFrame(() => { render(); setTimeout(render, 150); });
+  };
+  const onFsChange = () => {
+    if (!document.fullscreenElement) {
+      const was = nativeFs;
+      nativeFs = false;
+      if (was && caFs) setFullscreen(false);     // the person pressed Esc / swiped out of native full screen
+    }
+  };
+  document.addEventListener('fullscreenchange', onFsChange);
+  if (caFs) document.body.classList.add('ca-fs-lock');
+  syncFsBtn();
+
+  // ---- Keyboard shortcuts ----
+  const ALT_TOOLS = { KeyT: 'trendline', KeyH: 'hline', KeyV: 'vline', KeyF: 'fib_retracement', KeyG: 'fib_retest' };
+  const onKey = (ev) => {
+    const tg = ev.target;
+    if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
+    if (!document.getElementById('ca-canvas')) return;
+    const sheetOpen = backdrop && !backdrop.classList.contains('hidden');
+    if (ev.key === 'Escape') {
+      if (sheetOpen) closeSheet();
+      else if (st.draft || st.measureDraft || st.tool !== 'cursor') { st.draft = null; st.measureDraft = null; setTool('cursor'); }
+      else if (caFs) setFullscreen(false);
+      return;
+    }
+    if (sheetOpen) return;
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undoLast(); return; }
+    if (ev.key === 'Delete' || ev.key === 'Backspace') {
+      if (st.selectedId) { ev.preventDefault(); deleteSelected(); }
+      return;
+    }
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && ALT_TOOLS[ev.code]) {
+      ev.preventDefault();
+      setTool(ALT_TOOLS[ev.code]);
+      return;
+    }
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === 'f') { setFullscreen(!caFs); }
+  };
+  window.addEventListener('keydown', onKey);
+
   // 1-second timer for live candle countdown
   const tickTimer = setInterval(render, 1000);
   const onResize = () => render();
   window.addEventListener('resize', onResize);
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => render()) : null;
+  if (ro) ro.observe(stage);
 
   updateOHLC(candles.length - 1);
   syncUI();
   requestAnimationFrame(render);
 
   activeCleanup = () => {
+    alive = false;
+    clearTimeout(thumbTimer);
     stopLiveWs();
     clearInterval(tickTimer);
+    if (ro) ro.disconnect();
+    document.removeEventListener('fullscreenchange', onFsChange);
+    window.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('mousemove', onPointerMove);
     window.removeEventListener('mouseup', onPointerUp);

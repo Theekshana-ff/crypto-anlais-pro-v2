@@ -316,6 +316,15 @@ async function selectCoin(pair) {
   await loadAndRender();
 }
 
+// Chart Analysis > Saved analyses: open another coin / timeframe with its drawings
+async function openSavedAnalysis({ pair, tf }) {
+  if (!PAIR_RE.test(String(pair || '')) || !['1m', '5m', '15m', '1H', '4H', '1D', '1W'].includes(tf)) return;
+  state.caTf = tf;
+  lsSet('ca_ca_tf', tf);
+  if (pair !== state.pair) await selectCoin(pair);
+  else await loadAndRender();
+}
+
 async function selectTimeframe(tf) {
   if (!['5m', '15m', '1H', '4H', '1D'].includes(tf)) return;
   state.tf = tf;
@@ -737,7 +746,7 @@ function renderCurrentView() {
       lsSet('ca_ca_tf', nextTf);
       loadAndRender();
     }));
-    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, showToast });
+    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, showToast, onOpenAnalysis: openSavedAnalysis });
     return;
   }
 
