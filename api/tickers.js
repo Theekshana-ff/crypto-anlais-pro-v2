@@ -29,10 +29,13 @@ module.exports = async function handler(req, res) {
     'https://api1.binance.com/api/v3/ticker/24hr'
   ];
 
+  const deadline = Date.now() + 8500;
   for (const u of urls) {
     for (let attempt = 0; attempt <= 1; attempt++) {
+      const left = deadline - Date.now();
+      if (left < 800) break;
       try {
-        const data = await fetchWithTimeout(u, 7000);
+        const data = await fetchWithTimeout(u, Math.min(4000, left));
         if (Array.isArray(data) && data.length > 50) {
           const usdt = data
             .filter(t => t && typeof t.symbol === 'string' && SYMBOL_REGEX.test(t.symbol))

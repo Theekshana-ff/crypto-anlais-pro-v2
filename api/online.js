@@ -41,7 +41,7 @@ async function countWithRedis(cfg, id, now) {
 }
 
 function countInMemory(id, now) {
-  if (id) memory.set(id, now);
+  if (id && (memory.size < 5000 || memory.has(id))) memory.set(id, now);
   for (const [k, t] of memory.entries()) {
     if (now - t > WINDOW_MS) memory.delete(k);
   }

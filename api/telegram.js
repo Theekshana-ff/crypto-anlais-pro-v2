@@ -3,6 +3,8 @@
 //     - If token + chatId are sent they are used (per-browser credentials).
 //     - Otherwise the server uses the Vercel env vars TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
 //   GET  /api/telegram?status=1  -> { ok, envConfigured }  (never returns the token or chat id)
+const crypto = require('crypto');
+const sha = (v) => crypto.createHash('sha256').update(String(v || '')).digest();
 const TOKEN_RE = /^[0-9]{6,15}:[A-Za-z0-9_-]{20,60}$/;
 const CHAT_RE = /^-?[0-9]{4,20}$/;
 
@@ -57,6 +59,11 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ ok: false, error: 'No Telegram credentials: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel, or save them in the app' });
     }
     if (foreignOrigin(req)) return res.status(403).json({ ok: false, error: 'Origin not allowed' });
+    // Env credentials need the owner's secret. Wrong guesses count against the per-minute limit.
+    if (limited(req)) return res.status(429).json({ ok: false, error: 'Too many alerts, try again in a minute' });
+    const secret = String(process.env.TELEGRAM_ALERT_KEY || '').trim();
+    if (!secret) return res.status(403).json({ ok: false, error: 'Set TELEGRAM_ALERT_KEY on the server to use its Telegram credentials' });
+    if (!crypto.timingSafeEqual(sha(String(body.key || '').trim()), sha(secret))) return res.status(403).json({ ok: false, error: 'Wrong or missing Alert Key' });
     envSends = envSends.filter((ts) => Date.now() - ts < 3600000);
     if (envSends.length >= 60) return res.status(429).json({ ok: false, error: 'Hourly alert limit reached' });
     envSends.push(Date.now());
