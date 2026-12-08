@@ -2016,7 +2016,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
            data-entry="${fcPlan.entryPrice}" data-stop="${fcPlan.stopLoss}" data-tp1="${fcPlan.tp1 ?? ''}" data-tp2="${fcPlan.tp2 ?? ''}" data-tp3="${fcPlan.tp3 ?? ''}" data-base="${escapeHtml(coin.base)}">
         <b>🧮 Risk calculator</b>
         <div class="mtf-dim" style="font-size:11.5px;margin:2px 0 8px;">Stop Loss එකට වදින්න ඕන නම් ඔයාට නැති වෙන්නේ කොච්චරද කියලා තීරණය කරන්න. ඒකෙන් position size එක ගණන් වෙනවා.</div>
-        <div class="calc-grid">
+        <div class="calc-grid rc-grid">
           <div class="calc-field"><label for="fc-acct">Account (USDT)</label><input id="fc-acct" type="number" inputmode="decimal" min="0" step="any" value="1000" /></div>
           <div class="calc-field"><label for="fc-riskpct">Risk per trade (%)</label><input id="fc-riskpct" type="number" inputmode="decimal" min="0" max="100" step="any" value="1" /></div>
         </div>
@@ -2088,7 +2088,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
         ${pl.status ? `<div style="font-size:12.5px;margin-top:6px;">${escapeHtml(pl.status)}</div>` : ''}` : '';
     const waitPart = !pl && sg.blockers.length ? `
         <div style="font-size:12.5px;margin-top:6px;">තවම මේවා සමත් නෑ:</div>
-        <ul style="margin:4px 0 0 18px;padding:0;font-size:12.5px;line-height:1.5;">${sg.blockers.slice(0, 4).map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>` : '';
+        <ul style="margin:4px 0 0 18px;padding:0;font-size:12.5px;line-height:1.5;">${sg.blockers.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>` : '';
     signalHtml = `
       <div style="background:${SG.bg};color:${SG.fg};border-radius:14px;padding:12px 14px;margin-top:6px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">

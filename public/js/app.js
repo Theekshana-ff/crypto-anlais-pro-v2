@@ -44,8 +44,8 @@ function loadJsonLS(key, fallback) {
 }
 
 function loadMtfLayers() {
-  const base = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, forecast: true, plan: true };
-  const saved = loadJsonLS('ca_mtf_layers', null);
+  const base = { bos: true, choch: false, ob: false, fvg: false, ote: false, gp: false, fib: false, liq: false, forecast: false, plan: true };
+  const saved = loadJsonLS('ca_mtf_layers_v2', null);
   if (saved && typeof saved === 'object') for (const k of Object.keys(base)) if (typeof saved[k] === 'boolean') base[k] = saved[k];
   return base;
 }
@@ -1080,7 +1080,7 @@ function bindViewEvents() {
     const id = btn.dataset.mtfLayer;
     if (!MTF_CHART_LAYERS.some(l => l.id === id)) return;
     state.mtfLayers = { ...state.mtfLayers, [id]: !state.mtfLayers[id] };
-    lsSet('ca_mtf_layers', JSON.stringify(state.mtfLayers));
+    lsSet('ca_mtf_layers_v2', JSON.stringify(state.mtfLayers));
     keepScroll(renderCurrentView);
   }));
   appEl.querySelectorAll('[data-mtf-plan-cell]').forEach(btn => btn.addEventListener('click', () => {

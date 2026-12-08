@@ -1038,18 +1038,6 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     const arrow = fcRow.bias === 'Bullish' ? '▲' : (fcRow.bias === 'Bearish' ? '▼' : '↔');
     text(`🔮 ${arrow} Up ${Math.round(fcRow.upProb * 100)}% · Down ${Math.round(fcRow.downProb * 100)}%`, right - 4, pad.top + 24, `rgb(${tone})`, 10, 800, 'right');
     text(`next ${fcRow.horizonLabel}`, right - 4, pad.top + 36, '#64748b', 9, 600, 'right');
-    // BUY / SELL / WATCH / WAIT badge (same verdict as the forecast card)
-    if (fcSignal && fcSignal.action) {
-      const col = { BUY: '#15803d', SELL: '#b91c1c', WATCH: '#b45309', WAIT: '#64748b' }[fcSignal.action] || '#64748b';
-      const where = (fcSignal.action === 'BUY' || fcSignal.action === 'SELL') && fcSignal.tf ? ` · ${String(fcSignal.tf).toUpperCase()}${fcSignal.grade ? ' ' + fcSignal.grade : ''}` : '';
-      const label = `${fcSignal.action === 'BUY' ? '▲ ' : (fcSignal.action === 'SELL' ? '▼ ' : '')}${fcSignal.action}${where}`;
-      ctx.font = '800 11px sans-serif';
-      const bw = ctx.measureText(label).width + 14, bx = right - 4 - bw, by = pad.top + 44;
-      ctx.fillStyle = col; ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(bx, by, bw, 18, 6); else ctx.rect(bx, by, bw, 18);
-      ctx.fill();
-      text(label, bx + bw / 2, by + 13, '#ffffff', 11, 800, 'center');
-    }
   }
 
   // Forecast Entry / SL / TP: compact ladder in the forecast zone (right of the newest candle)
