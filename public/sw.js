@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.13.0';
+const CACHE_NAME = 'cryptoanlais-v2.20.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -20,7 +20,10 @@ const STATIC_ASSETS = [
   '/js/reliability.js',
   '/js/forecast.js',
   '/js/forecastlog.js',
-  '/js/alignscan.js'
+  '/js/alignscan.js',
+  '/journal.html',
+  '/js/journal.js',
+  '/js/events.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -53,6 +56,11 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const hit = await caches.match(event.request, { ignoreSearch: true });
+        if (hit) return hit;
+        if (event.request.mode === 'navigate') return caches.match('/index.html');
+        return Response.error();
+      })
   );
 });

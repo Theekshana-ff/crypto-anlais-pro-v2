@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="si"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trade Journal</title>
+<style>:root{color-scheme:light dark}body{font:15px system-ui;max-width:640px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;width:100%;box-sizing:border-box}form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.row{border-bottom:1px solid #8886;padding:8px 0;display:flex;justify-content:space-between;gap:8px}.row button{width:auto}</style>
+</head><body>
+<a href="/">← App</a><h2>📒 Trade Journal</h2>
+<form id="f">
+<input name="pair" placeholder="Pair (BTCUSDT)" required>
+<select name="side"><option>LONG</option><option>SHORT</option></select>
+<input name="entry" type="number" step="any" min="0" placeholder="Entry" required>
+<input name="sl" type="number" step="any" min="0" placeholder="Stop Loss" required>
+<input name="exit" type="number" step="any" min="0" placeholder="Exit" required>
+<input name="cost" type="number" step="any" min="0" value="0.1" title="Round trip cost %">
+<input name="note" placeholder="Note"><button>Add</button>
+</form>
+<p id="err"></p><h3 id="stats"></h3><div id="list"></div><button id="csv" type="button">CSV export</button>
+<h3>📊 Forecast live record</h3><div id="record"></div>
+<script type="module" src="/js/journal.js"></script>
+</body></html>
