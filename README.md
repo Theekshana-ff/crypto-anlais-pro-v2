@@ -1,4 +1,15 @@
-# CryptoAnlais Pro v2.20.0
+# CryptoAnlais Pro v2.21.0
+
+## v2.21.0: BUY / SELL / WATCH / WAIT signal
+- The forecast card now opens with one clear verdict. **BUY / SELL** appears only when all 8 gates pass; otherwise **WATCH** (leaning, but a gate holds it back) or **WAIT**. The card names every failed gate.
+- Gates: strong signal (6/7+ safety checks) · a trade plan proven on this coin's history · TP1 RR 1:1.5+ after fees · stop distance 0.25%-6% · price still fits the entry (not chasing, not past the stop) · RSI not stretched (long < 75, short > 25) · all selected timeframes live · no FOMC / CPI from 12 h before to 2 h after.
+- Grade A needs 3 of 4 extra confirmations (second timeframe agrees, better than a coin flip on unseen data, live record proven, funding / BTC filter not against). Otherwise grade B.
+- Forecast odds are unchanged and still held between 35% and 65%. The signal is a filter on top of them, not a higher probability.
+- Every BUY / SELL is saved in the forward-test log and later judged (TP1 before the stop). The card shows this live signal record, so the number to trust is the live one, not the backtest.
+- Telegram: one alert per coin + timeframe + direction per 6 hours, only for a signal that passed every gate (replaces the old "Strong" alert).
+- New `tests/forecast-signal-test.mjs` (in `npm test`): each gate blocks alone, BUY / SELL never without all gates, quiet on no-edge data, log tagging.
+- Not measured on real market data in this build (no network here). Run `node tools/research.mjs BTCUSDT 1h 10000` and watch the live signal record before risking money.
+
 
 ## v2.20.0
 - Live record: old forecasts are no longer judged with unrelated later candles. Records already saved are not recalculated.
