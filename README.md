@@ -1,4 +1,32 @@
-# CryptoAnlais Pro v2.13.0
+# CryptoAnlais Pro v2.20.0
+
+## v2.20.0
+- Live record: old forecasts are no longer judged with unrelated later candles. Records already saved are not recalculated.
+- Backtest: a gap through the stop fills at the open; the last candle can close a trade; out-of-sample no longer reuses 5 in-sample bars.
+
+## v2.19.0
+- FOMC / CPI warning on the forecast trade idea (list in `public/js/events.js`).
+- Forecast live record on the journal page.
+- Research tool splits results by funding rate. Open interest and long/short history are not included.
+
+## v2.18.0
+- Forecast plans against the highest usable timeframe's bias are now blocked.
+- `node tools/research.mjs BTCUSDT 1h 10000`: long history, one-feature-off comparison, regime and ICT session split. Measures direction after 6 candles (no fees, no funding / BTC overlay).
+
+## v2.17.0
+- Plan expectancy (R) now includes filled setups that hit neither TP1 nor SL. They were left out before.
+- `node tools/compare-zones.mjs BTCUSDT 1h` compares the forecast with zones off and on, using real Binance candles.
+
+## v2.16.0
+- Forecast score now includes a simplified FVG / order block / Fib 0.5-0.786 check (at most +/-0.15). Plan history and the TP1 time window use the same score. Improvement on real market data is not measured.
+
+## v2.15.0
+- Forecast plan shows a TP1 time window (middle 50% of past winning setups) and the median time on the chart tag. Hidden below 10 past wins. It is not the chance of reaching TP1.
+
+## v2.14.0
+- New Trade Journal (`/journal.html`): R multiple after costs, win rate, total R, CSV export. Saved in this browser only.
+- Offline: deep links now open the app shell.
+- Telegram env credentials: other-website requests refused, 60 per hour cap per instance.
 
 ## v2.13.0: Forecast calibration fix
 
