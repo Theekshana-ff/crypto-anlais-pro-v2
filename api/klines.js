@@ -1,4 +1,4 @@
-const VALID_INTERVALS = new Set(['5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '3d', '1w']);
+const VALID_INTERVALS = new Set(['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '3d', '1w']);
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
 
 function validateKlineRow(k) {
@@ -102,11 +102,11 @@ module.exports = async function handler(req, res) {
   }
 
     // Multi-exchange fallback: Bybit v5 & OKX v5 (normalized to Binance kline array format)
-  const BYBIT_INT = { '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '6h': '360', '12h': '720', '1d': 'D', '3d': 'D', '1w': 'W' };
+  const BYBIT_INT = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '6h': '360', '12h': '720', '1d': 'D', '3d': 'D', '1w': 'W' };
   // OKX opens 6H and longer bars at 00:00 UTC+8 by default. The "utc" variants line up with Binance (00:00 UTC), so the
   // fallback gives the same candles and the same higher-timeframe bias.
-  const OKX_INT = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H', '6h': '6Hutc', '12h': '12Hutc', '1d': '1Dutc', '3d': '3Dutc', '1w': '1Wutc' };
-  const STEP_MS = { '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '2h': 7200000, '4h': 14400000, '6h': 21600000, '12h': 43200000, '1d': 86400000, '3d': 259200000, '1w': 604800000 };
+  const OKX_INT = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H', '6h': '6Hutc', '12h': '12Hutc', '1d': '1Dutc', '3d': '3Dutc', '1w': '1Wutc' };
+  const STEP_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '2h': 7200000, '4h': 14400000, '6h': 21600000, '12h': 43200000, '1d': 86400000, '3d': 259200000, '1w': 604800000 };
   const stepMs = STEP_MS[interval] || 14400000;
 
   if (BYBIT_INT[interval] && interval !== '3d' && remaining() > 600) {
