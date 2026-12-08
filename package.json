@@ -1,6 +1,6 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.24.0",
+  "version": "2.25.0",
   "description": "CryptoAnlais Pro: multi-timeframe bias page (SMC, ICT, Fibonacci and more), SMC trade setups, backtester and a Signal Reliability grade",
   "main": "server.js",
   "scripts": {

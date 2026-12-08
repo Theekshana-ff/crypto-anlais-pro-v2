@@ -1,4 +1,9 @@
-# CryptoAnlais Pro v2.24.0
+# CryptoAnlais Pro v2.25.0
+
+## v2.25.0: Chart Analysis
+- New menu page **Chart Analysis**: TradingView-style live candle chart, coin search, timeframes 1m 5m 15m 1H 4H 1D 1W, drawing tools (trend, Gann/Fib, patterns, measure, shapes, annotation), undo, layers, save.
+- Fix: timeframe buttons on Chart Analysis called a function that does not exist (`loadDataAndRender`); now `loadAndRender`.
+- `/api/klines` accepts 1m.
 
 ## v2.24.0
 - Risk calculator inputs restyled; they no longer overflow on phones.
