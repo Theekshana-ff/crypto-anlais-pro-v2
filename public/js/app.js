@@ -517,13 +517,13 @@ async function runAlignScan(force = false) {
     coins, tfs, fetchFn: fetchCandles, concurrency: 3, shouldStop: () => !stillValid(),
     onProgress: (p) => {
       if (!stillValid()) return;
-      state.alignScan = { ...state.alignScan, done: p.done, rows: p.found };
+      state.alignScan = { ...state.alignScan, done: p.done, rows: p.found, near: p.near };
       const el = state.route === 'mtf' ? document.querySelector('[data-align-status="1"]') : null;
       if (el) el.textContent = `Scanning ${p.done}/${p.total} coins… ${p.found.length} aligned so far`;
     }
   });
   if (!stillValid()) return;
-  state.alignScan = { loading: false, rows: out.rows, done: out.scanned, total: out.total, key, loadedAt: Date.now() };
+  state.alignScan = { loading: false, rows: out.rows, near: out.near, failed: out.failed, done: out.scanned, total: out.total, key, loadedAt: Date.now() };
   if (state.route === 'mtf' && !document.activeElement?.matches('[data-coin-search="1"]')) renderCurrentView();
 }
 

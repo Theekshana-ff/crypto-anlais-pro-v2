@@ -2170,9 +2170,18 @@ function renderAlignedStrip(scan) {
       <small>${r.total}/${r.total} TF${r.reliableCount ? ` · ✓${r.reliableCount}` : ''}${r.muted ? ' · muted' : ''}</small>
     </button>`;
   }).join('');
+  const near = scan.near || [];
+  const nearChips = near.slice(0, 8).map(r => {
+    const long = r.dir === 'LONG';
+    return `<button type="button" class="align-chip ${long ? 'align-up' : 'align-down'}" style="opacity:.8;border-style:dashed;" data-action="align-pick" data-pair="${escapeHtml(r.pair)}">
+      <b>${escapeHtml(r.base)}</b> <span>${long ? '▲' : '▼'} ${Math.round((long ? r.upProb : 1 - r.upProb) * 100)}%</span>
+      <small>${r.agree}/${r.total} TF</small>
+    </button>`;
+  }).join('');
+  const scanned = scan.loading ? '' : ` · scanned ${scan.done || 0}/${scan.total || 0}${scan.failed ? `, ${scan.failed} failed` : ''}`;
   const status = scan.loading
     ? `Scanning ${scan.done || 0}/${scan.total || '…'} coins…`
-    : (rows.length ? `${rows.length} coin(s): every timeframe agrees` : 'No coin has every timeframe in agreement right now');
+    : (rows.length ? `${rows.length} coin(s): every timeframe agrees${scanned}` : `No coin has every timeframe in agreement right now${scanned}`);
   return `
     <section class="align-strip" aria-label="Aligned coins">
       <div class="align-head">
@@ -2181,6 +2190,7 @@ function renderAlignedStrip(scan) {
       </div>
       <div class="mtf-dim" style="font-size:11.5px;" data-align-status="1">${escapeHtml(status)}</div>
       ${rows.length ? `<div class="align-row">${chips}</div>` : ''}
+      ${!scan.loading && nearChips ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Almost (no timeframe against, the rest neutral / ranging):</div><div class="align-row">${nearChips}</div>` : ''}
       <div class="mtf-dim" style="font-size:11px;margin-top:4px;">% = combined odds in that direction. ✓ = timeframes with a proven track record. Agreement is not a guarantee: open the coin and read its Forecast first.</div>
     </section>`;
 }

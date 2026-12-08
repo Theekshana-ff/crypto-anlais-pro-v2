@@ -28,6 +28,26 @@ export function evaluateAlignment(forecast) {
   };
 }
 
+// "Almost aligned": no timeframe points the other way, the highest timeframe agrees and at least 60 % of the timeframes agree
+// (the rest are Neutral / ranging). Fully aligned coins are NOT returned here (see evaluateAlignment).
+export function evaluateNearAlignment(forecast) {
+  if (!forecast || !forecast.ok) return null;
+  const rows = (forecast.perTf || []).filter(r => r.ok);
+  if (rows.length < ALIGN_MIN_TFS) return null;
+  const bull = rows.filter(r => r.bias === 'Bullish').length;
+  const bear = rows.filter(r => r.bias === 'Bearish').length;
+  if (bull && bear) return null;                                   // a timeframe pointing the other way = not close
+  const agree = Math.max(bull, bear);
+  if (!agree || agree === rows.length || agree < Math.ceil(rows.length * 0.6)) return null;
+  const long = bull > 0;
+  const htf = [...rows].sort((a, b) => weightOf(b.tf) - weightOf(a.tf))[0];
+  if (htf.bias !== (long ? 'Bullish' : 'Bearish')) return null;
+  let w = 0, sum = 0;
+  for (const r of rows) { const wt = weightOf(r.tf); w += wt; sum += wt * r.upProb; }
+  return { dir: long ? 'LONG' : 'SHORT', agree, total: rows.length, upProb: sum / w, neutral: rows.filter(r => r.bias === 'Neutral').map(r => r.tf) };
+}
+export const rankNear = (list) => [...list].sort((a, b) => (b.agree / b.total) - (a.agree / a.total) || Math.abs(b.upProb - 0.5) - Math.abs(a.upProb - 0.5));
+
 // Best first: more reliable timeframes, then more timeframes, then the bigger edge.
 export function rankAligned(list) {
   return [...list].sort((a, b) =>
@@ -37,7 +57,7 @@ export function rankAligned(list) {
 // coins: [{ pair, base }]. fetchFn(pair, tf, limit) -> candle result like api.fetchCandles. Runs `concurrency` coins at a time.
 // Never throws: a coin whose data fails is simply skipped and counted in `failed`.
 export async function scanAligned({ coins, tfs, fetchFn, concurrency = 3, onProgress = null, shouldStop = null }) {
-  const found = [];
+  const found = [], near = [];
   let done = 0, failed = 0, idx = 0;
   const worker = async () => {
     while (idx < coins.length) {
@@ -50,11 +70,12 @@ export async function scanAligned({ coins, tfs, fetchFn, concurrency = 3, onProg
         const fc = buildMTFForecast(tfData, tfs, tfs[0]);
         const ev = evaluateAlignment(fc);
         if (ev) found.push({ pair: c.pair, base: c.base, ...ev });
+        else { const nv = evaluateNearAlignment(fc); if (nv) near.push({ pair: c.pair, base: c.base, ...nv }); }
       } catch (_) { failed++; }
       done++;
-      if (onProgress) onProgress({ done, total: coins.length, found: rankAligned(found) });
+      if (onProgress) onProgress({ done, total: coins.length, found: rankAligned(found), near: rankNear(near) });
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
-  return { rows: rankAligned(found), scanned: done, failed, total: coins.length };
+  return { rows: rankAligned(found), near: rankNear(near), scanned: done, failed, total: coins.length };
 }
