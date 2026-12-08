@@ -1,3 +1,4 @@
+import { onlineBadgeHtml } from './online.js';
 import { eventWarning } from './events.js';
 import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
 import { MTF_CHART_LAYERS } from './charts.js';
@@ -76,7 +77,7 @@ function renderAnalysisHeader(title, rightText) {
         <button class="menu-btn menu-btn-inline" data-action="open-drawer" aria-label="Open menu">${HAMBURGER_SVG}</button>
         <div class="page-title">${escapeHtml(title)}</div>
       </div>
-      <div class="page-header-right" data-live-clock="${rightText === 'LIVE' ? '1' : '0'}">${rightText === 'LIVE' ? formatHeaderDateTime() : escapeHtml(rightText)}</div>
+      <div class="topbar-right">${onlineBadgeHtml()}<div class="page-header-right" data-live-clock="${rightText === 'LIVE' ? '1' : '0'}">${rightText === 'LIVE' ? formatHeaderDateTime() : escapeHtml(rightText)}</div></div>
     </header>
   `;
 }
@@ -208,7 +209,10 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
         <div class="search-dropdown hidden" data-search-dropdown="1"></div>
       </div>
 
-      <div class="datetime-pill" data-live-clock="1">${formatHeaderDateTime()}</div>
+      <div class="topbar-right">
+        ${onlineBadgeHtml()}
+        <div class="datetime-pill" data-live-clock="1">${formatHeaderDateTime()}</div>
+      </div>
     </header>
 
     ${renderDataStatusBanner(isLive, isStale)}

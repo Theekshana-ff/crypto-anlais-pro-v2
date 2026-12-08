@@ -11,6 +11,7 @@ import {
   renderBollingerChart, renderVPVRChart, renderFibChart, renderMTFChart, MTF_CHART_LAYERS, attachChartInspector
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
+import { startOnlineCounter } from './online.js';
 import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
@@ -1300,6 +1301,7 @@ window.addEventListener('hashchange', () => {
 
 async function init() {
   initMtfSelection();
+  startOnlineCounter();
   state.route = parseHashRoute();
   if (state.route === 'mtf') { applyMtfHashParams(); state.mtfRecordNext = true; }
   startLiveStream(state.pair);
