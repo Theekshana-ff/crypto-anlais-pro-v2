@@ -39,6 +39,8 @@ export function resolveEntry(entry, candles) {
   const after = candles.filter(c => c.time > entry.t);
   const H = entry.horizon;
   if (after.length < H) return entry;                       // too early to judge
+  // The loaded candles no longer reach back to the forecast: judging with later candles would be wrong.
+  if (entry.tfMs && after[0].time - entry.t > entry.tfMs) return { ...entry, done: true, dirHit: null, planResult: null };
   const out = { ...entry };
   const endClose = after[H - 1].close;
   out.dirHit = entry.bias === 'Neutral' ? null : ((endClose > entry.price) === (entry.bias === 'Bullish'));

@@ -43,7 +43,7 @@ function simulateSegment(candles, options = {}) {
   let activeTrade = null;
   const trades = [];
 
-  for (let i = 55; i < candles.length - 1; i++) {
+  for (let i = 55; i < candles.length; i++) {
     const bar = candles[i];
 
     // 1. Manage open trade on current bar OHLC (conservative: SL checked before TP if both touched in same bar)
@@ -52,10 +52,10 @@ function simulateSegment(candles, options = {}) {
       let outcome = null;
 
       if (activeTrade.dir === 'LONG') {
-        if (bar.low <= activeTrade.sl) { exitPrice = activeTrade.sl * (1 - slippageRate); outcome = 'LOSS'; }
+        if (bar.low <= activeTrade.sl) { exitPrice = Math.min(activeTrade.sl, bar.open) * (1 - slippageRate); outcome = 'LOSS'; }
         else if (bar.high >= activeTrade.tp) { exitPrice = activeTrade.tp * (1 - slippageRate); outcome = 'WIN'; }
       } else {
-        if (bar.high >= activeTrade.sl) { exitPrice = activeTrade.sl * (1 + slippageRate); outcome = 'LOSS'; }
+        if (bar.high >= activeTrade.sl) { exitPrice = Math.max(activeTrade.sl, bar.open) * (1 + slippageRate); outcome = 'LOSS'; }
         else if (bar.low <= activeTrade.tp) { exitPrice = activeTrade.tp * (1 + slippageRate); outcome = 'WIN'; }
       }
 
@@ -93,7 +93,7 @@ function simulateSegment(candles, options = {}) {
     const longSignal = bar.close > e20 && e20 > e50 && bar.close > bar.open && r >= 48 && r <= 68 && bar.low <= e20 * 1.005;
     const shortSignal = bar.close < e20 && e20 < e50 && bar.close < bar.open && r <= 52 && r >= 32 && bar.high >= e20 * 0.995;
 
-    if (!longSignal && !shortSignal) continue;
+    if ((!longSignal && !shortSignal) || i + 1 >= candles.length) continue;
 
     // Execute on NEXT bar open (i + 1) to prevent look-ahead / repainting
     const nextBar = candles[i + 1];
@@ -160,7 +160,7 @@ export function runBacktest(candles, options = {}) {
 
   const splitIdx = Math.floor(candles.length * 0.7);
   const inSample = simulateSegment(candles.slice(0, splitIdx), options);
-  const outOfSample = simulateSegment(candles.slice(Math.max(0, splitIdx - 60)), options);
+  const outOfSample = simulateSegment(candles.slice(Math.max(0, splitIdx - 55)), options);
 
   // 3-fold Walk-Forward Validation
   const walkForward = [];

@@ -1032,7 +1032,7 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     const lad = [
       { p: fcPlan.stopLoss, t: 'F·SL', c: '#dc2626' },
       { p: fcPlan.entryPrice, t: 'F·ENTRY', c: '#2563eb' },
-      { p: fcPlan.tp1, t: 'F·TP1', c: '#15803d' },
+      { p: fcPlan.tp1, t: fcPlan.eta ? `F·TP1 ${fcPlan.eta.label}` : 'F·TP1', c: '#15803d' },
       { p: fcPlan.tp2, t: 'F·TP2', c: '#15803d' },
       { p: fcPlan.tp3, t: 'F·TP3', c: '#15803d' }
     ].filter(x => Number.isFinite(x.p));

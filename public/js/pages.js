@@ -1,3 +1,4 @@
+import { eventWarning } from './events.js';
 import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
 import { MTF_CHART_LAYERS } from './charts.js';
 import { planStatus } from './forecast.js';
@@ -1939,7 +1940,13 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
     const live = Number.isFinite(coin && coin.price) ? coin.price : f.price;
     const st = planStatus(fcPlan, live);
     const stCls = st ? ({ good: 'plan-flag-ok', info: 'plan-flag-gray', warn: 'plan-flag-warn', bad: 'plan-flag-warn' }[st.tone] || 'plan-flag-gray') : '';
+    const clock = (ms) => new Date(ms).toLocaleString('en-GB', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const eta = fcPlan.eta;
+    const etaText = eta
+      ? `TP1 වේලාව: ${clock(eta.from)} – ${clock(eta.to)} (TP1 වැදුණු පරණ setups ${eta.samples}න් මැද 50%). TP1 වදිනවා කියන සහතිකයක් නෙවෙයි.`
+      : 'TP1 වේලාව: පරණ දත්ත මදි නිසා කියන්න බෑ.';
     const planText = [
+      etaText,
       `${coin.base}/USDT · ${String(fcPlan.tf).toUpperCase()} · Forecast ${fcPlan.direction} (LIMIT)`,
       `Entry: ${fp(fcPlan.entryLow)} – ${fp(fcPlan.entryHigh)}`,
       `Stop Loss: ${fp(fcPlan.stopLoss)}`,
@@ -1960,6 +1967,9 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
           <div class="kv-row"><span>Stop Loss${Number.isFinite(fcPlan.slPct) ? ` (${fcPlan.slPct}%)` : ''}</span><b class="down">${fp(fcPlan.stopLoss)}</b></div>
           ${tps.map(t => `<div class="kv-row"><span>${t[0]} · RR 1:${Number.isFinite(t[2]) ? t[2] : '—'}</span><b class="up">${fp(t[1])}</b></div>`).join('')}
         </div>
+        <div style="font-size:12.5px;margin-top:6px;">⏱ ${escapeHtml(etaText)}</div>
+        ${eventWarning() ? `<div style="margin-top:6px;"><span class="plan-flag plan-flag-warn" style="white-space:normal;">${escapeHtml(eventWarning())}</span></div>` : ''}
+        ${h && h.timeouts ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">තව setups ${h.timeouts}ක් කාලය ඇතුළත TP1 / SL දෙකටම වැදුණේ නැහැ (win % එකට නැහැ, සාමාන්‍ය R එකට ඇතුළත්).</div>` : ''}
         ${h && h.resolved ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">මේ coin එකේ පරණ දත්ත වල සමාන setups ${h.resolved}ක් (limit fill + fees ඇතුළත්): ${Math.round(h.winRate * 100)}% වතාවක් TP1 පළමුව ඇවිත් (95% range ${Math.round(h.wilsonLow * 100)}–${Math.round(h.wilsonHigh * 100)}%, break-even ${Math.round(h.breakEven * 100)}%).${h.reliable ? '' : ' නියැදිය කුඩායි, විශ්වාස කරන්න එපා.'}${Number.isFinite(h.fillRate) ? ` Limit order එක fill වුණේ ${Math.round(h.fillRate * 100)}% වතාවක්.` : ''}</div>` : ''}
         ${fcPlan.why && fcPlan.why.length ? `<ul class="mtf-plan-why">${fcPlan.why.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">

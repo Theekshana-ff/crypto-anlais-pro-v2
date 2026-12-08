@@ -137,7 +137,42 @@ function obvArr(candles) {
 }
 
 // Builds the score function once for a candle series: score(i) in [-1, 1] using only data up to candle i.
-function makeScorer(candles) {
+const ZONE_NUDGE = 0.15, ZONE_LOOK = 40;
+
+// Simplified SMC / ICT / Fibonacci check at candle i. Uses only candles up to i (no look-ahead).
+// Each vote is +1 (price at a bullish zone), -1 (bearish zone) or 0.
+function zonesAt(candles, atrs, swings, i) {
+  const price = candles[i].close;
+  let fvg = 0, ob = 0, fib = 0;
+  for (let k = i - 1; k >= Math.max(2, i - ZONE_LOOK) && !(fvg && ob); k--) {
+    const a = candles[k - 2], b = candles[k - 1], c = candles[k], atr = atrs[k];
+    if (!Number.isFinite(atr) || atr <= 0) continue;
+    const after = candles.slice(k + 1, i + 1);
+    for (const dir of [1, -1]) {
+      // ICT fair value gap, price back inside it and no close through it
+      const lo = dir > 0 ? a.high : c.high, hi = dir > 0 ? c.low : a.low;
+      if (!fvg && hi > lo && price >= lo && price <= hi && after.every(x => (dir > 0 ? x.close >= lo : x.close <= hi))) fvg = dir;
+      // SMC order block: opposite candle followed by a displacement candle
+      const moved = dir * (c.close - c.open) > 1.5 * atr && dir * (b.close - b.open) < 0;
+      if (!ob && moved && price >= b.low && price <= b.high && after.every(x => (dir > 0 ? x.close >= b.low : x.close <= b.high))) ob = dir;
+    }
+  }
+  // Fibonacci 0.5 - 0.786 retracement of the last confirmed swing leg
+  let high = null, low = null;
+  for (const s of swings) {
+    if (s.conf > i) break;
+    if (s.type === 'high') high = s; else low = s;
+  }
+  if (high && low && high.price > low.price && high.idx !== low.idx) {
+    const up = high.idx > low.idx;
+    const r = (up ? high.price - price : price - low.price) / (high.price - low.price);
+    if (r >= 0.5 && r <= 0.786) fib = up ? 1 : -1;
+  }
+  return { fvg, ob, fib, score: (fvg + ob + fib) / 3 };
+}
+
+export function makeScorer(candles, zoneNudge = ZONE_NUDGE) {
+  const zoneAtr = atrArr(candles, 14);
   const closes = candles.map(c => c.close);
   const ema20 = emaArr(closes, 20), ema50 = emaArr(closes, 50);
   const rsi = rsiArr(closes, 14);
@@ -167,6 +202,7 @@ function makeScorer(candles) {
   const parts = (i) => {
     if (!Number.isFinite(ema50[i]) || !Number.isFinite(rsi[i]) || !Number.isFinite(hist[i]) || !Number.isFinite(eff[i])) return null;
     return {
+      zones: zonesAt(candles, zoneAtr, swings, i),
       trend: ema20[i] > ema50[i] ? 1 : -1,
       structure: structureAt(i),
       position: closes[i] > ema50[i] ? 1 : -1,
@@ -183,7 +219,9 @@ function makeScorer(candles) {
   const scoreOf = (p) => {
     if (!p) return null;
     const wsum = 1 - (p.hasVolume ? 0 : W.volume);
-    return (W.trend * p.trend + W.structure * p.structure + W.position * p.position + W.momentum * p.momentum + W.macd * p.macd + (p.hasVolume ? W.volume * p.volume : 0)) / wsum;
+    const base = (W.trend * p.trend + W.structure * p.structure + W.position * p.position + W.momentum * p.momentum + W.macd * p.macd + (p.hasVolume ? W.volume * p.volume : 0)) / wsum;
+    // zones nudge the score, so the track record, plan history and TP1 time window all include them
+    return Math.max(-1, Math.min(1, base + zoneNudge * p.zones.score));
   };
   return { parts, scoreOf, swings };
 }
@@ -302,7 +340,8 @@ function overlayOf(tf, ctx) {
 function planHistory(candles, scorer, atrs, long, geo, horizon) {
   const look = horizon * 2;
   const { offset, slMult, tpMult } = geo;
-  let signals = 0, filled = 0, wins = 0, losses = 0, sumR = 0, sumWinR = 0, sumLossR = 0;
+  let timeouts = 0, timeoutR = 0, signals = 0, filled = 0, wins = 0, losses = 0, sumR = 0, sumWinR = 0, sumLossR = 0;
+  const winBars = [];   // candles from the signal to TP1, winning setups only
   for (let i = START; i + horizon + look < candles.length; i++) {
     const p = scorer.parts(i);
     if (!p || !p.trending) continue;
@@ -327,7 +366,7 @@ function planHistory(candles, scorer, atrs, long, geo, horizon) {
       for (let j = fillAt + 1; j <= fillAt + look; j++) {
         const c = candles[j];
         if (long ? c.low <= sl : c.high >= sl) { res = -1; break; }
-        if (long ? c.high >= tp : c.low <= tp) { res = 1; break; }
+        if (long ? c.high >= tp : c.low <= tp) { res = 1; winBars.push(j - i); break; }
       }
     }
     if (res !== 0) {
@@ -335,18 +374,26 @@ function planHistory(candles, scorer, atrs, long, geo, horizon) {
       const r = res === 1 ? (tpMult * a - cost) / risk : -(1 + cost / risk);
       sumR += r;
       if (res === 1) { wins++; sumWinR += r; } else { losses++; sumLossR += -r; }
+    } else {
+      // neither level hit in time: close at the last candle's price, fees included
+      const move = (long ? 1 : -1) * (candles[fillAt + look].close - e);
+      timeouts++;
+      timeoutR += (move - e * PLAN_FEE_RT) / (slMult * a);
     }
     i += Math.max(0, horizon - 1);
   }
+  winBars.sort((a, b) => a - b);
+  const q = (x) => winBars[Math.round((winBars.length - 1) * x)];
+  const eta = winBars.length >= 10 ? { fast: q(0.25), mid: q(0.5), slow: q(0.75), samples: winBars.length } : null;
   const resolved = wins + losses;
   const winRate = resolved ? wins / resolved : null;
   const wil = wilsonInterval(wins, resolved);
   const avgWin = wins ? sumWinR / wins : 0, avgLoss = losses ? sumLossR / losses : 1;
   const breakEven = avgWin + avgLoss > 0 ? avgLoss / (avgWin + avgLoss) : 0.5;
   return {
-    signals, filled, fillRate: signals ? filled / signals : null,
+    eta, signals, filled, fillRate: signals ? filled / signals : null,
     resolved, wins, losses, winRate, wilsonLow: wil.low, wilsonHigh: wil.high, breakEven,
-    expR: resolved ? sumR / resolved : null,
+    timeouts, expR: resolved + timeouts ? (sumR + timeoutR) / (resolved + timeouts) : null,
     reliable: resolved >= HIST_MIN
   };
 }
@@ -418,6 +465,10 @@ function buildForecastPlan(o) {
     offset: Math.abs(price - entryMid) / atr, slMult: risk / atr, tpMult: Math.abs(tps[0] - entryMid) / atr
   }, horizon);
   plan.history = hist;
+  // TP1 time window, counted from the last closed candle. null = too few past wins to say.
+  const t0 = candles[candles.length - 1].closeTime || candles[candles.length - 1].time;
+  const step = tfMinutes(tf) * 60000;
+  plan.eta = hist.eta && step ? { ...hist.eta, from: t0 + hist.eta.fast * step, to: t0 + hist.eta.slow * step, label: `~${horizonLabel(tf, hist.eta.mid)}` } : null;
   const good = hist.reliable && hist.expR > 0.1 && hist.wilsonLow > hist.breakEven;
   plan.tier = good ? 'detected' : 'plan';
   plan.highQuality = !!(good && signalReliable);
@@ -439,7 +490,7 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
 
   const closes = candles.map(c => c.close);
   const price = closes[n - 1];
-  const scorer = makeScorer(candles);
+  const scorer = makeScorer(candles, ctx.zoneNudge);
   const parts = scorer.parts(n - 1);
   const baseScore = scorer.scoreOf(parts);
   if (baseScore == null) return { tf, ok: false, reason: 'Indicators need more history' };
@@ -489,6 +540,10 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
   reasons.push(parts.macd > 0 ? 'MACD histogram positive' : 'MACD histogram negative');
   if (parts.hasVolume) reasons.push(parts.volume > 0 ? 'Volume flow (OBV) rising' : (parts.volume < 0 ? 'Volume flow (OBV) falling' : 'Volume flow flat'));
   reasons.push(trending ? `Trending market (efficiency ${parts.efficiency.toFixed(2)})` : `Ranging market (efficiency ${parts.efficiency.toFixed(2)}): trend signals switched off`);
+  const z = parts.zones;
+  for (const [name, v] of [['ICT fair value gap', z.fvg], ['SMC order block', z.ob], ['Fibonacci 0.5-0.786 zone', z.fib]]) {
+    if (v) reasons.push(`${name}: ${v > 0 ? 'bullish' : 'bearish'}`);
+  }
   if (trending) ov.notes.forEach(t => reasons.push(t));
 
   let plan;
@@ -552,6 +607,13 @@ export function buildMTFForecast(tfData, tfs, focusTf, horizon = FORECAST_HORIZO
   const ltf = [...okRows].sort((a, b) => weightOf(a.tf) - weightOf(b.tf))[0];
   if (htf && ltf && htf.tf !== ltf.tf && htf.bias !== 'Neutral' && ltf.bias !== 'Neutral' && htf.bias !== ltf.bias) {
     notes.push(`${htf.tf} is ${htf.bias} but ${ltf.tf} is ${ltf.bias}: timeframes disagree, so the odds are close to a coin flip.`);
+  }
+  // Higher timeframe filter: hide plans that go against the highest usable timeframe's bias
+  for (const r of okRows) {
+    if (!r.plan || !r.plan.ok || htf.bias === 'Neutral' || weightOf(r.tf) >= weightOf(htf.tf)) continue;
+    if ((r.plan.direction === 'LONG') !== (htf.bias === 'Bullish')) {
+      r.plan = noPlan(r.tf, `Blocked: this ${r.plan.direction} plan is against the ${htf.tf} bias (${htf.bias}).`);
+    }
   }
   const weak = okRows.filter(r => !r.reliable && !r.muted).map(r => r.tf);
   if (weak.length) notes.push(`Unproven track record on ${weak.join(', ')} (too few signals or not clearly better than a coin flip): pulled towards 50 / 50.`);
