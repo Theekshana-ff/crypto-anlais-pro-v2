@@ -20,6 +20,7 @@ const FUNDING_EXTREME = 0.0005;         // 0.05 % per 8 h = a crowded side
 const OVERLAY_CAP = 0.15;               // funding + BTC can move the score by this much at most
 const W = { trend: 0.26, structure: 0.24, position: 0.12, momentum: 0.12, macd: 0.12, volume: 0.14 };
 const P_MIN = 0.35, P_MAX = 0.65;
+const EXTRA_NUDGE = 0.08;              // RSI divergence + Bollinger squeeze breakout nudge the score by this much at most (zones: 0.15)
 const PLAN_FEE_RT = 0.0011;             // round-trip fee + slippage allowance (same as the other plan methods)
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -136,6 +137,22 @@ function obvArr(candles) {
   return out;
 }
 
+// Bollinger bands (population stdev) and bandwidth at every candle.
+function bollArr(closes, period = 20, mult = 2) {
+  const n = closes.length;
+  const mid = new Array(n).fill(NaN), up = new Array(n).fill(NaN), lo = new Array(n).fill(NaN), bw = new Array(n).fill(NaN);
+  for (let i = period - 1; i < n; i++) {
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) sum += closes[j];
+    const m = sum / period;
+    let v = 0;
+    for (let j = i - period + 1; j <= i; j++) v += (closes[j] - m) * (closes[j] - m);
+    const sd = Math.sqrt(v / period);
+    mid[i] = m; up[i] = m + mult * sd; lo[i] = m - mult * sd; bw[i] = m > 0 ? (2 * mult * sd) / m : NaN;
+  }
+  return { mid, up, lo, bw };
+}
+
 // Builds the score function once for a candle series: score(i) in [-1, 1] using only data up to candle i.
 const ZONE_NUDGE = 0.15, ZONE_LOOK = 40;
 
@@ -171,7 +188,7 @@ function zonesAt(candles, atrs, swings, i) {
   return { fvg, ob, fib, score: (fvg + ob + fib) / 3 };
 }
 
-export function makeScorer(candles, zoneNudge = ZONE_NUDGE) {
+export function makeScorer(candles, zoneNudge = ZONE_NUDGE, extraNudge = EXTRA_NUDGE) {
   const zoneAtr = atrArr(candles, 14);
   const closes = candles.map(c => c.close);
   const ema20 = emaArr(closes, 20), ema50 = emaArr(closes, 50);
@@ -184,6 +201,7 @@ export function makeScorer(candles, zoneNudge = ZONE_NUDGE) {
   const hasVol = Number.isFinite(vsd) && vsd > 0;
   const obv = obvArr(candles);
   const obvEma = hasVol ? emaArr(obv, 20) : [];
+  const bb = bollArr(closes, 20, 2);
 
   const structureAt = (i) => {
     const highs = [], lows = [];
@@ -199,10 +217,40 @@ export function makeScorer(candles, zoneNudge = ZONE_NUDGE) {
     return 0;
   };
 
+  // RSI divergence: price makes a lower low (higher high) but RSI does not. Only confirmed swings known at candle i, and
+  // only when the second swing is recent (30 candles), so it uses no future data.
+  const divergenceAt = (i) => {
+    let l1 = null, l2 = null, h1 = null, h2 = null;
+    for (const s of swings) {
+      if (s.conf > i) break;
+      if (s.type === 'low') { l1 = l2; l2 = s; } else { h1 = h2; h2 = s; }
+    }
+    let d = 0;
+    if (l1 && l2 && i - l2.idx <= 30 && l2.price < l1.price && Number.isFinite(rsi[l1.idx]) && Number.isFinite(rsi[l2.idx]) && rsi[l2.idx] > rsi[l1.idx] + 2) d += 1;
+    if (h1 && h2 && i - h2.idx <= 30 && h2.price > h1.price && Number.isFinite(rsi[h1.idx]) && Number.isFinite(rsi[h2.idx]) && rsi[h2.idx] < rsi[h1.idx] - 2) d -= 1;
+    return d;
+  };
+  // Bollinger squeeze breakout: the bands were among the tightest 20% of the last 100 candles within the last 6 candles,
+  // they are now widening, and the close is outside a band. Direction = the side of the breakout.
+  const squeezeAt = (i) => {
+    if (i < 110 || !Number.isFinite(bb.bw[i]) || !Number.isFinite(bb.bw[i - 1])) return 0;
+    const win = [];
+    for (let j = i - 100; j <= i; j++) if (Number.isFinite(bb.bw[j])) win.push(bb.bw[j]);
+    if (win.length < 60) return 0;
+    win.sort((a, b) => a - b);
+    const q20 = win[Math.floor(win.length * 0.2)];
+    let prevMin = Infinity;
+    for (let j = i - 6; j < i; j++) if (Number.isFinite(bb.bw[j]) && bb.bw[j] < prevMin) prevMin = bb.bw[j];
+    if (!(prevMin <= q20 && bb.bw[i] > bb.bw[i - 1])) return 0;
+    return closes[i] > bb.up[i] ? 1 : (closes[i] < bb.lo[i] ? -1 : 0);
+  };
+
   const parts = (i) => {
     if (!Number.isFinite(ema50[i]) || !Number.isFinite(rsi[i]) || !Number.isFinite(hist[i]) || !Number.isFinite(eff[i])) return null;
     return {
       zones: zonesAt(candles, zoneAtr, swings, i),
+      div: divergenceAt(i),
+      squeeze: squeezeAt(i),
       trend: ema20[i] > ema50[i] ? 1 : -1,
       structure: structureAt(i),
       position: closes[i] > ema50[i] ? 1 : -1,
@@ -221,7 +269,8 @@ export function makeScorer(candles, zoneNudge = ZONE_NUDGE) {
     const wsum = 1 - (p.hasVolume ? 0 : W.volume);
     const base = (W.trend * p.trend + W.structure * p.structure + W.position * p.position + W.momentum * p.momentum + W.macd * p.macd + (p.hasVolume ? W.volume * p.volume : 0)) / wsum;
     // zones nudge the score, so the track record, plan history and TP1 time window all include them
-    return Math.max(-1, Math.min(1, base + zoneNudge * p.zones.score));
+    const ex = Math.max(-1, Math.min(1, 0.6 * (p.div || 0) + 0.4 * (p.squeeze || 0)));
+    return Math.max(-1, Math.min(1, base + zoneNudge * p.zones.score + extraNudge * ex));
   };
   return { parts, scoreOf, swings };
 }
@@ -490,7 +539,7 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
 
   const closes = candles.map(c => c.close);
   const price = closes[n - 1];
-  const scorer = makeScorer(candles, ctx.zoneNudge);
+  const scorer = makeScorer(candles, ctx.zoneNudge, ctx.extraNudge);
   const parts = scorer.parts(n - 1);
   const baseScore = scorer.scoreOf(parts);
   if (baseScore == null) return { tf, ok: false, reason: 'Indicators need more history' };
@@ -540,6 +589,9 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
   reasons.push(parts.macd > 0 ? 'MACD histogram positive' : 'MACD histogram negative');
   if (parts.hasVolume) reasons.push(parts.volume > 0 ? 'Volume flow (OBV) rising' : (parts.volume < 0 ? 'Volume flow (OBV) falling' : 'Volume flow flat'));
   reasons.push(trending ? `Trending market (efficiency ${parts.efficiency.toFixed(2)})` : `Ranging market (efficiency ${parts.efficiency.toFixed(2)}): trend signals switched off`);
+  if (parts.div > 0) reasons.push('RSI bullish divergence: price made a lower low but RSI a higher low');
+  else if (parts.div < 0) reasons.push('RSI bearish divergence: price made a higher high but RSI a lower high');
+  if (parts.squeeze !== 0) reasons.push(`Bollinger squeeze breakout ${parts.squeeze > 0 ? 'upwards' : 'downwards'} (tight bands, now widening)`);
   const z = parts.zones;
   for (const [name, v] of [['ICT fair value gap', z.fvg], ['SMC order block', z.ob], ['Fibonacci 0.5-0.786 zone', z.fib]]) {
     if (v) reasons.push(`${name}: ${v > 0 ? 'bullish' : 'bearish'}`);
@@ -572,6 +624,75 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
       source: entry.dataSource || 'unknown',
       live: !!entry.isLive
     }
+  };
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// SIGNAL: BUY / SELL / WATCH / WAIT.
+// The forecast odds stay honest (35% to 65%). The signal is a strict FILTER on top of them: it only says BUY / SELL when
+// every gate below passes. One failed gate = no BUY / SELL, and the card names the gate. It is still not a guarantee.
+export const SIGNAL_MIN_RR = 1.5;                 // TP1 must pay at least 1:1.5 after costs
+const SIGNAL_SL_MIN = 0.25, SIGNAL_SL_MAX = 6;    // stop distance in %: tighter is eaten by noise + fees, wider is too much risk
+const RSI_CHASE_HI = 75, RSI_CHASE_LO = 25;       // a long is not chased above RSI 75, a short not below RSI 25
+const LIVE_PROVEN_MIN = 20;                       // live forecasts needed before the live record counts as a bonus
+
+// okRows: usable per-timeframe forecasts; lean / strength / passes come from the overall verdict.
+// ctx (optional): { livePrice, eventNear: {name,at}|null, logStats }. skipped = number of selected timeframes that could not be used.
+export function buildSignal({ okRows, lean, strength, passes = 0, skipped = 0, ctx = {} }) {
+  const dirSign = lean === 'Bullish lean' ? 1 : (lean === 'Bearish lean' ? -1 : 0);
+  const want = dirSign > 0 ? 'LONG' : 'SHORT';
+  const cands = dirSign === 0 ? [] : okRows
+    .filter(r => r.plan && r.plan.ok && r.plan.tier === 'detected' && r.plan.direction === want && !r.muted)
+    .sort((a, b) => weightOf(b.tf) - weightOf(a.tf) || b.plan.rr1 - a.plan.rr1);
+  const pick = cands[0] || null;
+  const plan = pick ? pick.plan : null;
+  const live = Number.isFinite(ctx.livePrice) && ctx.livePrice > 0 ? ctx.livePrice : (pick ? pick.price : NaN);
+  const st = plan ? planStatus(plan, live) : null;
+  const rsi = pick && pick.indicators ? pick.indicators.rsi : NaN;
+  const ev = ctx.eventNear || null;
+  const has = dirSign !== 0;
+
+  const gates = [
+    { key: 'strong', ok: has && strength === 'Strong', label: 'Signal එක ශක්තිමත් (safety checks 6/7+ සමත්)' },
+    { key: 'plan', ok: !!pick, label: 'මේ coin එකේ අතීතයෙන් ඔප්පු වූ trade plan එකක් තියෙනවා' },
+    { key: 'rr', ok: !!plan && plan.rr1 >= SIGNAL_MIN_RR, label: `TP1 RR 1:${SIGNAL_MIN_RR} හෝ වැඩි (fees පසු)` },
+    { key: 'stop', ok: !!plan && plan.slPct >= SIGNAL_SL_MIN && plan.slPct <= SIGNAL_SL_MAX, label: `Stop Loss දුර සාධාරණයි (${SIGNAL_SL_MIN}% – ${SIGNAL_SL_MAX}%)` },
+    { key: 'price', ok: !!st && (st.code === 'zone' || st.code === 'waiting'), label: 'මිල තවම entry එකට ගැළපෙනවා (chase කිරීමක් නෙවෙයි)' },
+    { key: 'exhaust', ok: !!pick && Number.isFinite(rsi) && (want === 'LONG' ? rsi < RSI_CHASE_HI : rsi > RSI_CHASE_LO), label: 'මිල දැනටමත් අධික ලෙස ඇදිලා නැහැ (RSI)' },
+    { key: 'data', ok: skipped === 0, label: 'තෝරපු සියලු timeframe වල දත්ත live' },
+    { key: 'event', ok: !ev, label: ev ? `${ev.name} ළඟයි (signal එක රඳවා තියෙනවා)` : 'ළඟදී FOMC / CPI නැහැ' }
+  ];
+  const failed = gates.filter(g => !g.ok);
+  const allOk = has && failed.length === 0;
+
+  // Grade: extra confirmations on top of the gates. A needs 3 of 4.
+  let grade = null, bonus = [];
+  if (allOk) {
+    const lv = ctx.logStats && ctx.logStats[pick.tf] ? ctx.logStats[pick.tf] : null;
+    const ovAdj = pick.overlay ? pick.overlay.adj : 0;
+    bonus = [
+      { key: 'multi', ok: cands.length >= 2, label: 'තව timeframe එකක plan එකත් එකම දිශාවට' },
+      { key: 'skill', ok: !!(pick.calibration && Number.isFinite(pick.calibration.skill) && pick.calibration.skill > 0), label: 'නොදුටු දත්තවල coin flip එකට වඩා හොඳයි' },
+      { key: 'live', ok: !!(lv && lv.resolved >= LIVE_PROVEN_MIN && lv.wilsonLow >= 0.5), label: 'මේ tool එකේ live forecasts වලත් ඔප්පුයි' },
+      { key: 'overlay', ok: ovAdj * dirSign >= 0, label: 'Funding / BTC filter එක විරුද්ධ නැහැ' }
+    ];
+    grade = bonus.filter(b => b.ok).length >= 3 ? 'A' : 'B';
+  }
+
+  // WATCH = the direction is leaning and most checks pass, but at least one gate holds the signal back.
+  const action = allOk ? (dirSign > 0 ? 'BUY' : 'SELL') : (has && passes >= 4 ? 'WATCH' : 'WAIT');
+  const headline = allOk ? (dirSign > 0 ? 'BUY signal (LIMIT order)' : 'SELL signal (LIMIT order)')
+    : (action === 'WATCH' ? 'බලා ඉන්න: signal එක තවම සම්පූර්ණ නෑ' : 'WAIT: trade එකක් නෑ');
+  return {
+    action, grade, headline, dir: allOk ? want : null, tf: allOk ? pick.tf : null,
+    gates, blockers: has ? failed.map(g => g.label) : ['පැහැදිලි දිශාවක් නෑ: timeframe අතර එකඟතාව මදි, නැත්නම් වෙළඳපොළ ranging']
+      .concat(failed.filter(g => g.key === 'data' || g.key === 'event').map(g => g.label)), bonus,
+    plan: allOk ? {
+      tf: pick.tf, direction: plan.direction, entryLow: plan.entryLow, entryHigh: plan.entryHigh,
+      stopLoss: plan.stopLoss, slPct: plan.slPct, tp1: plan.tp1, tp2: plan.tp2, tp3: plan.tp3, rr1: plan.rr1, status: st ? st.label : null
+    } : null,
+    row: allOk ? pick : null
   };
 }
 
@@ -626,10 +747,33 @@ export function buildMTFForecast(tfData, tfs, focusTf, horizon = FORECAST_HORIZO
   const skipped = perTf.filter(r => !r.ok);
   if (skipped.length) notes.push(`Skipped: ${skipped.map(r => `${r.tf} (${r.reason})`).join('; ')}.`);
 
+  // Signal strength: how many independent safety checks the direction passes. "Strong" is deliberately hard to reach and
+  // is still NOT a guarantee: the probabilities stay inside 35% to 65%.
+  const dirSign = lean === 'Bullish lean' ? 1 : (lean === 'Bearish lean' ? -1 : 0);
+  const want = dirSign > 0 ? 'Bullish' : 'Bearish';
+  const aligned = okRows.filter(r => r.bias === want);
+  const half = Math.ceil(okRows.length / 2);
+  const checks = [
+    { key: 'agree', ok: dirSign !== 0 && (dirSign > 0 ? wBull : wBear) / w >= 0.7, label: 'Timeframe වැඩි ගණනක් එකම දිශාවට' },
+    { key: 'htf', ok: dirSign !== 0 && htf.bias === want, label: 'ලොකුම timeframe එකත් එකම දිශාවට' },
+    { key: 'trend', ok: dirSign !== 0 && htf.regime === 'trending' && okRows.filter(r => r.regime === 'trending').length >= half, label: 'වෙළඳපොළ trend එකක (ranging නෙවෙයි)' },
+    { key: 'proven', ok: dirSign !== 0 && reliableCount >= half, label: 'අතීත signals වල track record එක ඔප්පුයි' },
+    { key: 'recent', ok: dirSign !== 0 && aligned.length > 0 && aligned.every(r => !(r.walkForward && r.walkForward.decay) && !r.muted), label: 'මෑත දත්තවලත් signal එක වැඩ කරනවා' },
+    { key: 'skill', ok: dirSign !== 0 && !!(htf.calibration && Number.isFinite(htf.calibration.skill) && htf.calibration.skill > 0), label: 'නොදුටු දත්තවල coin flip එකට වඩා හොඳයි' },
+    { key: 'edge', ok: dirSign !== 0 && Math.abs(upProb - 0.5) >= 0.04, label: 'ඉඩ 50% ට වඩා පැහැදිලිව වෙනස්' }
+  ];
+  const passes = checks.filter(c => c.ok).length;
+  const byKey = (k) => checks.find(c => c.key === k).ok;
+  const strength = dirSign === 0 ? 'Weak'
+    : ((passes >= 6 && byKey('agree') && byKey('htf') && byKey('proven')) ? 'Strong' : (passes >= 4 ? 'Moderate' : 'Weak'));
+
   const focus = okRows.find(r => r.tf === focusTf) || htf;
+  const signal = buildSignal({ okRows, lean, strength, passes, skipped: skipped.length, ctx: ctx || {} });
+  if (signal.row) signal.row.signalTf = true;     // the forward-test log marks this timeframe's entry as a signal
+  delete signal.row;
   return {
     ok: true, perTf, focus, horizon,
-    overall: { upProb, downProb: 1 - upProb, lean, netVote, confidence, bull, bear, total: okRows.length, notes }
+    overall: { upProb, downProb: 1 - upProb, lean, netVote, confidence, bull, bear, total: okRows.length, notes, strength, checks, passes, checksTotal: checks.length, signal }
   };
 }
 

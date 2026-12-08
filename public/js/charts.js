@@ -57,6 +57,17 @@ function drawPriceTag(ctx, x, y, text, bg = '#2563eb', fg = '#ffffff') {
   ctx.fillText(text, rx + 5, y + 0.5);
 }
 
+export function chartWindow(total, defCount, view) {
+  const v = view || {};
+  const want = Math.round(defCount + (Number(v.delta) || 0));
+  const count = Math.max(Math.min(12, total), Math.min(total, want));
+  const maxPan = Math.max(0, total - count);
+  const pan = Math.max(0, Math.min(maxPan, Math.round(Number(v.pan) || 0)));
+  const end = total - pan;
+  const start = Math.max(0, end - count);
+  return { start, end, pan, count: end - start };
+}
+
 export function getVisibleSlice(candles, visCount = 48, panOffset = 0) {
   const total = candles.length;
   const count = Math.max(15, Math.min(total, visCount));
@@ -188,9 +199,10 @@ export function renderHomeChart(canvas, candles, visCount = 48, panOffset = 0) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(last.close), '#2563eb');
 }
 
-export function renderZonesChart(canvas, candles, data, layers) {
+export function renderZonesChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
-  const vis = candles.slice(-34);
+  const win = chartWindow(candles.length, 34, view);
+  const vis = candles.slice(win.start, win.end);
   const pad = { top: 14, right: 64, bottom: 16, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -249,11 +261,12 @@ export function renderZonesChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-export function renderSMCChart(canvas, candles, data, layers) {
+export function renderSMCChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 230);
-  const vis = candles.slice(-34);
+  const win = chartWindow(candles.length, 34, view);
+  const vis = candles.slice(win.start, win.end);
   const recentLen = Math.min(80, candles.length);
-  const offset = Math.max(0, recentLen - vis.length);
+  const offset = win.start - (candles.length - recentLen);
   const pad = { top: 14, right: 64, bottom: 20, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -323,7 +336,7 @@ export function renderSMCChart(canvas, candles, data, layers) {
   drawCandles(ctx, vis, xFor, yFor, cw);
 
   if (layers.sweep) {
-    if (data.sslSweep && data.sslSweep.index >= offset) {
+    if (data.sslSweep && data.sslSweep.index >= offset && data.sslSweep.index - offset < vis.length) {
       const si = data.sslSweep.index - offset;
       const sx = xFor(si), sy = yFor(data.sslSweep.sweepLow);
       ctx.strokeStyle = '#16a34a';
@@ -333,7 +346,7 @@ export function renderSMCChart(canvas, candles, data, layers) {
       ctx.font = '600 10px Inter, sans-serif';
       ctx.fillText('SSL sweep', Math.max(pad.left, sx - 24), Math.min(h - 4, sy + 16));
     }
-    if (data.bslSweep && data.bslSweep.index >= offset) {
+    if (data.bslSweep && data.bslSweep.index >= offset && data.bslSweep.index - offset < vis.length) {
       const si = data.bslSweep.index - offset;
       const sx = xFor(si), sy = yFor(data.bslSweep.sweepHigh);
       ctx.strokeStyle = '#dc2626';
@@ -349,9 +362,10 @@ export function renderSMCChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-export function renderPatternsChart(canvas, candles, data, layers) {
+export function renderPatternsChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
-  const vis = candles.slice(-34);
+  const win = chartWindow(candles.length, 34, view);
+  const vis = candles.slice(win.start, win.end);
   const pad = { top: 22, right: 64, bottom: 20, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -394,7 +408,7 @@ export function renderPatternsChart(canvas, candles, data, layers) {
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  if (layers.candlePat && data.primaryCandle.status !== 'None') {
+  if (layers.candlePat && win.pan === 0 && data.primaryCandle.status !== 'None') {
     const idx = Math.max(2, vis.length - 4);
     const c = vis[idx];
     const bx = xFor(idx) - cw * 1.4;
@@ -416,19 +430,19 @@ export function renderPatternsChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-export function renderMAChart(canvas, candles, data, layers) {
+export function renderMAChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
-  const visCount = 40;
-  const start = Math.max(0, candles.length - visCount);
-  const vis = candles.slice(start);
+  const win = chartWindow(candles.length, 40, view);
+  const start = win.start;
+  const vis = candles.slice(win.start, win.end);
   const pad = { top: 14, right: 64, bottom: 16, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
   const vals = [...vis.map(c => c.low), ...vis.map(c => c.high)];
-  if (layers.ema20) vals.push(...data.ema20.slice(start).filter(v => v != null));
-  if (layers.ema50) vals.push(...data.ema50.slice(start).filter(v => v != null));
-  if (layers.ema200) vals.push(...data.ema200.slice(start).filter(v => v != null));
+  if (layers.ema20) vals.push(...data.ema20.slice(start, win.end).filter(v => v != null));
+  if (layers.ema50) vals.push(...data.ema50.slice(start, win.end).filter(v => v != null));
+  if (layers.ema200) vals.push(...data.ema200.slice(start, win.end).filter(v => v != null));
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
 
@@ -439,9 +453,9 @@ export function renderMAChart(canvas, candles, data, layers) {
   drawGrid(ctx, pad, plotW, plotH, 4);
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  if (layers.ema200) drawLineSeries(ctx, data.ema200.slice(start), 0, xFor, yFor, '#7c3aed', 2);
-  if (layers.ema50) drawLineSeries(ctx, data.ema50.slice(start), 0, xFor, yFor, '#2563eb', 2);
-  if (layers.ema20) drawLineSeries(ctx, data.ema20.slice(start), 0, xFor, yFor, '#ca8a04', 2);
+  if (layers.ema200) drawLineSeries(ctx, data.ema200.slice(start, win.end), 0, xFor, yFor, '#7c3aed', 2);
+  if (layers.ema50) drawLineSeries(ctx, data.ema50.slice(start, win.end), 0, xFor, yFor, '#2563eb', 2);
+  if (layers.ema20) drawLineSeries(ctx, data.ema20.slice(start, win.end), 0, xFor, yFor, '#ca8a04', 2);
 
   if (data.lastCross) {
     const ci = data.lastCross.index - start;
@@ -459,19 +473,19 @@ export function renderMAChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-export function renderIchimokuChart(canvas, candles, data, layers) {
+export function renderIchimokuChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
-  const visCount = 40;
-  const start = Math.max(0, candles.length - visCount);
-  const vis = candles.slice(start);
+  const win = chartWindow(candles.length, 40, view);
+  const start = win.start;
+  const vis = candles.slice(win.start, win.end);
   const pad = { top: 14, right: 64, bottom: 18, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const sA = data.senkouA.slice(start);
-  const sB = data.senkouB.slice(start);
-  const tk = data.tenkan.slice(start);
-  const kj = data.kijun.slice(start);
+  const sA = data.senkouA.slice(start, win.end);
+  const sB = data.senkouB.slice(start, win.end);
+  const tk = data.tenkan.slice(start, win.end);
+  const kj = data.kijun.slice(start, win.end);
   const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...sA.filter(v => v != null), ...sB.filter(v => v != null)];
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
@@ -504,19 +518,19 @@ export function renderIchimokuChart(canvas, candles, data, layers) {
 
   if (layers.tenkan) drawLineSeries(ctx, tk, 0, xFor, yFor, '#2563eb', 1.8);
   if (layers.kijun) drawLineSeries(ctx, kj, 0, xFor, yFor, '#d97706', 1.8);
-  if (layers.chikou) drawLineSeries(ctx, data.chikou.slice(start), 0, xFor, yFor, '#7c3aed', 1.4, [3, 2]);
+  if (layers.chikou) drawLineSeries(ctx, data.chikou.slice(start, win.end), 0, xFor, yFor, '#7c3aed', 1.4, [3, 2]);
 
   const ly = yFor(data.price);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#94a3b8', [3, 3], 1);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-export function renderRSIChart(canvas, candles, data, layers) {
+export function renderRSIChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 250);
-  const visCount = 36;
-  const start = Math.max(0, candles.length - visCount);
-  const vis = candles.slice(start);
-  const rsiVis = data.rsi.slice(start);
+  const win = chartWindow(candles.length, 36, view);
+  const start = win.start;
+  const vis = candles.slice(win.start, win.end);
+  const rsiVis = data.rsi.slice(start, win.end);
 
   const pad = { top: 10, right: 56, bottom: 12, left: 8 };
   const plotW = w - pad.left - pad.right;
@@ -574,14 +588,14 @@ export function renderRSIChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, yRsi(data.current), `RSI ${Math.round(data.current)}`, '#6d28d9');
 }
 
-export function renderMACDChart(canvas, candles, data, layers) {
+export function renderMACDChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 245);
-  const visCount = 36;
-  const start = Math.max(0, candles.length - visCount);
-  const vis = candles.slice(start);
-  const mVis = data.macdLine.slice(start);
-  const sVis = data.signalLine.slice(start);
-  const hVis = data.hist.slice(start);
+  const win = chartWindow(candles.length, 36, view);
+  const start = win.start;
+  const vis = candles.slice(win.start, win.end);
+  const mVis = data.macdLine.slice(start, win.end);
+  const sVis = data.signalLine.slice(start, win.end);
+  const hVis = data.hist.slice(start, win.end);
 
   const pad = { top: 10, right: 16, bottom: 12, left: 8 };
   const plotW = w - pad.left - pad.right;
@@ -635,14 +649,14 @@ export function renderMACDChart(canvas, candles, data, layers) {
   }
 }
 
-export function renderBollingerChart(canvas, candles, data, layers) {
+export function renderBollingerChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
-  const visCount = 38;
-  const start = Math.max(0, candles.length - visCount);
-  const vis = candles.slice(start);
-  const uVis = data.upper.slice(start);
-  const mVis = data.mid.slice(start);
-  const lVis = data.lower.slice(start);
+  const win = chartWindow(candles.length, 38, view);
+  const start = win.start;
+  const vis = candles.slice(win.start, win.end);
+  const uVis = data.upper.slice(start, win.end);
+  const mVis = data.mid.slice(start, win.end);
+  const lVis = data.lower.slice(start, win.end);
 
   const pad = { top: 14, right: 64, bottom: 20, left: 8 };
   const plotW = w - pad.left - pad.right;
@@ -705,10 +719,12 @@ export function renderBollingerChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 
-export function renderVPVRChart(canvas, candles, data, layers) {
+export function renderVPVRChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
-  const vis = data.recent.slice(-34);
-  const vwapVis = data.vwap.slice(-34);
+  const win = chartWindow(data.recent.length, 34, view);
+  const vis = data.recent.slice(win.start, win.end);
+  const vOff = Math.max(0, data.vwap.length - data.recent.length);
+  const vwapVis = data.vwap.slice(win.start + vOff, win.end + vOff);
 
   const pad = { top: 14, right: 12, bottom: 14, left: 8 };
   const totalW = w - pad.left - pad.right;
@@ -763,9 +779,10 @@ export function renderVPVRChart(canvas, candles, data, layers) {
   drawPriceTag(ctx, pad.left + candleWArea - 46, ly, formatPrice(data.price), '#2563eb');
 }
 
-export function renderFibChart(canvas, candles, data) {
+export function renderFibChart(canvas, candles, data, view) {
   const { ctx, w, h } = setupCanvas(canvas, 255);
-  const vis = data.recent.slice(-34);
+  const win = chartWindow(data.recent.length, 34, view);
+  const vis = data.recent.slice(win.start, win.end);
   const pad = { top: 20, right: 48, bottom: 16, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -840,7 +857,7 @@ export const MTF_CHART_LAYERS = [
   { id: 'plan', label: 'Entry · SL · TP' }
 ];
 
-export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null, fcPlan = null) {
+export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null, fcPlan = null, fcSignal = null) {
   const { ctx, w, h } = setupCanvas(canvas, 330);
   const vis = getVisibleSlice(candles, visCount, panOffset);
   if (!vis.length || !ov) return;
@@ -1021,6 +1038,18 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     const arrow = fcRow.bias === 'Bullish' ? '▲' : (fcRow.bias === 'Bearish' ? '▼' : '↔');
     text(`🔮 ${arrow} Up ${Math.round(fcRow.upProb * 100)}% · Down ${Math.round(fcRow.downProb * 100)}%`, right - 4, pad.top + 24, `rgb(${tone})`, 10, 800, 'right');
     text(`next ${fcRow.horizonLabel}`, right - 4, pad.top + 36, '#64748b', 9, 600, 'right');
+    // BUY / SELL / WATCH / WAIT badge (same verdict as the forecast card)
+    if (fcSignal && fcSignal.action) {
+      const col = { BUY: '#15803d', SELL: '#b91c1c', WATCH: '#b45309', WAIT: '#64748b' }[fcSignal.action] || '#64748b';
+      const where = (fcSignal.action === 'BUY' || fcSignal.action === 'SELL') && fcSignal.tf ? ` · ${String(fcSignal.tf).toUpperCase()}${fcSignal.grade ? ' ' + fcSignal.grade : ''}` : '';
+      const label = `${fcSignal.action === 'BUY' ? '▲ ' : (fcSignal.action === 'SELL' ? '▼ ' : '')}${fcSignal.action}${where}`;
+      ctx.font = '800 11px sans-serif';
+      const bw = ctx.measureText(label).width + 14, bx = right - 4 - bw, by = pad.top + 44;
+      ctx.fillStyle = col; ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, bw, 18, 6); else ctx.rect(bx, by, bw, 18);
+      ctx.fill();
+      text(label, bx + bw / 2, by + 13, '#ffffff', 11, 800, 'center');
+    }
   }
 
   // Forecast Entry / SL / TP: compact ladder in the forecast zone (right of the newest candle)

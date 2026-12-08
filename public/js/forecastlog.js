@@ -18,6 +18,7 @@ export function makeLogEntry({ pair, tf, row, tfMs }) {
     pair, tf, t, tfMs: Number(tfMs) || 0, price: row.price, horizon: row.horizon,
     bias: row.bias, upProb: row.upProb,
     plan: plan ? { dir: plan.direction, entry: plan.entryPrice, sl: plan.stopLoss, tp1: plan.tp1, hq: !!plan.highQuality } : null,
+    sig: row.signalTf && plan ? plan.direction : null,     // set when this timeframe produced the BUY / SELL signal
     done: false
   };
 }
@@ -81,7 +82,12 @@ export function summarizeLog(list, pair, tf = null) {
   const plans = rows.filter(e => e.planResult === 'tp1' || e.planResult === 'sl');
   const planWins = plans.filter(e => e.planResult === 'tp1').length;
   const muted = dir.length >= MUTE_MIN_RESOLVED && wil.high < MUTE_BELOW;
+  // BUY / SELL signals only: did TP1 come before the stop? (entries that never filled or expired are not counted)
+  const sigRows = plans.filter(e => e.sig);
+  const sigWins = sigRows.filter(e => e.planResult === 'tp1').length;
+  const sigWil = wilsonInterval(sigWins, sigRows.length);
   return {
+    sigResolved: sigRows.length, sigWins, sigWinRate: sigRows.length ? sigWins / sigRows.length : null, sigWilsonLow: sigWil.low, sigWilsonHigh: sigWil.high,
     resolved: dir.length, hits, hitRate: dir.length ? hits / dir.length : null,
     wilsonLow: wil.low, wilsonHigh: wil.high,
     planResolved: plans.length, planWins, planWinRate: plans.length ? planWins / plans.length : null,

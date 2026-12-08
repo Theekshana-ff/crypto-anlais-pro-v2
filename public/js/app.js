@@ -8,7 +8,7 @@ import {
 import {
   renderHomeChart, renderZonesChart, renderSMCChart, renderPatternsChart,
   renderMAChart, renderIchimokuChart, renderRSIChart, renderMACDChart,
-  renderBollingerChart, renderVPVRChart, renderFibChart, renderMTFChart, MTF_CHART_LAYERS, attachChartInspector
+  renderBollingerChart, renderVPVRChart, renderFibChart, renderMTFChart, MTF_CHART_LAYERS, attachChartInspector, chartWindow
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
 import { startOnlineCounter } from './online.js';
@@ -18,6 +18,7 @@ import {
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
 import { buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf } from './forecast.js';
+import { eventNear } from './events.js';
 import { scanAligned } from './alignscan.js';
 import { makeLogEntry, upsertLog, resolveAll, logStatsByTf, formatForecastAlert } from './forecastlog.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
@@ -60,6 +61,7 @@ const state = {
   tgEnv: null,         // true when the server has TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID set
   chartZoom: 48,
   chartPan: 0,
+  pageViews: {},       // per-page chart zoom/pan: { delta, pan }
   wsConnected: false,
   candles: [],
   mtf: { '1D': null, '4H': null, '1H': null, '15m': null, '5m': null },
@@ -304,6 +306,7 @@ async function selectCoin(pair) {
   state.pair = pair;
   state.chartZoom = 48;
   state.chartPan = 0;
+  state.pageViews = {};
   lsSet('ca_pair', pair);
   startLiveStream(pair);
   if (state.route === 'mtf') { state.mtfRecordNext = true; syncMtfHash(); }
@@ -314,6 +317,7 @@ async function selectTimeframe(tf) {
   if (!['5m', '15m', '1H', '4H', '1D'].includes(tf)) return;
   state.tf = tf;
   state.chartPan = 0;
+  state.pageViews = {};
   lsSet('ca_tf', tf);
   await loadAndRender();
 }
@@ -448,6 +452,7 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
     futures: futures && futures.ok ? futures : null,
     btcDir: btcRes && btcRes.isLive && !btcRes.isStale ? btcTrendOf(btcRes.candles) : 0,
     isAlt,
+    eventNear: eventNear(),
     logStats: logStatsByTf(log, pair, tfs)
   };
   try {
@@ -468,6 +473,26 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
         if ((tgTok && tgChat) || state.tgEnv) {
           sendTelegramAlert(tgTok, tgChat, `🎯 <b>CryptoAnlais Forecast</b>\n${txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
           alerted.push(e.id);
+        }
+      }
+      // One alert per coin + timeframe + direction every 6 hours when the BUY / SELL signal passes EVERY gate.
+      const sg = fc.overall && fc.overall.signal;
+      if (sg && sg.plan && (sg.action === 'BUY' || sg.action === 'SELL')) {
+        const sid = `sig:${pair}:${sg.tf}:${sg.action}:${Math.floor(Date.now() / (6 * 3600 * 1000))}`;
+        const tTok = lsGet('ca_tg_token'), tChat = lsGet('ca_tg_chat');
+        if (!alerted.includes(sid) && ((tTok && tChat) || state.tgEnv)) {
+          const f = (v) => (Number.isFinite(v) ? String(Number(v.toPrecision(6))) : '—');
+          const pl = sg.plan, up = Math.round(fc.overall.upProb * 100);
+          const msg = [
+            `${pair} · ${sg.action === 'BUY' ? '▲ BUY' : '▼ SELL'} signal (${sg.tf}) · grade ${sg.grade}`,
+            `Entry (LIMIT): ${f(pl.entryLow)} - ${f(pl.entryHigh)}`,
+            `Stop Loss: ${f(pl.stopLoss)} (${pl.slPct}%)`,
+            `TP1: ${f(pl.tp1)} (RR 1:${pl.rr1})${Number.isFinite(pl.tp2) ? ` | TP2: ${f(pl.tp2)}` : ''}`,
+            `Up ${up}% / Down ${100 - up}% · gates ${sg.gates.filter(g => g.ok).length}/${sg.gates.length} සමත්`,
+            'Probability estimate, not a guarantee. Use a Stop Loss.'
+          ].join('\n');
+          sendTelegramAlert(tTok, tChat, `🎯 <b>CryptoAnlais Signal</b>\n${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
+          alerted.push(sid);
         }
       }
       lsSet(FC_ALERTED_KEY, JSON.stringify(alerted.slice(-100)));
@@ -707,7 +732,7 @@ function renderCurrentView() {
       const summary = summarizeMTF(md.matrix, state.mtfMethod);
       report = buildFocusReport(md.tfData, focus, summary);
       planSets = buildAllMethodPlans(md.tfData, summary);
-      try { forecast = buildMTFForecast(md.tfData, md.tfs, focus, undefined, md.ctx || {}); if (forecast && md.ctx) { forecast.live = md.ctx.logStats; forecast.tgOn = lsGet('ca_fc_tg') === '1'; } } catch (_) { forecast = null; }
+      try { forecast = buildMTFForecast(md.tfData, md.tfs, focus, undefined, { ...(md.ctx || {}), eventNear: eventNear(), livePrice: coin.price }); if (forecast && md.ctx) { forecast.live = md.ctx.logStats; forecast.tgOn = lsGet('ca_fc_tg') === '1'; } } catch (_) { forecast = null; }
       try { planSets.fc = buildForecastPlanSet(forecast, planSets.smc.biasUsable, planSets.smc.wantDir, md.tfs); } catch (_) { /* plan tab stays empty */ }
     }
     appEl.innerHTML = renderMTFPage({
@@ -726,7 +751,7 @@ function renderCurrentView() {
         requestAnimationFrame(() => {
           const fcRow = forecast && forecast.ok ? (forecast.perTf.find(r => r.tf === focus && r.ok) || null) : null;
           const fcPlan = planSets && planSets.fc && planSets.fc.plans ? (planSets.fc.plans.find(x => x.tf === focus) || null) : null;
-          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow, fcPlan);
+          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow, fcPlan, forecast && forecast.ok ? forecast.overall.signal : null);
           else renderHomeChart(mtfCanvas, fc.candles, state.mtfZoom, state.mtfPan);
           const mtfOhlc = document.getElementById('mtf-ohlc-bar');
           if (mtfOhlc) attachChartInspector(mtfCanvas, fc.candles, state.mtfZoom, mtfOhlc, state.mtfPan);
@@ -757,6 +782,7 @@ function renderCurrentView() {
 
   let html = '';
   let drawFn = null;
+  let winTotal = candles.length;
 
   switch (state.route) {
     case 'home': {
@@ -778,61 +804,63 @@ function renderCurrentView() {
     case 'zones': {
       const data = analyzeZones(candles);
       html = renderZonesPage({ coin, tf: state.tf, data, layers: state.layers.zones, layersOpen: state.layersOpen, ...meta });
-      drawFn = (cv) => renderZonesChart(cv, candles, data, state.layers.zones);
+      drawFn = (cv) => renderZonesChart(cv, candles, data, state.layers.zones, getPageView());
       break;
     }
     case 'smc': {
       const data = analyzeSMC(candles, state.mtf, state.dataQuality);
       html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, kzTz: state.kzTz, trust: getTrust(state.pair, state.tf), ...meta });
-      drawFn = (cv) => renderSMCChart(cv, candles, data, state.layers.smc);
+      drawFn = (cv) => renderSMCChart(cv, candles, data, state.layers.smc, getPageView());
       break;
     }
     case 'patterns': {
       const data = analyzePatterns(candles);
       html = renderPatternsPage({ coin, tf: state.tf, data, layers: state.layers.patterns, layersOpen: state.layersOpen, ...meta });
-      drawFn = (cv) => renderPatternsChart(cv, candles, data, state.layers.patterns);
+      drawFn = (cv) => renderPatternsChart(cv, candles, data, state.layers.patterns, getPageView());
       break;
     }
     case 'ma': {
       const data = analyzeMA(candles);
       html = renderMAPage({ coin, tf: state.tf, data, layers: state.layers.ma, ...meta });
-      drawFn = (cv) => renderMAChart(cv, candles, data, state.layers.ma);
+      drawFn = (cv) => renderMAChart(cv, candles, data, state.layers.ma, getPageView());
       break;
     }
     case 'ichimoku': {
       const data = analyzeIchimoku(candles);
       html = renderIchimokuPage({ coin, tf: state.tf, data, layers: state.layers.ichimoku, ...meta });
-      drawFn = (cv) => renderIchimokuChart(cv, candles, data, state.layers.ichimoku);
+      drawFn = (cv) => renderIchimokuChart(cv, candles, data, state.layers.ichimoku, getPageView());
       break;
     }
     case 'rsi': {
       const data = analyzeRSI(candles);
       html = renderRSIPage({ coin, tf: state.tf, data, layers: state.layers.rsi, ...meta });
-      drawFn = (cv) => renderRSIChart(cv, candles, data, state.layers.rsi);
+      drawFn = (cv) => renderRSIChart(cv, candles, data, state.layers.rsi, getPageView());
       break;
     }
     case 'macd': {
       const data = analyzeMACD(candles);
       html = renderMACDPage({ coin, tf: state.tf, data, layers: state.layers.macd, ...meta });
-      drawFn = (cv) => renderMACDChart(cv, candles, data, state.layers.macd);
+      drawFn = (cv) => renderMACDChart(cv, candles, data, state.layers.macd, getPageView());
       break;
     }
     case 'bollinger': {
       const data = analyzeBollinger(candles);
       html = renderBollingerPage({ coin, tf: state.tf, data, layers: state.layers.bollinger, ...meta });
-      drawFn = (cv) => renderBollingerChart(cv, candles, data, state.layers.bollinger);
+      drawFn = (cv) => renderBollingerChart(cv, candles, data, state.layers.bollinger, getPageView());
       break;
     }
     case 'vpvr': {
       const data = analyzeVolumeProfile(candles);
       html = renderVPVRPage({ coin, tf: state.tf, data, layers: state.layers.vpvr, ...meta });
-      drawFn = (cv) => renderVPVRChart(cv, candles, data, state.layers.vpvr);
+      winTotal = data.recent.length;
+      drawFn = (cv) => renderVPVRChart(cv, candles, data, state.layers.vpvr, getPageView());
       break;
     }
     case 'fibonacci': {
       const data = analyzeFibonacci(candles);
       html = renderFibPage({ coin, tf: state.tf, data, ...meta });
-      drawFn = (cv) => renderFibChart(cv, candles, data);
+      winTotal = data.recent.length;
+      drawFn = (cv) => renderFibChart(cv, candles, data, getPageView());
       break;
     }
   }
@@ -847,9 +875,25 @@ function renderCurrentView() {
   if (canvas && drawFn) {
     requestAnimationFrame(() => {
       drawFn(canvas);
-      attachChartInspector(canvas, candles, visCountMap[state.route] || 36, ohlcEl, state.route === 'home' ? state.chartPan : 0);
+      const defCount = visCountMap[state.route] || 36;
+      if (state.route === 'home') {
+        attachChartInspector(canvas, candles, defCount, ohlcEl, state.chartPan);
+      } else {
+        const pw = chartWindow(winTotal, defCount, getPageView());
+        const pv = state.pageViews[state.route];
+        if (pv) { pv.pan = pw.pan; pv.delta = pw.count - defCount; }
+        attachChartInspector(canvas, candles, pw.count, ohlcEl, pw.pan);
+      }
     });
   }
+}
+
+function getPageView() {
+  return state.pageViews[state.route] || { delta: 0, pan: 0 };
+}
+
+function ensurePageView() {
+  return state.pageViews[state.route] || (state.pageViews[state.route] = { delta: 0, pan: 0 });
 }
 
 function bindViewEvents() {
@@ -1103,6 +1147,23 @@ function bindViewEvents() {
       renderCurrentView();
     });
   });
+
+  // Per-page chart Zoom & Pan (all analysis pages)
+  appEl.querySelectorAll('[data-view-zoom]').forEach(btn => btn.addEventListener('click', () => {
+    const v = ensurePageView();
+    const act = btn.dataset.viewZoom;
+    if (act === 'in') v.delta = Math.max(v.delta - 8, -40);
+    else if (act === 'out') v.delta = Math.min(v.delta + 10, 60);
+    else { v.delta = 0; v.pan = 0; }
+    renderCurrentView();
+  }));
+  appEl.querySelectorAll('[data-view-pan]').forEach(btn => btn.addEventListener('click', () => {
+    const v = ensurePageView();
+    const step = 6;
+    if (btn.dataset.viewPan === 'left') v.pan = Math.min(v.pan + step, Math.max(0, state.candles.length - 12));
+    else v.pan = Math.max(0, v.pan - step);
+    renderCurrentView();
+  }));
 
   // Price Alerts
   const addAlertBtn = document.getElementById('alert-add-btn');

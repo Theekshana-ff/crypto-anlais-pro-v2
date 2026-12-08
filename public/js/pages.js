@@ -5,6 +5,20 @@ import { MTF_CHART_LAYERS } from './charts.js';
 import { planStatus } from './forecast.js';
 import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
+function pageChartControls() {
+  return `<div class="chart-toolbar">
+        <span style="font-size:11px;color:var(--text-muted);">Chart Zoom &amp; Pan</span>
+        <div class="zoom-btns">
+          <button type="button" class="zoom-btn" data-view-pan="left" title="Pan Older">◀</button>
+          <button type="button" class="zoom-btn" data-view-zoom="in" title="Zoom In">+</button>
+          <button type="button" class="zoom-btn" data-view-zoom="out" title="Zoom Out">−</button>
+          <button type="button" class="zoom-btn" data-view-pan="right" title="Pan Newer">▶</button>
+          <button type="button" class="zoom-btn" data-view-zoom="reset" title="Reset">Reset</button>
+        </div>
+      </div>`;
+}
+
+
 export const SITE_NAME = 'CryptoAnlais';
 
 const METHODS_GUIDE_ROWS = [
@@ -484,6 +498,7 @@ export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive, is
     ], layers, !layersOpen)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-legend">
         <span class="legend-item"><span class="legend-swatch" style="background:rgba(220,38,38,0.45)"></span> Supply</span>
@@ -618,6 +633,7 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
     ], layers, !layersOpen)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-legend">
         <span class="legend-item"><span class="legend-swatch" style="background:#dc2626"></span> Bearish OB</span>
@@ -857,6 +873,7 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive,
     ], layers, !layersOpen)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-legend">
         <span class="legend-item"><span class="legend-circle" style="border-color:#16a34a"></span> Bottoms</span>
@@ -937,6 +954,7 @@ export function renderMAPage({ coin, tf, data, layers, isLive, isStale }) {
     ], layers)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-caption">○ ${data.lastCross ? `${data.lastCross.type} (EMA 20 ${data.lastCross.type === 'Golden Cross' ? 'ඉහළට' : 'පහළට'} cross වූ තැන)` : 'මෑත කාලීන EMA 20/50 cross එකක් නොමැත'}</div>
     </section>
@@ -1000,6 +1018,7 @@ export function renderIchimokuPage({ coin, tf, data, layers, isLive, isStale }) 
     ], layers)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-caption">○ ${data.lastCross ? `${data.lastCross.type} · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}` : 'Tenkan/Kijun cross නොමැත'}</div>
     </section>
@@ -1059,6 +1078,7 @@ export function renderRSIPage({ coin, tf, data, layers, isLive, isStale }) {
     ], layers)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-caption">○ ${data.divergence ? `${data.divergence.type} RSI divergence detected (${data.divergence.candlesAgo} candles ago)` : 'RSI 70 Overbought / 30 Oversold කලාප'}</div>
     </section>
@@ -1122,6 +1142,7 @@ export function renderMACDPage({ coin, tf, data, layers, isLive, isStale }) {
     ], layers)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-caption">○ ${data.lastCross ? `${data.lastCross.type} crossover · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}` : 'මෑත කාලීන crossover එකක් නොමැත'}</div>
     </section>
@@ -1174,6 +1195,7 @@ export function renderBollingerPage({ coin, tf, data, layers, isLive, isStale })
     ], layers)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-caption">○ ${data.expanding ? 'Breakout: Squeeze එකෙන් පස්සේ bands ඇරෙනවා' : 'Bands හැකිලෙමින් (Squeeze) පවතී'}</div>
     </section>
@@ -1232,6 +1254,7 @@ export function renderVPVRPage({ coin, tf, data, layers, isLive, isStale }) {
     ], layers)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-legend">
         <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> POC</span>
@@ -1280,6 +1303,7 @@ export function renderFibPage({ coin, tf, data, isLive, isStale }) {
     ${renderTimeframes(tf, false)}
 
     <section class="chart-card">
+      ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-legend">
         <span class="legend-item"><span class="legend-swatch" style="background:#f59e0b"></span> Golden Pocket</span>
@@ -2017,13 +2041,74 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
   const liveTxt = lv && lv.resolved
     ? `${pc(lv.hitRate)} right in ${lv.resolved} live forecasts (95% range ${pc(lv.wilsonLow)}–${pc(lv.wilsonHigh)})${lv.muted ? ' · MUTED' : ''}`
     : (lv && lv.open ? `${lv.open} forecasts waiting for the result` : 'Collecting: every forecast is saved and checked later');
+  const st = o.strength || 'Weak';
+  const stCol = st === 'Strong' ? 'var(--green)' : (st === 'Moderate' ? 'var(--amber)' : 'var(--text-muted)');
+  const stLvl = st === 'Strong' ? 3 : (st === 'Moderate' ? 2 : 1);
+  const stTxt = st === 'Strong' ? 'ශක්තිමත් signal' : (st === 'Moderate' ? 'මධ්‍යම signal' : 'දුර්වල signal');
+  const stNote = st === 'Strong' ? 'checks වලින් වැඩි ගණනක් සමත්. ඒත් සහතිකයක් නෙවෙයි: Stop Loss අනිවාර්යයි.'
+    : (st === 'Moderate' ? 'සමහර checks සමත්. කුඩා size එකකින් පමණක් සලකන්න.' : 'දිශාව ඔප්පු වී නෑ. බලා ඉන්න එක හොඳයි.');
+  const strengthHtml = `
+      <div style="margin:10px 0 0;padding:10px 12px;border:1px solid var(--border);border-radius:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <b style="font-size:13.5px;color:${stCol};">${stTxt}</b>
+          <span style="display:flex;gap:3px;">${[1, 2, 3].map(n => `<i style="display:inline-block;width:22px;height:7px;border-radius:4px;background:${n <= stLvl ? stCol : 'var(--border)'};"></i>`).join('')}</span>
+        </div>
+        <div class="mtf-dim" style="font-size:12px;margin-top:4px;">${o.passes || 0}/${o.checksTotal || 0} checks සමත් · ${stNote}</div>
+        <details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:600;">Checks බලන්න</summary>
+          <ul style="list-style:none;margin:6px 0 0;padding:0;font-size:12.5px;line-height:1.7;">${(o.checks || []).map(c => `<li>${c.ok ? '✅' : '❌'} ${escapeHtml(c.label)}</li>`).join('')}</ul>
+        </details>
+      </div>`;
+  // ---- BUY / SELL / WATCH / WAIT signal (strict gates, see buildSignal in forecast.js) ----
+  const sg = o.signal;
+  let signalHtml = '';
+  if (sg) {
+    const SG = {
+      BUY: { bg: 'var(--green-soft)', fg: 'var(--green-dark)', ico: '▲', txt: 'BUY' },
+      SELL: { bg: 'var(--red-soft)', fg: 'var(--red)', ico: '▼', txt: 'SELL' },
+      WATCH: { bg: 'var(--amber-soft)', fg: 'var(--amber)', ico: '👀', txt: 'WATCH' },
+      WAIT: { bg: 'var(--bg-soft, var(--border-soft))', fg: 'var(--text-muted)', ico: '⏸', txt: 'WAIT' }
+    }[sg.action] || { bg: 'var(--border-soft)', fg: 'var(--text-muted)', ico: '⏸', txt: 'WAIT' };
+    const gOk = sg.gates.filter(g => g.ok).length;
+    const pl = sg.plan;
+    const slv = pl && fc.live && fc.live[pl.tf] ? fc.live[pl.tf] : null;
+    const sigLive = slv && slv.sigResolved
+      ? `මේ tool එකේ live signals ${slv.sigResolved}ක්: ${Math.round(slv.sigWinRate * 100)}% වතාවක් TP1 පළමුව ඇවිත් (95% range ${Math.round(slv.sigWilsonLow * 100)}–${Math.round(slv.sigWilsonHigh * 100)}%)${slv.sigResolved < 20 ? ' · තවම කුඩා නියැදියක්' : ''}.`
+      : 'මේ tool එකේ live signal record එක තවම හිස්: හැම signal එකක්ම save වෙලා පස්සේ result එක බලනවා.';
+    const planPart = pl ? `
+        <div class="kv-list plan-kv" style="margin-top:8px;color:var(--text);">
+          <div class="kv-row"><span>${escapeHtml(String(pl.tf).toUpperCase())} · Entry (LIMIT zone)</span><b>${fp(pl.entryLow)} – ${fp(pl.entryHigh)}</b></div>
+          <div class="kv-row"><span>Stop Loss (${pl.slPct}%)</span><b class="down">${fp(pl.stopLoss)}</b></div>
+          <div class="kv-row"><span>TP1 · RR 1:${pl.rr1}</span><b class="up">${fp(pl.tp1)}</b></div>
+          ${Number.isFinite(pl.tp2) ? `<div class="kv-row"><span>TP2</span><b class="up">${fp(pl.tp2)}</b></div>` : ''}
+        </div>
+        ${pl.status ? `<div style="font-size:12.5px;margin-top:6px;">${escapeHtml(pl.status)}</div>` : ''}` : '';
+    const waitPart = !pl && sg.blockers.length ? `
+        <div style="font-size:12.5px;margin-top:6px;">තවම මේවා සමත් නෑ:</div>
+        <ul style="margin:4px 0 0 18px;padding:0;font-size:12.5px;line-height:1.5;">${sg.blockers.slice(0, 4).map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>` : '';
+    signalHtml = `
+      <div style="background:${SG.bg};color:${SG.fg};border-radius:14px;padding:12px 14px;margin-top:6px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="font-size:19px;font-weight:800;">${SG.ico} ${SG.txt}${sg.grade ? ` · grade ${sg.grade}` : ''}</div>
+          <span style="font-size:12px;font-weight:700;">gates ${gOk}/${sg.gates.length}</span>
+        </div>
+        <div style="font-size:12.5px;font-weight:600;margin-top:2px;">${escapeHtml(sg.headline)}</div>
+        ${planPart}${waitPart}
+        <div style="font-size:12px;margin-top:8px;opacity:.9;">${escapeHtml(sigLive)}</div>
+        <details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;">Gates බලන්න</summary>
+          <ul style="list-style:none;margin:6px 0 0;padding:0;font-size:12.5px;line-height:1.7;">${sg.gates.map(g => `<li>${g.ok ? '✅' : '❌'} ${escapeHtml(g.label)}</li>`).join('')}</ul>
+          ${sg.bonus && sg.bonus.length ? `<div style="font-size:12px;font-weight:700;margin-top:6px;">අමතර තහවුරු කිරීම් (grade A සඳහා 3/4)</div><ul style="list-style:none;margin:4px 0 0;padding:0;font-size:12.5px;line-height:1.7;">${sg.bonus.map(b => `<li>${b.ok ? '✅' : '➖'} ${escapeHtml(b.label)}</li>`).join('')}</ul>` : ''}
+        </details>
+        <div style="font-size:11.5px;margin-top:8px;opacity:.85;">Signal එක gates සියල්ලම සමත් වුණාම පමණයි BUY / SELL වෙන්නේ. ඒත් ලාභයක් සහතික නෑ: Stop Loss අනිවාර්යයි, risk එක account එකෙන් 1% ට යටින් තියාගන්න.</div>
+      </div>`;
+  }
   const regimeTxt = f.regime === 'ranging' ? 'Ranging (trend signals off)' : 'Trending';
   const ovTxt = f.overlay && f.overlay.notes && f.overlay.notes.length ? f.overlay.notes.join('; ') : 'None (funding normal, no BTC filter)';
 
   return `
     <section class="card">
       ${head}
-      <div style="background:${tone.bg};color:${tone.fg};border-radius:14px;padding:12px 14px;margin-top:6px;">
+      ${signalHtml}
+      <div style="background:${tone.bg};color:${tone.fg};border-radius:14px;padding:12px 14px;margin-top:8px;">
         <div style="font-size:17px;font-weight:800;">${tone.arrow} ${tone.title}</div>
         <div style="font-size:12.5px;font-weight:600;margin-top:2px;">Up ${up}% · Down ${down}% · timeframe ${o.total}ක් එකතුවෙන් (ලොකු timeframe එකට වැඩි බර)</div>
       </div>
@@ -2031,6 +2116,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
         <div style="width:${up}%;background:var(--green);"></div>
         <div style="width:${down}%;background:var(--red);"></div>
       </div>
+      ${strengthHtml}
       <ul style="font-size:13.5px;margin:10px 0 0 18px;padding:0;line-height:1.55;">
         ${simple.map(x => `<li>${x}</li>`).join('')}
       </ul>

@@ -13,3 +13,10 @@ export function eventWarning(now = Date.now()) {
   const lastCpi = Math.max(...EVENTS.filter((e) => e[0] === 'US CPI').map((e) => Date.parse(e[1])));
   return now > lastCpi ? 'ℹ News list එකේ CPI දින ඉවරයි. events.js update කරන්න.' : '';
 }
+
+// True when a signal should be held back: from 12 h before a listed event until 2 h after it.
+// Returns { name, at } or null. (eventWarning above is the softer 24 h notice shown on the card.)
+export function eventNear(now = Date.now()) {
+  const hit = EVENTS.find(([, at]) => Date.parse(at) - now <= 12 * HOUR && now - Date.parse(at) <= 2 * HOUR);
+  return hit ? { name: hit[0], at: hit[1] } : null;
+}
