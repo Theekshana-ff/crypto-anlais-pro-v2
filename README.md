@@ -1,4 +1,17 @@
-# CryptoAnlais Pro v2.25.0
+# CryptoAnlais Pro v2.26.0
+
+## v2.26.0: Chart Analysis upgrade (10 TradingView-style updates)
+1. **Full screen** button (header). Bigger chart, keeps working when you change timeframe. Exit with the button, `F` or `Esc`.
+2. **Fib retest + Golden pocket** tool (Gann and Fibonacci group and left bar). Draws all levels, shades the golden pocket (0.618 to 0.65), marks every candle that came back into it (R1, R2...) and shows a status: Waiting (with % away), In zone, Held, Broke 0.786, Invalidated. Separate **Golden pocket zone** tool draws the zone only.
+3. **Auto Fib (last swing)** one tap: finds the last swing high / low and draws Fib retest on it.
+4. **Saved analyses** (bookmark icon): every coin / timeframe you drew on, with preview image, drawing count, date and a note. Open one to jump to that coin with its drawings. Drawings made by older versions are listed too.
+5. **Chart image**: Download PNG, Share image or Copy image. Only the chart and your drawings, with pair, timeframe, price and time added.
+6. **Drawings are saved by time**, so they stay on the right candle after a reload or when new candles arrive (also fixed drawings drifting when the oldest candle is dropped). Drawings saved by older versions keep their old position until you move or redraw them once.
+7. **Style** button on a selected drawing: line width, solid / dashed / dotted, edit text, lock.
+8. **Chart type**: Candles, Hollow, Heikin Ashi, Line, Area, plus grid on / off (sliders icon).
+9. **Keyboard shortcuts**: `Alt+T` trendline, `Alt+H` horizontal line, `Alt+V` vertical line, `Alt+F` Fib retracement, `Alt+G` Fib retest, `F` full screen, `Del` delete, `Ctrl+Z` undo, `Esc` cancel.
+10. **Layers** now has Show / Hide and Lock per drawing; **Latest** button jumps back to the newest candle; double tap the price axis resets the price scale. Remove all keeps locked drawings.
+- The retest status is a description of what price already did on the chart. It is not a prediction or a signal.
 
 ## v2.25.0: Chart Analysis
 - New menu page **Chart Analysis**: TradingView-style live candle chart, coin search, timeframes 1m 5m 15m 1H 4H 1D 1W, drawing tools (trend, Gann/Fib, patterns, measure, shapes, annotation), undo, layers, save.
