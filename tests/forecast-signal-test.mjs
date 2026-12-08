@@ -130,4 +130,14 @@ const base = (o = {}) => ({ okRows: [row('1H'), row('4H')], lean: 'Bullish lean'
   assert.equal(s.sigResolved, 3); assert.equal(s.sigWins, 2);
   assert.ok(Math.abs(s.sigWinRate - 2 / 3) < 1e-9);
 }
+// 9: "almost aligned": nothing against, highest timeframe agrees, >= 60 % agree; fully aligned or opposed coins are not "near"
+{
+  const { evaluateNearAlignment } = await import('../public/js/alignscan.js');
+  const mk = (biases) => ({ ok: true, perTf: ['5m', '15m', '1H', '4H', '1D'].slice(0, biases.length).map((tf, i) => ({ tf, ok: true, bias: biases[i], upProb: biases[i] === 'Bullish' ? 0.55 : 0.5 })) });
+  assert.equal(evaluateNearAlignment(mk(['Neutral', 'Bullish', 'Bullish', 'Bullish', 'Bullish'])).dir, 'LONG');
+  assert.equal(evaluateNearAlignment(mk(['Bullish', 'Bullish', 'Bullish', 'Bullish', 'Bullish'])), null, 'fully aligned is not near');
+  assert.equal(evaluateNearAlignment(mk(['Bearish', 'Bullish', 'Bullish', 'Bullish', 'Bullish'])), null, 'one against = not near');
+  assert.equal(evaluateNearAlignment(mk(['Bullish', 'Bullish', 'Bullish', 'Bullish', 'Neutral'])), null, 'highest timeframe must agree');
+  assert.equal(evaluateNearAlignment(mk(['Neutral', 'Neutral', 'Neutral', 'Bullish', 'Bullish'])), null, 'under 60 % agree');
+}
 console.log('FORECAST SIGNAL TESTS PASSED');
