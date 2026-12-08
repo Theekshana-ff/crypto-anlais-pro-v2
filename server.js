@@ -18,7 +18,8 @@ const API_HANDLERS = {
   '/api/tickers': require('./api/tickers.js'),
   '/api/klines': require('./api/klines.js'),
   '/api/futures': require('./api/futures.js'),
-  '/api/telegram': require('./api/telegram.js')
+  '/api/telegram': require('./api/telegram.js'),
+  '/api/online': require('./api/online.js')
 };
 
 const MIME = {
