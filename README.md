@@ -1,4 +1,9 @@
-# CryptoAnlais Pro v2.23.0
+# CryptoAnlais Pro v2.24.0
+
+## v2.24.0
+- Risk calculator inputs restyled; they no longer overflow on phones.
+- Chart: removed the verdict badge drawn over the candles; only BOS and Entry/SL/TP are on by default (tap a chip to add layers).
+- Signal card lists every failed gate (was cut at 4).
 
 ## v2.23.0: security fixes
 - **Action needed:** server Telegram credentials now also need a `TELEGRAM_ALERT_KEY` env var (a long random text). Enter the same text in the app's Alert Key field. Without it, server-credential alerts are refused.
