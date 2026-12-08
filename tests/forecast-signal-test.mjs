@@ -130,6 +130,25 @@ const base = (o = {}) => ({ okRows: [row('1H'), row('4H')], lean: 'Bullish lean'
   assert.equal(s.sigResolved, 3); assert.equal(s.sigWins, 2);
   assert.ok(Math.abs(s.sigWinRate - 2 / 3) < 1e-9);
 }
+// 10: stabilizeSignal: no WAIT <-> WATCH flicker, but BUY / SELL (and leaving them) show at once; WATCH needs 5 of 8 gates
+{
+  const { stabilizeSignal } = await import('../public/js/forecast.js');
+  const mk = (action) => ({ action, headline: action, gates: [], blockers: [], plan: null });
+  let t = 1_000_000, r = stabilizeSignal(mk('WAIT'), null, t);
+  assert.equal(r.sig.action, 'WAIT');
+  // WATCH shows up once, then WAIT again: still WAIT (not held long enough)
+  for (const [a, dt] of [['WATCH', 30e3], ['WAIT', 30e3], ['WATCH', 30e3], ['WATCH', 30e3]]) { t += dt; r = stabilizeSignal(mk(a), r.memo, t); assert.equal(r.sig.action, 'WAIT', 'flicker is hidden'); }
+  // WATCH held for 3 checks over 3+ minutes: now it shows
+  for (const dt of [60e3, 60e3, 60e3]) { t += dt; r = stabilizeSignal(mk('WATCH'), r.memo, t); }
+  assert.equal(r.sig.action, 'WATCH');
+  // BUY shows immediately, and dropping out of BUY shows immediately too
+  r = stabilizeSignal(mk('BUY'), r.memo, t += 1000); assert.equal(r.sig.action, 'BUY');
+  r = stabilizeSignal(mk('WAIT'), r.memo, t += 1000); assert.equal(r.sig.action, 'WAIT'); assert.ok(!r.sig.held);
+  // WATCH needs 5 of 8 gates: direction + moderate checks but only 2 gates passing is WAIT
+  const few = buildSignal({ okRows: [row('4H', { plan: longPlan({ tier: 'plan' }) })], lean: 'Bullish lean', strength: 'Moderate', passes: 5, skipped: 0, ctx: {} });
+  assert.equal(few.action, 'WAIT');
+}
+
 // 9: "almost aligned": nothing against, highest timeframe agrees, >= 60 % agree; fully aligned or opposed coins are not "near"
 {
   const { evaluateNearAlignment } = await import('../public/js/alignscan.js');
