@@ -1,4 +1,6 @@
 import { onlineBadgeHtml } from './online.js';
+import { formatHeaderDateTime } from './datetime.js';
+export { formatHeaderDateTime };
 import { eventWarning } from './events.js';
 import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
 import { MTF_CHART_LAYERS } from './charts.js';
@@ -68,14 +70,6 @@ const HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="non
 const SEARCH_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`;
 const LAYERS_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`;
 
-export function formatHeaderDateTime() {
-  const d = new Date();
-  const day = String(d.getDate()).padStart(2, '0');
-  const mon = d.toLocaleString('en-US', { month: 'short' });
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${day} ${mon} · ${hh}:${mm}`;
-}
 
 function renderDataStatusBanner(isLive, isStale) {
   if (!isLive) {

@@ -2,7 +2,7 @@
 // Pure closed-candle analysis, zero external dependencies, matches CryptoAnlais Pro design.
 import { formatPrice, formatPct, escapeHtml, coinLogoHtml } from './coins.js';
 import { analyzeSMC, analyzeVolumeProfile, findPivots } from './indicators.js';
-import { formatHeaderDateTime } from './pages.js';
+import { formatHeaderDateTime } from './datetime.js';
 
 export const THEORY_METHODS = [
   { id: 'theory-dow', num: '11', title: 'Dow Theory', short: 'Dow Theory (Trend, HH/HL/LH/LL & Volume)', cat: 'Analysis Methods' },
