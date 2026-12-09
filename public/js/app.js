@@ -1,6 +1,7 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
 import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus } from './api.js';
 import { renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
+import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
@@ -747,6 +748,21 @@ function renderCurrentView() {
       loadAndRender();
     }));
     mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, showToast, onOpenAnalysis: openSavedAnalysis });
+    return;
+  }
+
+  if (THEORY_ID_SET.has(state.route)) {
+    const analysis = analyzeTheory(state.route, candles, state.dataQuality);
+    appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, ...meta });
+    bindViewEvents();
+    requestAnimationFrame(() => {
+      const canvas = document.getElementById('main-chart');
+      if (canvas && analysis.ok) {
+        renderTheoryChart(canvas, candles, analysis);
+        const ohlcEl = document.getElementById('ohlc-bar');
+        if (ohlcEl) attachChartInspector(canvas, candles, 80, ohlcEl, 0);
+      }
+    });
     return;
   }
 

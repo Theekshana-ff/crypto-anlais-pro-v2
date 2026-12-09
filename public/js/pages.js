@@ -2,6 +2,7 @@ import { onlineBadgeHtml } from './online.js';
 import { eventWarning } from './events.js';
 import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
 import { MTF_CHART_LAYERS } from './charts.js';
+import { THEORY_METHODS } from './theories.js';
 import { planStatus } from './forecast.js';
 import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
@@ -58,6 +59,7 @@ export const MENU_ITEMS = [
   { id: 'bollinger', num: '8', title: 'Bollinger Bands (20, 2)', short: 'Volatility & Squeeze Breakout', cat: 'Volatility' },
   { id: 'vpvr', num: '9', title: 'Volume Profile and VWAP', short: 'VPVR, POC, VAH/VAL & VWAP', cat: 'Volume' },
   { id: 'fibonacci', num: '10', title: 'Fibonacci', short: 'Retracement (Golden Pocket) & Extension', cat: 'Math Levels' },
+  ...THEORY_METHODS,
   { id: 'scanner', num: '⚡', title: 'Market Scanner', short: 'Live Top Coins Scanner (RSI / Squeeze / Trend)', cat: 'Pro Tools' },
   { id: 'backtest', num: '📊', title: 'Backtester', short: 'Zero-Look-Ahead Backtest & Walk-Forward', cat: 'Pro Tools' }
 ];
@@ -423,7 +425,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
 
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">Technical Analysis Tools (10)</div>
+        <div class="card-title">Technical Analysis Tools (21)</div>
         <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
       <div class="methods-grid">
