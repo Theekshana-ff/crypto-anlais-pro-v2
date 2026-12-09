@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { theoryHistory, theoryForecast, theoryConsensus, THEORY_CAP } from '../public/js/theoryforecast.js';
 import { THEORY_METHODS } from '../public/js/theories.js';
-import { forecastTimeframe } from '../public/js/forecast.js';
+import { forecastTimeframe, forecastTheory } from '../public/js/forecast.js';
 
 function series(seed, n = 500, drift = 0) {
   let s = seed, p = 100; const t0 = 1700000000000, out = [];
@@ -58,4 +58,12 @@ if (base.ok && withT.ok) {
 // 6. too little data -> honest refusal, no crash
 assert.equal(theoryConsensus(c.slice(0, 50), 6), null);
 assert.equal(theoryForecast('theory-dow', c.slice(0, 50), 6).ok, false);
+// 7. per-theory forecast card data (all 11)
+for (const m of THEORY_METHODS) {
+  const r = forecastTheory(m.id, '1H', c, 6);
+  assert.ok(r.ok, 'forecastTheory ' + m.id);
+  assert.ok(r.upProb >= 0.35 && r.upProb <= 0.65);
+  assert.ok(r.range1.lo < r.price && r.range1.hi > r.price && r.range2.lo < r.range1.lo && r.range2.hi > r.range1.hi, 'ranges nested');
+  assert.equal(r.horizon, 6);
+}
 console.log('THEORY FORECAST TESTS PASSED');
