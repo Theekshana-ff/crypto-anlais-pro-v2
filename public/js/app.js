@@ -46,7 +46,8 @@ function loadJsonLS(key, fallback) {
 }
 
 function loadMtfLayers() {
-  const base = { bos: true, choch: false, ob: false, fvg: false, ote: false, gp: false, fib: false, liq: false, forecast: false, plan: true };
+  const base = { bos: true, choch: false, ob: false, fvg: false, ote: false, gp: false, fib: false, liq: false, forecast: false, fplan: true, plan: true };
+  for (const l of MTF_CHART_LAYERS) if (l.group === 'theory') base[l.id] = false;
   const saved = loadJsonLS('ca_mtf_layers_v2', null);
   if (saved && typeof saved === 'object') for (const k of Object.keys(base)) if (typeof saved[k] === 'boolean') base[k] = saved[k];
   return base;
@@ -89,7 +90,7 @@ const state = {
   alignScan: null,    // { loading, rows, done, total, key, loadedAt } coins where every selected timeframe agrees
   mtfMethod: (MTF_METHODS.some(m => m.id === lsGet('ca_mtfmethod')) ? lsGet('ca_mtfmethod') : 'all'),
   mtfPlanMethod: (['smc', 'ict', 'fib', 'fc'].includes(lsGet('ca_mtf_planmethod')) ? lsGet('ca_mtf_planmethod') : 'smc'),   // method shown in the Entry/SL/TP card and on the chart
-  mtfLayers: loadMtfLayers(),   // chart overlays: { bos, choch, ob, fvg, gp, fib, liq, plan }
+  mtfLayers: loadMtfLayers(),   // chart overlays: { bos, choch, ob, fvg, gp, fib, liq, forecast, fplan, plan, th-* (11 theories) }
   mtfData: null,      // { pair, tfs, tfData, matrix, loadedAt } for the Multi-Timeframe Bias page
   mtfReq: 0,          // request counter: late responses for an old coin are dropped
   layersOpen: false,
@@ -803,7 +804,13 @@ function renderCurrentView() {
         requestAnimationFrame(() => {
           const fcRow = forecast && forecast.ok ? (forecast.perTf.find(r => r.tf === focus && r.ok) || null) : null;
           const fcPlan = planSets && planSets.fc && planSets.fc.plans ? (planSets.fc.plans.find(x => x.tf === focus) || null) : null;
-          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow, fcPlan, forecast && forecast.ok ? forecast.overall.signal : null);
+          const thList = [];
+          for (const l of MTF_CHART_LAYERS) {
+            if (l.group !== 'theory' || !state.mtfLayers[l.id]) continue;
+            const tid = 'theory-' + l.id.slice(3);
+            try { const a = analyzeTheory(tid, fc.candles.slice(-300), { isLive: true, isStale: false }); if (a && a.ok) thList.push({ id: tid, ok: true, bias: a.bias, plan: a.plan, overlay: a.overlay }); } catch (_) { /* that theory is skipped */ }
+          }
+          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow, fcPlan, forecast && forecast.ok ? forecast.overall.signal : null, thList);
           else renderHomeChart(mtfCanvas, fc.candles, state.mtfZoom, state.mtfPan);
           const mtfOhlc = document.getElementById('mtf-ohlc-bar');
           if (mtfOhlc) attachChartInspector(mtfCanvas, fc.candles, state.mtfZoom, mtfOhlc, state.mtfPan);

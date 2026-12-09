@@ -854,10 +854,23 @@ export const MTF_CHART_LAYERS = [
   { id: 'fib', label: 'Fib levels' },
   { id: 'liq', label: 'Liquidity' },
   { id: 'forecast', label: '🔮 Forecast' },
-  { id: 'plan', label: 'Entry · SL · TP' }
+  { id: 'fplan', label: '🔮 F·Entry · SL · F1-F3' },
+  { id: 'plan', label: 'Entry · SL · TP' },
+  // v2.31: the 11 market theories, each draws its own Entry / SL / TP and key levels on the chart
+  { id: 'th-dow', label: 'Dow', group: 'theory', code: 'DOW', color: '#2563eb' },
+  { id: 'th-wyckoff', label: 'Wyckoff', group: 'theory', code: 'WYCK', color: '#9333ea' },
+  { id: 'th-elliott', label: 'Elliott', group: 'theory', code: 'ELL', color: '#db2777' },
+  { id: 'th-amt', label: 'AMT', group: 'theory', code: 'AMT', color: '#0d9488' },
+  { id: 'th-smc', label: 'SMC·Liq', group: 'theory', code: 'SMC', color: '#16a34a' },
+  { id: 'th-meanrev', label: 'Mean Rev', group: 'theory', code: 'MR', color: '#ea580c' },
+  { id: 'th-reflexivity', label: 'Reflexivity', group: 'theory', code: 'REFL', color: '#ca8a04' },
+  { id: 'th-emh', label: 'EMH', group: 'theory', code: 'EMH', color: '#0891b2' },
+  { id: 'th-mpt', label: 'MPT', group: 'theory', code: 'MPT', color: '#7c3aed' },
+  { id: 'th-msnr', label: 'MSNR', group: 'theory', code: 'MSNR', color: '#e11d48' },
+  { id: 'th-orderflow', label: 'Order Flow', group: 'theory', code: 'OF', color: '#475569' }
 ];
 
-export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null, fcPlan = null, fcSignal = null) {
+export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null, fcPlan = null, fcSignal = null, thList = null) {
   const { ctx, w, h } = setupCanvas(canvas, 330);
   const vis = getVisibleSlice(candles, visCount, panOffset);
   if (!vis.length || !ov) return;
@@ -882,7 +895,9 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
   const planVals = L.plan && plan && plan.ok ? [plan.stopLoss, plan.entryLow, plan.entryHigh, plan.tp1, plan.tp2, plan.tp3].filter(room) : [];
   if (showFc) { for (const v of [fcRow.range2.lo, fcRow.range2.hi]) if (room(v)) planVals.push(v); }
   // the forecast's own Entry / SL / TP are drawn on the chart automatically (unless the Forecast method is already the selected plan)
-  const showFcPlan = !!(showFc && fcPlan && fcPlan.ok && !(L.plan && plan && plan.ok && plan.method === 'fc'));
+  const showFcPlan = !!(L.fplan && fcPlan && fcPlan.ok && !(L.plan && plan && plan.ok && plan.method === 'fc'));
+  const thOn = Array.isArray(thList) ? thList.filter(t => t && t.ok && L['th-' + String(t.id).replace('theory-', '')]) : [];
+  for (const t of thOn) { const pl = t.plan; if (pl && pl.signal && pl.signal !== 'WAIT') for (const v of [pl.sl, pl.entry, pl.tp1, pl.tp2]) if (room(v)) planVals.push(v); }
   if (showFcPlan) { for (const v of [fcPlan.stopLoss, fcPlan.entryLow, fcPlan.entryHigh, fcPlan.tp1, fcPlan.tp2, fcPlan.tp3]) if (room(v)) planVals.push(v); }
   if (L.fib && ov.fib) { for (const v of [...ov.fib.levels.map(x => x.price), ov.fib.swingHigh, ov.fib.swingLow]) if (room(v)) planVals.push(v); }
   if (L.gp && ov.fib && room(ov.fib.gp.low) && room(ov.fib.gp.high)) planVals.push(ov.fib.gp.low, ov.fib.gp.high);
@@ -1042,16 +1057,16 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
 
   // Forecast Entry / SL / TP: compact ladder in the forecast zone (right of the newest candle)
   if (showFcPlan) {
-    const xs = xFor(vis.length - 1) + 2;
+    const xs = showFc ? xFor(vis.length - 1) + 2 : pad.left + plotW * 0.45;
     const long = fcPlan.direction === 'LONG';
     const yE1 = clampY(yFor(fcPlan.entryHigh)), yE2 = clampY(yFor(fcPlan.entryLow));
     ctx.fillStyle = 'rgba(37,99,235,0.20)'; ctx.fillRect(xs, yE1, right - xs, Math.max(3, yE2 - yE1));
     const lad = [
       { p: fcPlan.stopLoss, t: 'F·SL', c: '#dc2626' },
       { p: fcPlan.entryPrice, t: 'F·ENTRY', c: '#2563eb' },
-      { p: fcPlan.tp1, t: fcPlan.eta ? `F·TP1 ${fcPlan.eta.label}` : 'F·TP1', c: '#15803d' },
-      { p: fcPlan.tp2, t: 'F·TP2', c: '#15803d' },
-      { p: fcPlan.tp3, t: 'F·TP3', c: '#15803d' }
+      { p: fcPlan.tp1, t: 'F1', c: '#15803d' },
+      { p: fcPlan.tp2, t: 'F2', c: '#15803d' },
+      { p: fcPlan.tp3, t: 'F3', c: '#15803d' }
     ].filter(x => Number.isFinite(x.p));
     for (const ln of lad) {
       const yRaw = yFor(ln.p);
@@ -1103,6 +1118,49 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     if (offUp.length) text(offUp.map(x => `${x.t} ${formatPrice(x.p)} ▲`).join('  '), pad.left + 4, pad.top + 11, '#475569', 9.5, 700);
     if (offDn.length) text(offDn.map(x => `${x.t} ${formatPrice(x.p)} ▼`).join('  '), pad.left + 4, pad.top + plotH - 4, '#475569', 9.5, 700);
     text(`${plan.method ? String(plan.method).toUpperCase() : ''} ${isLong ? '▲ LONG' : '▼ SHORT'} · ${plan.entryType}`, right, 12, isLong ? '#15803d' : '#b91c1c', 10.5, 800, 'right');
+  }
+
+  // v2.31: the 11 theories. Each one draws its own key levels and its Entry / SL / TP1 / TP2 (labelled with the theory code).
+  if (thOn.length) {
+    const absOf = (idx) => total - Math.min(80, total) + idx;      // theory overlays use indexes inside their last-80-candle window
+    const bandT = (a, b, fill, stroke) => { const y1 = clampY(yFor(Math.max(a, b))), y2 = clampY(yFor(Math.min(a, b))); ctx.fillStyle = fill; ctx.fillRect(pad.left, y1, plotW, Math.max(3, y2 - y1)); ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.strokeRect(pad.left + 0.5, y1 + 0.5, plotW - 1, Math.max(3, y2 - y1) - 1); return y1; };
+    let slot = 0;
+    for (const t of thOn) {
+      const meta = MTF_CHART_LAYERS.find(l => l.id === 'th-' + String(t.id).replace('theory-', '')) || {};
+      const col = meta.color || '#475569', code = meta.code || 'TH';
+      const ov2 = t.overlay || {};
+      const px = (abs) => xFor(toX(abs));
+      if (ov2.kind === 'amt') {
+        for (const [v, tag] of [[ov2.vah, 'VAH'], [ov2.val, 'VAL'], [ov2.poc, 'POC']]) { const y = hline(pad.left, right, v, col, tag === 'POC' ? [] : [4, 3], 1.1); if (y != null) text(`${code} ${tag}`, right - 4, y - 3, col, 9, 700, 'right'); }
+      } else if (ov2.kind === 'wyckoff') {
+        for (const [v, tag] of [[ov2.creek, 'Creek'], [ov2.ice, 'Ice']]) { const y = hline(pad.left, right, v, col, [6, 3], 1.2); if (y != null) text(`${code} ${tag}`, right - 4, y - 3, col, 9, 700, 'right'); }
+        const evs = ov2.events || [];
+        for (const e of evs) { const x = px(absOf(e.idx)); if (toX(absOf(e.idx)) < 0 || !Number.isFinite(e.price)) continue; text(e.label, x, yFor(e.price) + (/Spring|SOW/.test(e.label) ? 12 : -5), col, 9, 800, 'center'); }
+      } else if (ov2.kind === 'msnr') {
+        for (const z of [ov2.sup, ov2.res]) { if (!z || !Number.isFinite(z.low) || !Number.isFinite(z.high)) continue; const sup = z.kind === 'SUP'; const y1 = bandT(z.low, z.high, sup ? 'rgba(22,163,74,0.14)' : 'rgba(220,38,38,0.14)', col); text(`${code} ${sup ? 'SNR support' : 'SNR resistance'}${z.fresh ? ' · fresh' : ''}`, pad.left + 4, y1 + 10, col, 9, 700); }
+      } else if (ov2.kind === 'dow') {
+        const pvs = ov2.pivots || [];
+        for (const pv of pvs) { const a = absOf(pv.index); if (toX(a) < 0 || !Number.isFinite(pv.price)) continue; text(pv.tag, px(a), yFor(pv.price) + (pv.kind === 'H' ? -5 : 12), col, 9, 800, 'center'); }
+      } else if (ov2.kind === 'elliott') {
+        const pts = (ov2.waves || []).filter(w => Number.isFinite(w.index) && Number.isFinite(w.price) && toX(absOf(w.index)) >= 0);
+        ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.setLineDash([]); ctx.beginPath();
+        pts.forEach((w, i) => { const x = px(absOf(w.index)), y = yFor(w.price); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+        ctx.stroke();
+        for (const w of pts) text(String(w.label), px(absOf(w.index)), yFor(w.price) + (w.t === 'H' ? -5 : 12), col, 9.5, 800, 'center');
+      }
+      const pl = t.plan;
+      const dirTxt = t.bias === 'Bullish' ? '▲' : (t.bias === 'Bearish' ? '▼' : '◆');
+      if (pl && pl.signal && pl.signal !== 'WAIT') {
+        const lines = [[pl.sl, 'SL', '#dc2626', [5, 3]], [pl.entry, 'ENTRY', col, []], [pl.tp1, 'TP1', '#15803d', [5, 3]], [pl.tp2, 'TP2', '#15803d', [5, 3]]];
+        for (const [v, tag, c, dash] of lines) {
+          if (!Number.isFinite(v)) continue;
+          const y = hline(pad.left, right, v, c, dash, tag === 'ENTRY' ? 1.4 : 1);
+          if (y != null) text(`${code} ${tag} ${formatPrice(v)}`, pad.left + 4 + slot * 0, y - 3, c, 9, 700);
+        }
+      }
+      text(`${code} ${dirTxt} ${pl && pl.signal ? pl.signal : 'WAIT'}`, right - 4, pad.top + 12 + slot * 11, col, 9.5, 800, 'right');
+      slot++;
+    }
   }
 
   drawPriceTag(ctx, right + 2, clampY(yFor(ov.price)), formatPrice(ov.price), '#475569');

@@ -2,7 +2,7 @@ import { onlineBadgeHtml } from './online.js';
 import { formatHeaderDateTime } from './datetime.js';
 export { formatHeaderDateTime };
 import { eventWarning } from './events.js';
-import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
+import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_THEORY_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
 import { MTF_CHART_LAYERS } from './charts.js';
 import { THEORY_METHODS } from './theories.js';
 import { planStatus } from './forecast.js';
@@ -1528,11 +1528,54 @@ function mtfSigned(n) {
 }
 
 function renderMTFMethodChips(active) {
+  const chip = (m) => `<button type="button" class="mtf-chip ${m.id === active ? 'active' : ''}" role="tab" aria-selected="${m.id === active}" data-mtf-method="${escapeHtml(m.id)}">${escapeHtml(m.label)}</button>`;
   return `
     <div class="mtf-chips" role="tablist" aria-label="Trading method">
-      ${MTF_METHODS.map(m => `<button type="button" class="mtf-chip ${m.id === active ? 'active' : ''}" role="tab" aria-selected="${m.id === active}" data-mtf-method="${escapeHtml(m.id)}">${escapeHtml(m.label)}</button>`).join('')}
+      ${MTF_METHODS.filter(m => m.group !== 'theory').map(chip).join('')}
+    </div>
+    <div class="mtf-dim" style="font-size:11.5px;margin:10px 0 6px;font-weight:700;">11 Market Theories</div>
+    <div class="mtf-chips" role="tablist" aria-label="Market theories">
+      ${MTF_METHODS.filter(m => m.group === 'theory').map(chip).join('')}
     </div>
   `;
+}
+
+// v2.31: the 11 market theories on every selected timeframe (same layout as the Method x Timeframe matrix).
+function renderMTFTheoryMatrix(matrix, tfs) {
+  const rowsHtml = MTF_THEORY_IDS.map(id => {
+    const m = MTF_METHODS.find(x => x.id === id);
+    const s = summarizeMTF(matrix, id);
+    const netTxt = s.reliable ? mtfSigned(s.net) : '—';
+    const netCls = !s.reliable ? '' : (s.net >= 35 ? 'up' : (s.net <= -35 ? 'down' : ''));
+    return `
+      <tr>
+        <td><button type="button" class="mtf-rowbtn" data-mtf-method="${escapeHtml(id)}">${escapeHtml(m ? m.label : id)}</button></td>
+        ${s.rows.map(r => `<td>${mtfCell(r.dir, r.note)}</td>`).join('')}
+        <td class="${netCls}" style="font-weight:700;white-space:nowrap;">${netTxt}</td>
+      </tr>`;
+  }).join('');
+  const cons = summarizeMTF(matrix, 'theories');
+  return `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">11 Theories × Timeframe matrix</div>
+        <span class="badge badge-gray">Tap a theory</span>
+      </div>
+      <div class="methods-table-wrap">
+        <table class="mtf-matrix">
+          <thead><tr><th>Theory</th>${tfs.map(tf => `<th>${escapeHtml(tf)}</th>`).join('')}<th>Net</th></tr></thead>
+          <tbody>
+            ${rowsHtml}
+            <tr class="mtf-total-row">
+              <td><b>Theory consensus</b></td>
+              ${cons.rows.map(r => `<td>${mtfCell(r.dir, r.note)}</td>`).join('')}
+              <td class="${!cons.reliable ? '' : (cons.net >= 35 ? 'up' : (cons.net <= -35 ? 'down' : ''))}" style="font-weight:800;white-space:nowrap;">${cons.reliable ? mtfSigned(cons.net) : '—'}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="mtf-legend"><span>${mtfCell('Bullish')} Bullish</span><span>${mtfCell('Bearish')} Bearish</span><span>${mtfCell('Neutral')} Neutral</span><span>${mtfCell('Unavailable')} Not usable</span></div>
+    </section>`;
 }
 
 function renderMTFDataBanner(summary) {
@@ -1681,7 +1724,9 @@ function renderMTFResultsTable(summary, focusTf) {
 function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
   const ins = report && report.ok ? report.insights : [];
   const L = layers || {};
-  const chips = MTF_CHART_LAYERS.map(l => `<button type="button" class="mtf-chip mtf-chip-sm ${L[l.id] ? 'active' : ''}" data-mtf-layer="${l.id}" aria-pressed="${!!L[l.id]}">${escapeHtml(l.label)}</button>`).join('');
+  const chipOf = (l) => `<button type="button" class="mtf-chip mtf-chip-sm ${L[l.id] ? 'active' : ''}" data-mtf-layer="${l.id}" aria-pressed="${!!L[l.id]}">${escapeHtml(l.label)}</button>`;
+  const chips = MTF_CHART_LAYERS.filter(l => l.group !== 'theory').map(chipOf).join('');
+  const theoryChips = MTF_CHART_LAYERS.filter(l => l.group === 'theory').map(chipOf).join('');
   return `
     <section class="card">
       <div class="card-title-row">
@@ -1689,6 +1734,8 @@ function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
         <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
       <div class="mtf-chips mtf-layer-chips">${chips}</div>
+      <div class="mtf-dim" style="font-size:11px;margin:8px 0 4px;font-weight:700;">11 Theories on chart</div>
+      <div class="mtf-chips mtf-layer-chips">${theoryChips}</div>
       <div class="chart-toolbar">
         <span style="font-size:11px;color:var(--text-muted);">MTF Chart Zoom &amp; Pan</span>
         <div class="zoom-btns">
@@ -1701,7 +1748,7 @@ function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
       </div>
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="mtf-ohlc-bar"></div><canvas id="mtf-chart" class="chart-canvas"></canvas></div>
       <button type="button" class="alert-btn" data-action="mtf-share-chart" style="width:100%;margin-top:8px;">📷 Share Chart as Image</button>
-      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Auto-drawn from closed candles: BOS / CHoCH, order blocks, FVG, golden pocket, Fibonacci, liquidity${planInfo ? `, and the ${escapeHtml(planInfo)} Entry · SL · TP` : ''}. Pick the method in the plan card to change the levels.</div>
+      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Auto-drawn from closed candles: BOS / CHoCH, order blocks, FVG, golden pocket, Fibonacci, liquidity, the 🔮 Forecast Entry · SL · F1-F3 and any of the 11 theories you switch on${planInfo ? `, and the ${escapeHtml(planInfo)} Entry · SL · TP` : ''}. Pick the method in the plan card to change the levels.</div>
       ${report && !report.ok ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${escapeHtml(focusTf)}: ${escapeHtml(report.reason)}</span></div>` : ''}
     </section>
     <section class="card">
@@ -2299,7 +2346,10 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
         <div class="mtf-legend"><span>${mtfCell('Bullish')} Bullish</span><span>${mtfCell('Bearish')} Bearish</span><span>${mtfCell('Neutral')} Neutral</span><span>${mtfCell('Unavailable')} Not usable</span></div>
         <div class="info-note" style="margin:10px 0 0;"><span class="info-ico">i</span><span>Many of these methods use the same price data (EMA, Ichimoku, MACD, Fibonacci all follow trend), so agreement is <b>not</b> independent confirmation. Consensus per timeframe is the average of the methods that could be computed.</span></div>
       </section>
+      ${renderMTFTheoryMatrix(matrix, summary.tfs)}
     `;
+  } else if (meth.id === 'theories') {
+    detailCard = renderMTFTheoryMatrix(matrix, summary.tfs);
   } else {
     detailCard = `
       <section class="card">

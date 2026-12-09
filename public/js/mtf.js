@@ -9,6 +9,7 @@
 //  4. Fewer than 3 timeframes, or less than 60% of the weight, = "Not enough reliable data" (no direction given).
 //  5. A higher-timeframe vs lower-timeframe disagreement is reported as a conflict, not averaged away.
 //  6. Bias is a rule-based description of the current state. It is NOT a forecast or a win probability.
+import { THEORY_METHODS, analyzeTheory } from './theories.js';
 import {
   analyzeSMC, analyzeMA, analyzeIchimoku, analyzeRSI, analyzeMACD,
   analyzeBollinger, analyzeVolumeProfile, analyzeFibonacci, findPivots
@@ -70,7 +71,16 @@ export const MTF_METHODS = [
   { id: 'bollinger', label: 'Bollinger', desc: 'Price position inside the bands (%B) around the mid line.' },
   { id: 'vpvr', label: 'VPVR / VWAP', desc: 'Price vs Point of Control and VWAP.' }
 ];
-export const MTF_METHOD_IDS = MTF_METHODS.filter(m => m.id !== 'all').map(m => m.id);
+// v2.31: the 11 market theories as MTF methods (Dow, Wyckoff, Elliott, AMT, SMC, Mean Reversion, Reflexivity, EMH, MPT, MSNR, Order Flow).
+// They are kept OUT of MTF_METHOD_IDS so the classic 'All methods' consensus does not change; '11 Theories' is their own consensus.
+export const MTF_THEORY_IDS = THEORY_METHODS.map(m => m.id);
+export const MTF_THEORY_SHORT = {
+  'theory-dow': 'Dow', 'theory-wyckoff': 'Wyckoff', 'theory-elliott': 'Elliott', 'theory-amt': 'AMT', 'theory-smc': 'SMC·Liq',
+  'theory-meanrev': 'Mean Rev', 'theory-reflexivity': 'Reflexivity', 'theory-emh': 'EMH', 'theory-mpt': 'MPT', 'theory-msnr': 'MSNR', 'theory-orderflow': 'Order Flow'
+};
+MTF_METHODS.push({ id: 'theories', label: '11 Theories', desc: 'Consensus of the 11 market theories below, on every timeframe.', group: 'theory' });
+for (const t of THEORY_METHODS) MTF_METHODS.push({ id: t.id, label: MTF_THEORY_SHORT[t.id] || t.title, desc: t.short, group: 'theory' });
+export const MTF_METHOD_IDS = MTF_METHODS.filter(m => m.id !== 'all' && m.group !== 'theory').map(m => m.id);
 
 const GOOD_QUALITY = { isLive: true, isStale: false, valid: true };
 
@@ -188,6 +198,16 @@ const METHOD_FNS = {
   }
 };
 
+// One market theory on one timeframe (closed candles only, last 300 like the Theory pages).
+function theoryCell(id, candles) {
+  const r = analyzeTheory(id, candles.slice(-300), GOOD_QUALITY);
+  if (!r || !r.ok) return unavailable((r && r.reason) || 'Needs at least 40 closed candles');
+  const sign = r.bias === 'Bullish' ? 1 : (r.bias === 'Bearish' ? -1 : 0);
+  const conf = Number(r.confidence) || 50;
+  const strength = sign ? 0.5 + 0.5 * clamp((conf - 50) / 40, 0, 1) : 0;
+  return mk(sign > 0 ? 'Bullish' : (sign < 0 ? 'Bearish' : 'Neutral'), sign * strength, `${r.summary || r.bias} (${Math.round(conf)}%)`);
+}
+
 // ---------------------------------------------------------------------------
 // Data gate: decides whether a timeframe may be used at all.
 // ---------------------------------------------------------------------------
@@ -204,7 +224,7 @@ export function tfUsability(entry) {
 export function buildMTFMatrix(tfData, nowMs = Date.now(), tfs = MTF_TIMEFRAMES) {
   const tfStatus = {};
   const cells = {};
-  for (const id of MTF_METHOD_IDS) cells[id] = {};
+  for (const id of [...MTF_METHOD_IDS, ...MTF_THEORY_IDS]) cells[id] = {};
 
   for (const tf of tfs) {
     const entry = tfData ? tfData[tf] : null;
@@ -225,10 +245,10 @@ export function buildMTFMatrix(tfData, nowMs = Date.now(), tfs = MTF_TIMEFRAMES)
     let smcMemo = null;
     const ctx = { smc: () => (smcMemo ||= analyzeSMC(entry.candles, {}, GOOD_QUALITY)) };
 
-    for (const id of MTF_METHOD_IDS) {
+    for (const id of [...MTF_METHOD_IDS, ...MTF_THEORY_IDS]) {
       if (!gate.usable) { cells[id][tf] = unavailable(gate.reason); continue; }
       try {
-        cells[id][tf] = METHOD_FNS[id](entry.candles, ctx);
+        cells[id][tf] = METHOD_FNS[id] ? METHOD_FNS[id](entry.candles, ctx) : theoryCell(id, entry.candles);
       } catch (_) {
         cells[id][tf] = unavailable('Calculation error');
       }
@@ -338,9 +358,22 @@ export function consensusRows(matrix) {
   });
 }
 
+// "11 Theories": per timeframe, the average score of the theories that produced a valid answer.
+export function theoryConsensusRows(matrix) {
+  return matrixTfs(matrix).map(tf => {
+    const st = matrix.tfStatus[tf];
+    if (!st.usable) return { tf, dir: 'Unavailable', score: 0, note: st.reason, tally: null };
+    const valid = MTF_THEORY_IDS.map(id => matrix.cells[id][tf]).filter(c => c && c.valid);
+    if (valid.length < 5) return { tf, dir: 'Unavailable', score: 0, note: `Only ${valid.length} theories could be computed`, tally: null };
+    const score = valid.reduce((a, c) => a + c.score, 0) / valid.length;
+    const tally = { bull: valid.filter(c => c.dir === 'Bullish').length, bear: valid.filter(c => c.dir === 'Bearish').length, neutral: valid.filter(c => c.dir === 'Neutral').length };
+    return { tf, dir: dirFromScore(score, 0.2), score, note: `${tally.bull} bullish · ${tally.bear} bearish · ${tally.neutral} neutral (11 theories)`, tally };
+  });
+}
+
 export function summarizeMTF(matrix, methodId = 'all') {
   const id = MTF_METHODS.some(m => m.id === methodId) ? methodId : 'all';
-  const rows = id === 'all' ? consensusRows(matrix) : methodRows(matrix, id);
+  const rows = id === 'all' ? consensusRows(matrix) : (id === 'theories' ? theoryConsensusRows(matrix) : methodRows(matrix, id));
   const align = alignRows(rows);
   const tfs = matrixTfs(matrix);
   const excluded = tfs.filter(tf => !matrix.tfStatus[tf].usable).map(tf => ({ tf, reason: matrix.tfStatus[tf].reason }));
