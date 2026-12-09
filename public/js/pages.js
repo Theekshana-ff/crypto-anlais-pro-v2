@@ -2236,7 +2236,7 @@ function renderAlignedStrip(scan) {
     </button>`;
   }).join('');
   const near = scan.near || [];
-  const nearChips = near.slice(0, 8).map(r => {
+  const nearChips = near.slice(0, 12).map(r => {
     const long = r.dir === 'LONG';
     return `<button type="button" class="align-chip ${long ? 'align-up' : 'align-down'}" style="opacity:.8;border-style:dashed;" data-action="align-pick" data-pair="${escapeHtml(r.pair)}">
       <b>${escapeHtml(r.base)}</b> <span>${long ? '▲' : '▼'} ${Math.round((long ? r.upProb : 1 - r.upProb) * 100)}%</span>

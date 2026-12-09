@@ -516,8 +516,8 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
   return ctx;
 }
 
-// Scan the 25 hottest coins on the selected timeframes; keep the ones where every timeframe agrees. Runs in the background.
-const ALIGN_COINS = 25, ALIGN_TTL = 5 * 60 * 1000;
+// Scan the 50 hottest coins on the selected timeframes; keep the ones where every timeframe agrees. Runs in the background.
+const ALIGN_COINS = 50, ALIGN_TTL = 5 * 60 * 1000;
 async function runAlignScan(force = false) {
   const tfs = [...state.mtfTfs];
   const key = tfs.join(',');
@@ -529,7 +529,7 @@ async function runAlignScan(force = false) {
   if (state.route === 'mtf') renderCurrentView();
   const stillValid = () => state.alignScan && state.alignScan.key === key && state.mtfTfs.join(',') === key;
   const out = await scanAligned({
-    coins, tfs, fetchFn: fetchCandles, concurrency: 3, shouldStop: () => !stillValid(),
+    coins, tfs, fetchFn: fetchCandles, concurrency: 4, shouldStop: () => !stillValid(),
     onProgress: (p) => {
       if (!stillValid()) return;
       state.alignScan = { ...state.alignScan, done: p.done, rows: p.found, near: p.near };
