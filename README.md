@@ -277,3 +277,9 @@ MTF page now loads 500 candles per timeframe. Run `npm test` (includes `tests/fo
 Above the coin search bar on the Multi-Timeframe page, the app scans the 12 hottest coins on the SAME timeframes you selected
 and lists the ones where every usable timeframe agrees (all Bullish or all Bearish, at least 3 timeframes). Tap a coin to open it; ↻ rescans.
 Results are cached for 5 minutes and the scan runs in the background (3 coins at a time, 300 candles per timeframe).
+
+## v2.29.0: Forecast for the 11 market theories
+- `js/theoryforecast.js`: every theory (Dow, Wyckoff, Elliott, AMT, SMC, Mean Reversion, Reflexivity, EMH, MPT, MSNR, Order Flow) is replayed on the coin's own history (no look-ahead, non-overlapping) to get a proven edge.
+- MTF Forecast card: "Market Theories (11)" section with each vote + track record; the consensus nudges the score by at most ±0.12 and only by the proven edge. Toggle ON/OFF (default ON).
+- Each theory page: new "Proven Forecast" card (35%–65% band, 50/50 without a proven edge).
+- Fix v2.28.1: circular import (pages.js <-> theories.js) that kept the app on the loading screen.
