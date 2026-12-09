@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.32.0
+# CryptoAnlais Pro v2.32.1
+
+## v2.32.1: "Timeframes all agree" scans 50 coins
+- Fix: the scanner asked for 50 coins but only coins with 24h turnover of 20M USDT or more were eligible, so on a quiet day it scanned just 20 ("scanned 20/20"). `getTopCoins` now fills the list up to the requested size with the next liquidity tiers (5M, then 1M USDT), always after the stricter coins. The normal Top Coins lists (12 coins) are unchanged.
+- The "Almost aligned" row shows up to 12 coins (was 8). The scan runs 4 coins at a time (was 3).
+- New `tests/top-coins-test.mjs` (in `npm test`).
+
+## v2.32.1
+- "Timeframes all agree" now scans the **50** hottest coins (was 25; older builds showed 20). Still 3 coins at a time, so it takes longer: the status line shows the progress.
+
 
 ## v2.32.0: Entry / SL / TP fixes for all 21 methods
 - Fix: **SMC plans could show TP1 / TP2 already behind the live price** (e.g. a LONG with TP1 under the price). Targets the price already passed are now dropped; a plan whose stop was already touched is no longer shown.
