@@ -51,7 +51,14 @@ module.exports = async function handler(req, res) {
   const body = req.body || {};
   let token = String(body.token || '').trim();
   let chatId = String(body.chatId || '').trim();
-  const text = String(body.text || '').trim().slice(0, 1000);
+  let text = String(body.text || '').trim();
+  if (text.length > 3800) {
+    // Telegram allows 4096 characters. Cut on a line break when possible and never leave half an entity or tag (parse_mode HTML would reject it).
+    text = text.slice(0, 3800);
+    const nl = text.lastIndexOf('\n');
+    if (nl > 2500) text = text.slice(0, nl);
+    text = text.replace(/&[a-zA-Z0-9#]{0,8}$/, '').replace(/<[^>]*$/, '').trim();
+  }
 
   if (!token && !chatId) {
     const env = envCreds();
