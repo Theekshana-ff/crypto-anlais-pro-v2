@@ -7,6 +7,7 @@
 // history, and the plan reports how often the same stop / target distances worked on that history.
 import { weightOf, tfUsability, tfMinutes, planGeometryOk, pickBestPlan } from './mtf.js';
 import { wilsonInterval } from './reliability.js';
+import { theoryConsensus, theoryReasons } from './theoryforecast.js';
 
 export const FORECAST_HORIZON = 6;      // candles ahead, per timeframe
 const MIN_SIGNAL = 0.3;                 // |score| needed to count a past signal in the track record
@@ -553,7 +554,10 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
   // Outside information (funding, BTC) + regime: in a ranging market trend signals are switched off.
   const ov = overlayOf(tf, ctx);
   const trending = parts.trending;
-  const score = trending ? clamp(baseScore + ov.adj, -1, 1) : 0;
+  // The 11 market theories (opt-in with ctx.theories): a small nudge weighted by each theory's PROVEN edge on this coin.
+  let th = null;
+  if (ctx.theories === true) { try { th = theoryConsensus(candles, horizon); } catch (_) { th = null; } }
+  const score = trending ? clamp(baseScore + ov.adj + (th ? th.adj : 0), -1, 1) : 0;
   const upProb = clamp(0.5 + score * k, P_MIN, P_MAX);
   const bias = !trending ? 'Neutral' : (score >= 0.3 ? 'Bullish' : (score <= -0.3 ? 'Bearish' : 'Neutral'));
 
@@ -597,6 +601,7 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
     if (v) reasons.push(`${name}: ${v > 0 ? 'bullish' : 'bearish'}`);
   }
   if (trending) ov.notes.forEach(t => reasons.push(t));
+  if (th) theoryReasons(th).forEach(t => reasons.push(t));
 
   let plan;
   try { plan = buildForecastPlan({ tf, candles, price, bias, atr, atrs, support, resistance, range1, range2, parts, horizon, scorer, muted, signalReliable: reliable }); }
@@ -614,6 +619,7 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
     walkForward: { testSamples: rec.testSamples, testAccuracy: rec.testAccuracy, decay: rec.decay },
     calibration: { brier: rec.brier, skill: rec.skill, bins: rec.bins },
     overlay: trending ? ov : { adj: 0, notes: [] }, muted,
+    theories: th ? { ...th, applied: trending } : null,
     horizon, horizonLabel: horizonLabel(tf, horizon),
     reasons, plan,
     // the chart data this forecast was calculated from, so it can be checked against any chart

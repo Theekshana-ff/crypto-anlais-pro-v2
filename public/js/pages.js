@@ -2151,6 +2151,7 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
           <div class="mtf-ins-row"><span class="mtf-ins-label">Expected move (1σ)</span><span>±${Number.isFinite(f.sigmaPct) ? f.sigmaPct.toFixed(2) : '—'}% in ${escapeHtml(f.horizonLabel)}</span></div>
         </div>
         <div class="mtf-dim" style="font-size:11px;margin-top:4px;">මේ අගයන් ඔයාගේ chart එකේ (Binance / TradingView) එකම timeframe එකේ අගයන් එක්ක සසඳලා බලන්න.</div>` : ''}
+        ${renderTheoryConsensus(f, fc)}
         <div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">Each timeframe</div>
         <div class="mtf-ins">${rows}</div>
         ${o.notes.length ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${o.notes.map(escapeHtml).join(' ')}</span></div>` : ''}
@@ -2158,6 +2159,30 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
       <div class="mtf-dim" style="font-size:11.5px;margin-top:10px;">Chart එකේ <b>🔮 Forecast</b> layer එක on නම් ඉදිරි price cone එක පෙනෙනවා: අඳුරු කොටස ≈ 68%, ලා කොටස ≈ 95% ඉඩ.</div>
       <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Probability estimate from past candles only, kept between 35% and 65% on purpose. It is not a guarantee and not financial advice: price can move against any forecast, so always use a Stop Loss.</div>
     </section>`;
+}
+
+// 11 market theories inside the forecast: each theory's vote and how often it was right on this coin and timeframe.
+function renderTheoryConsensus(f, fc) {
+  const on = fc.theoriesOn !== false;
+  const btn = `<button type="button" class="alert-btn" data-action="fc-theory-toggle">${on ? '🧠 Theories 11 forecast එකට: ON (off කරන්න)' : '🧠 Theories 11 forecast එකට: OFF (on කරන්න)'}</button>`;
+  const t = f.theories;
+  if (!on || !t) {
+    return `<div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">🧠 Market Theories (11)</div>
+      <div class="mtf-dim" style="font-size:12px;margin-bottom:6px;">${on ? 'මේ timeframe එකට theory දත්ත මදි (candles 80+ ඕන).' : 'Theories forecast එකට භාවිතා වෙන්නේ නෑ.'}</div>${btn}`;
+  }
+  const pc = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
+  const cls = (d) => (d > 0 ? 'up' : (d < 0 ? 'down' : 'mtf-dim'));
+  const rows = t.rows.map(r => `<div class="mtf-ins-row"><span class="mtf-ins-label">${escapeHtml(r.title)}</span><span><span class="${cls(r.dir)}">${r.dir > 0 ? '▲ Bullish' : (r.dir < 0 ? '▼ Bearish' : '– Neutral')}</span> <span class="mtf-dim">· ${r.samples ? `${pc(r.accuracy)} / ${r.samples}` : 'no record'}${r.decay ? ' · worse recently' : (r.edge > 0 ? ' · ✓ edge' : '')}</span></span></div>`).join('');
+  const lean = t.score > 0.05 ? 'Bullish' : (t.score < -0.05 ? 'Bearish' : 'Mixed');
+  return `<div style="font-size:13.5px;font-weight:700;margin:12px 0 4px;">🧠 Market Theories (11) · ${escapeHtml(f.tf)}</div>
+    <div class="mtf-ins">
+      <div class="mtf-ins-row"><span class="mtf-ins-label">Votes</span><span>${t.bull} ▲ · ${t.bear} ▼ · ${t.neutral} –</span></div>
+      <div class="mtf-ins-row"><span class="mtf-ins-label">Consensus (weighted by proven edge)</span><span class="${lean === 'Bullish' ? 'up' : (lean === 'Bearish' ? 'down' : 'mtf-dim')}">${lean}</span></div>
+      <div class="mtf-ins-row"><span class="mtf-ins-label">Trust / effect on score</span><span>${Math.round(t.trust * 100)}% · ${t.adj > 0 ? '+' : ''}${t.adj.toFixed(3)} (max ±${t.cap})${t.applied ? '' : ' · ranging: not applied'}</span></div>
+      ${rows}
+    </div>
+    <div class="mtf-dim" style="font-size:11px;margin:4px 0 6px;">% / n = theory එක මේ coin එකේ අතීතයේ (overlap නැතුව, look-ahead නැතුව) හරි ගිය ප්‍රමාණය / signals ගණන. edge ඔප්පු වෙලා නැති theory එකකට බර ≈ 0.</div>
+    ${btn}`;
 }
 
 // Strip above the coin search bar: coins where every selected timeframe agrees (from alignscan.js).

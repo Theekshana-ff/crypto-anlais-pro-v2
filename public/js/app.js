@@ -2,6 +2,7 @@ import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escap
 import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus } from './api.js';
 import { renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
+import { theoryForecast } from './theoryforecast.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
@@ -465,6 +466,7 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
     futures: futures && futures.ok ? futures : null,
     btcDir: btcRes && btcRes.isLive && !btcRes.isStale ? btcTrendOf(btcRes.candles) : 0,
     isAlt,
+    theories: lsGet('ca_fc_theory') !== '0',
     eventNear: eventNear(),
     logStats: logStatsByTf(log, pair, tfs)
   };
@@ -753,7 +755,9 @@ function renderCurrentView() {
 
   if (THEORY_ID_SET.has(state.route)) {
     const analysis = analyzeTheory(state.route, candles, state.dataQuality);
-    appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, ...meta });
+    let theoryFc = null;
+    try { theoryFc = theoryForecast(state.route, candles); } catch (_) { theoryFc = null; }
+    appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, theoryFc, ...meta });
     bindViewEvents();
     requestAnimationFrame(() => {
       const canvas = document.getElementById('main-chart');
@@ -776,7 +780,7 @@ function renderCurrentView() {
       const summary = summarizeMTF(md.matrix, state.mtfMethod);
       report = buildFocusReport(md.tfData, focus, summary);
       planSets = buildAllMethodPlans(md.tfData, summary);
-      try { forecast = buildMTFForecast(md.tfData, md.tfs, focus, undefined, { ...(md.ctx || {}), eventNear: eventNear(), livePrice: coin.price }); if (forecast && md.ctx) { forecast.live = md.ctx.logStats; forecast.tgOn = lsGet('ca_fc_tg') === '1'; } } catch (_) { forecast = null; }
+      try { forecast = buildMTFForecast(md.tfData, md.tfs, focus, undefined, { ...(md.ctx || {}), eventNear: eventNear(), livePrice: coin.price }); if (forecast && md.ctx) { forecast.live = md.ctx.logStats; forecast.tgOn = lsGet('ca_fc_tg') === '1'; forecast.theoriesOn = md.ctx.theories !== false; } } catch (_) { forecast = null; }
       if (forecast && forecast.ok && forecast.overall.signal) {
         const mk = `${state.pair}|${md.tfs.join(",")}`;
         const st = stabilizeSignal(forecast.overall.signal, state.signalMemo[mk]);
@@ -980,6 +984,15 @@ function bindViewEvents() {
     const on = lsGet('ca_fc_tg') === '1';
     lsSet('ca_fc_tg', on ? '0' : '1');
     showToast('Forecast alerts', on ? 'Telegram forecast alerts නවත්වලා.' : 'High-quality forecast plan එකක් ආවොත් විතරක් Telegram එකට යවනවා.');
+    renderCurrentView();
+  }));
+
+  // Forecast card: use the 11 market theories as an input (on by default)
+  appEl.querySelectorAll('[data-action="fc-theory-toggle"]').forEach(btn => btn.addEventListener('click', () => {
+    const on = lsGet('ca_fc_theory') !== '0';
+    lsSet('ca_fc_theory', on ? '0' : '1');
+    showToast('Theory input', on ? 'Theories 11 forecast එකට භාවිතා කිරීම නවත්වලා.' : 'Theories 11 forecast එකට සම්බන්ධයි (ඔප්පු වූ edge එකට අනුව පමණක්).');
+    if (state.mtfData && state.mtfData.ctx) state.mtfData.ctx.theories = !on;
     renderCurrentView();
   }));
 

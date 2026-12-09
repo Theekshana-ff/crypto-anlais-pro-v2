@@ -873,7 +873,34 @@ export function renderTheoryChart(canvas, candles, analysis) {
 }
 
 // ---- Page Renderer for all 11 Theories ----
-export function renderTheoryPage({ coin, tf, analysis, isLive, isStale }) {
+// Proven forecast of this theory on this coin: 50 % moved only by the edge the theory showed on past candles.
+function renderTheoryProven(fc, tf) {
+  if (!fc) return '';
+  if (!fc.ok) return `<section class="card"><div class="card-title-row"><div class="card-title">Proven Forecast (${escapeHtml(tf)})</div></div><div class="stat-sub">${escapeHtml(fc.reason || 'Not available')}</div></section>`;
+  const pc = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
+  const up = Math.round(fc.upProb * 100), down = 100 - up;
+  const label = fc.dir > 0 ? '▲ Up' : (fc.dir < 0 ? '▼ Down' : '⏳ No direction');
+  const badge = fc.dir > 0 ? 'badge-green' : (fc.dir < 0 ? 'badge-red' : 'badge-amber');
+  const verdict = fc.decay ? 'මෑත දත්තවල නරක: බර 0' : (fc.reliable ? 'ඔප්පුයි (edge තියෙනවා)' : (fc.edge > 0 ? 'edge එකක් පෙනෙනවා, තවම ඔප්පු නෑ' : 'edge එකක් ඔප්පු වෙලා නෑ: 50 / 50'));
+  return `
+    <section class="card">
+      <div class="card-title-row">
+        <div class="card-title">Proven Forecast (${escapeHtml(tf)})</div>
+        <span class="badge ${badge}">${label} · ${fc.dir > 0 ? up : (fc.dir < 0 ? down : 50)}%</span>
+      </div>
+      <div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:8px 0 6px;">
+        <div style="width:${up}%;background:var(--green);"></div>
+        <div style="width:${down}%;background:var(--red);"></div>
+      </div>
+      <div class="grid-2">
+        <div class="stat-box-soft"><div class="stat-label">Past accuracy</div><div class="stat-val-sm">${pc(fc.accuracy)}</div><div class="stat-sub">${fc.samples} separate calls · 95% ${pc(fc.wilsonLow)}–${pc(fc.wilsonHigh)}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Recent half</div><div class="stat-val-sm ${fc.decay ? 'down' : ''}">${pc(fc.recentAccuracy)}</div><div class="stat-sub">${fc.recentSamples} calls</div></div>
+      </div>
+      <div class="info-note" style="margin-top:8px;"><span class="info-ico">i</span><span>${escapeHtml(verdict)}. Next ${fc.horizon} candles. ඉහත confidence % එක theory එකේ තමන්ගේ ගණනයක් පමණයි; මේ කොටසේ ඉඩ තමයි මේ coin එකේ අතීතයෙන් ඔප්පු වුණේ (35%–65% අතර).</span></div>
+    </section>`;
+}
+
+export function renderTheoryPage({ coin, tf, analysis, theoryFc = null, isLive, isStale }) {
   const HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>`;
   const SEARCH_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`;
   const tfs = ['5m', '15m', '1H', '4H', '1D'];
@@ -941,6 +968,8 @@ export function renderTheoryPage({ coin, tf, analysis, isLive, isStale }) {
         </div>
       ` : `<div class="stat-sub" style="margin-top:6px;">No directional edge right now. Wait for a clearer setup on closed candles.</div>`}
     </section>
+
+    ${renderTheoryProven(theoryFc, tf)}
 
     <section class="card">
       <div class="card-title-row">
