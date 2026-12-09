@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.30.0
+# CryptoAnlais Pro v2.32.0
+
+## v2.32.0: Entry / SL / TP fixes for all 21 methods
+- Fix: **SMC plans could show TP1 / TP2 already behind the live price** (e.g. a LONG with TP1 under the price). Targets the price already passed are now dropped; a plan whose stop was already touched is no longer shown.
+- Fix: **limit entry on the wrong side**. With price already inside the zone, the limit was the zone middle even when that fills at once. Now it is never worse than the live price (SMC, ICT, Fibonacci).
+- Fix: ICT / Fibonacci no longer drop the whole plan when the nearest target was passed; they use the next real liquidity ahead of price, still needing 1:1 after fees.
+- Fix: **11 theories**: TP2 could sit closer than TP1 (Dow, MSNR, AMT); stops of 0.03% with RR 10+ or 6%+ wide. Stop is now kept between 0.8 and 3.5 ATR (wider = WAIT with the reason), TP2 is always beyond TP1, RR is after fees.
+- Fix: chart **ENTRY line** is the real entry price (market = live price), not always the zone middle. Right-side tags (TP / SL / ENTRY / live price) no longer overlap. Theory page chart shows prices and lists levels outside the view in the corner.
+- Checked: forecast Entry / SL / F1-F3 (no geometry problem in 136 random plans), Chart Analysis Fib retest / Auto Fib logic.
+- New `tests/plan-levels-test.mjs` (in `npm test`).
 
 ## v2.30.0: full project scan and fixes
 - Fix: **Chart Analysis** rebuilt itself every 45 seconds (the app's background refresh), so the selected drawing tool went back to Cursor and a half-drawn line was lost. The chart page now refreshes only through its own live candle stream.
