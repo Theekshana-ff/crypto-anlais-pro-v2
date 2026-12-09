@@ -291,3 +291,8 @@ Results are cached for 5 minutes and the scan runs in the background (3 coins at
 - Each theory page: new "🔮 Forecast · next 6 candles" card (same layout as the MTF card; odds 35%–65%, 50/50 without a proven edge).
 - Fix v2.28.1: circular import (pages.js <-> theories.js) that kept the app on the loading screen.
 - v2.29.2: the forecast cone (68% / 95% range, R / S, invalidation, Up/Down %) is now drawn on the chart of all 11 theory pages.
+
+## v2.31.1
+- MTF page: the 11 market theories sit in the same method chip list as All methods / SMC / ICT ... (plus a "11 Theories" consensus chip and an "11 Theories x Timeframe" matrix).
+- Market Chart: the 11 theories are chart chips in the same list; each draws its own Entry / SL / TP and key levels.
+- Market Chart: separate on/off chip for the forecast ladder (F-Entry, F-SL, F1, F2, F3).
