@@ -78,7 +78,7 @@ export function getVisibleSlice(candles, visCount = 48, panOffset = 0) {
   return candles.slice(start, end);
 }
 
-export function attachChartInspector(canvas, candles, visCount, ohlcEl, panOffset = 0) {
+export function attachChartInspector(canvas, candles, visCount, ohlcEl, panOffset = 0, futureSlots = 0) {
   if (!canvas || !ohlcEl || !candles || !candles.length) return;
   const vis = getVisibleSlice(candles, visCount, panOffset);
   const fmtBar = (c) => {
@@ -92,7 +92,7 @@ export function attachChartInspector(canvas, candles, visCount, ohlcEl, panOffse
   const handlePos = (clientX) => {
     const rect = canvas.getBoundingClientRect();
     const rel = Math.max(0, Math.min(0.999, (clientX - rect.left - 8) / Math.max(rect.width - 72, 100)));
-    const idx = Math.min(vis.length - 1, Math.max(0, Math.floor(rel * vis.length)));
+    const idx = Math.min(vis.length - 1, Math.max(0, Math.floor(rel * (vis.length + futureSlots))));
     ohlcEl.innerHTML = fmtBar(vis[idx]);
   };
 

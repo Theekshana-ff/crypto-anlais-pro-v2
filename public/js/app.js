@@ -1,8 +1,7 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
-import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus } from './api.js';
+import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS } from './api.js';
 import { renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
-import { theoryForecast } from './theoryforecast.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
@@ -20,7 +19,7 @@ import {
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
-import { buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf, stabilizeSignal } from './forecast.js';
+import { forecastTheory, buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf, stabilizeSignal } from './forecast.js';
 import { eventNear } from './events.js';
 import { scanAligned } from './alignscan.js';
 import { makeLogEntry, upsertLog, resolveAll, logStatsByTf, formatForecastAlert } from './forecastlog.js';
@@ -472,7 +471,7 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
   };
   try {
     const fc = buildMTFForecast(tfData, tfs, resolveMtfFocus(tfs), undefined, ctx);
-    const entries = (fc.perTf || []).filter(r => r.ok).map(r => makeLogEntry({ pair, tf: r.tf, row: r }));
+    const entries = (fc.perTf || []).filter(r => r.ok).map(r => makeLogEntry({ pair, tf: r.tf, row: r, tfMs: TF_MS[r.tf] }));
     log = upsertLog(log, entries);
     lsSet(FC_LOG_KEY, JSON.stringify(log));
     ctx.logStats = logStatsByTf(log, pair, tfs);
@@ -481,7 +480,7 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
       try { alerted = JSON.parse(lsGet(FC_ALERTED_KEY) || '[]'); } catch (_) { alerted = []; }
       const rowsFc = fc.perTf || [];
       for (const r of rowsFc) {
-        const e = r.ok ? makeLogEntry({ pair, tf: r.tf, row: r }) : null;
+        const e = r.ok ? makeLogEntry({ pair, tf: r.tf, row: r, tfMs: TF_MS[r.tf] }) : null;
         const txt = e ? formatForecastAlert(pair, r) : null;
         if (!txt || alerted.includes(e.id)) continue;
         const tgTok = lsGet('ca_tg_token'), tgChat = lsGet('ca_tg_chat');
@@ -756,15 +755,15 @@ function renderCurrentView() {
   if (THEORY_ID_SET.has(state.route)) {
     const analysis = analyzeTheory(state.route, candles, state.dataQuality);
     let theoryFc = null;
-    try { theoryFc = theoryForecast(state.route, candles); } catch (_) { theoryFc = null; }
+    try { theoryFc = forecastTheory(state.route, state.tf, candles); } catch (_) { theoryFc = null; }
     appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, theoryFc, ...meta });
     bindViewEvents();
     requestAnimationFrame(() => {
       const canvas = document.getElementById('main-chart');
       if (canvas && analysis.ok) {
-        renderTheoryChart(canvas, candles, analysis);
+        const drawn = renderTheoryChart(canvas, candles, analysis, theoryFc);
         const ohlcEl = document.getElementById('ohlc-bar');
-        if (ohlcEl) attachChartInspector(canvas, candles, 80, ohlcEl, 0);
+        if (ohlcEl) attachChartInspector(canvas, candles, 80, ohlcEl, 0, drawn && drawn.futureSlots ? drawn.futureSlots : 0);
       }
     });
     return;
@@ -1436,7 +1435,7 @@ async function init() {
   setInterval(async () => {
     await loadAllTickers();
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;
-    if (state.route !== 'scanner' && state.route !== 'backtest') await loadAndRender();
+    if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis') await loadAndRender();
   }, 45000);
 }
 

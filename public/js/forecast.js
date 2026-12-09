@@ -7,7 +7,7 @@
 // history, and the plan reports how often the same stop / target distances worked on that history.
 import { weightOf, tfUsability, tfMinutes, planGeometryOk, pickBestPlan } from './mtf.js';
 import { wilsonInterval } from './reliability.js';
-import { theoryConsensus, theoryReasons } from './theoryforecast.js';
+import { theoryConsensus, theoryReasons, theoryForecast } from './theoryforecast.js';
 
 export const FORECAST_HORIZON = 6;      // candles ahead, per timeframe
 const MIN_SIGNAL = 0.3;                 // |score| needed to count a past signal in the track record
@@ -633,6 +633,42 @@ export function forecastTimeframe(tf, entry, horizon = FORECAST_HORIZON, ctx = {
   };
 }
 
+
+// Forecast for ONE market theory on one timeframe, in the same shape as the MTF forecast row (range, invalidation, odds, record).
+// The odds are 50 % moved only by the edge this theory PROVED on this coin (see theoryforecast.js); never outside 35 % - 65 %.
+export function forecastTheory(id, tf, candles, horizon = FORECAST_HORIZON) {
+  const th = theoryForecast(id, candles, horizon);
+  if (!th.ok) return { ok: false, tf, meta: th.meta, reason: th.reason };
+  const n = candles.length;
+  const closes = candles.map(c => c.close);
+  const price = closes[n - 1];
+  const vm = volModel(closes);
+  if (!vm) return { ok: false, tf, meta: th.meta, reason: 'No volatility data' };
+  const sigmaN = vm.sigma1 * Math.sqrt(horizon);
+  const mu = sigmaN * invNorm(th.upProb);
+  const atrs = atrArr(candles, 14);
+  const atr = atrs[n - 1];
+  let resistance = null, support = null;
+  for (const s of findSwings(candles, 3, 3)) {
+    if (s.idx < n - 120) continue;
+    if (s.type === 'high' && s.price > price && (resistance == null || s.price < resistance)) resistance = s.price;
+    if (s.type === 'low' && s.price < price && (support == null || s.price > support)) support = s.price;
+  }
+  const bias = th.dir > 0 ? 'Bullish' : (th.dir < 0 ? 'Bearish' : 'Neutral');
+  const invalidation = bias === 'Bullish' ? (support != null ? support : (Number.isFinite(atr) ? price - 1.5 * atr : null))
+    : (bias === 'Bearish' ? (resistance != null ? resistance : (Number.isFinite(atr) ? price + 1.5 * atr : null)) : null);
+  return {
+    ok: true, tf, meta: th.meta, price, bias, upProb: th.upProb, downProb: th.downProb,
+    theoryConfidence: th.confidence,
+    range1: { lo: price * Math.exp(mu - vm.qa * sigmaN), hi: price * Math.exp(mu + vm.qa * sigmaN) },
+    range2: { lo: price * Math.exp(mu - vm.qb * sigmaN), hi: price * Math.exp(mu + vm.qb * sigmaN) },
+    expected: price * Math.exp(mu), sigmaPct: (Math.exp(sigmaN) - 1) * 100,
+    support, resistance, invalidation, atr: Number.isFinite(atr) ? atr : null,
+    samples: th.samples, accuracy: th.accuracy, wilsonLow: th.wilsonLow, wilsonHigh: th.wilsonHigh,
+    recentAccuracy: th.recentAccuracy, recentSamples: th.recentSamples, decay: th.decay, edge: th.edge, reliable: th.reliable,
+    horizon, horizonLabel: horizonLabel(tf, horizon)
+  };
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // SIGNAL: BUY / SELL / WATCH / WAIT.

@@ -636,8 +636,8 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
 }
 
 // ---- Chart Renderer for all 11 Theories + Forecast Entry/SL/TP ----
-export function renderTheoryChart(canvas, candles, analysis) {
-  if (!canvas || !candles || !candles.length || !analysis || !analysis.ok) return;
+export function renderTheoryChart(canvas, candles, analysis, fc = null) {
+  if (!canvas || !candles || !candles.length || !analysis || !analysis.ok) return null;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = canvas.parentElement.getBoundingClientRect();
   const w = Math.max(280, Math.floor(rect.width));
@@ -659,6 +659,11 @@ export function renderTheoryChart(canvas, candles, analysis) {
   const right = pad.left + plotW;
   const isDark = document.body.classList.contains('dark');
 
+  // Forecast cone lives in empty space right of the newest candle (same idea as the Multi-Timeframe chart).
+  const showFc = !!(fc && fc.ok && fc.range2 && Number.isFinite(fc.price) && Number.isFinite(fc.sigmaPct));
+  const futureSlots = showFc ? Math.max(10, Math.round(vis.length * 0.3)) : 0;
+  const slots = vis.length + futureSlots;
+
   let lo = Math.min(...vis.map(c => c.low));
   let hi = Math.max(...vis.map(c => c.high));
   const p = analysis.plan;
@@ -667,12 +672,13 @@ export function renderTheoryChart(canvas, candles, analysis) {
   if (p && p.signal !== 'WAIT') {
     for (const v of [p.sl, p.entry, p.tp1, p.tp2]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   }
+  if (showFc) { for (const v of [fc.range2.lo, fc.range2.hi]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
   lo *= 0.997; hi *= 1.003;
 
-  const xFor = (i) => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = (i) => pad.left + ((i + 0.5) / slots) * plotW;
   const yFor = (pr) => pad.top + ((hi - pr) / Math.max(hi - lo, 1e-12)) * plotH;
   const clampY = (y) => Math.max(pad.top, Math.min(pad.top + plotH, y));
-  const cw = Math.max(2.5, Math.min(8, (plotW / vis.length) * 0.62));
+  const cw = Math.max(2.5, Math.min(8, (plotW / slots) * 0.62));
 
   // Grid
   ctx.strokeStyle = isDark ? '#263348' : '#f1f5f9';
@@ -870,33 +876,104 @@ export function renderTheoryChart(canvas, candles, analysis) {
     ctx.stroke();
     tag('Delta & CVD', pad.left + 4, subTop + 6, '#2563eb');
   }
+  // 🔮 Forecast cone: where price may go over the next candles (dark = about 68%, light = about 95%) + the levels that matter.
+  if (showFc) {
+    const x0 = xFor(vis.length - 1), x1 = right - 2;
+    const p0 = fc.price;
+    const sig = Math.log(1 + fc.sigmaPct / 100);
+    const tilt = (fc.upProb - 0.5) * 2 * sig * 0.35;          // gentle visual lean only, not a target
+    const at = (k, m) => p0 * Math.exp(tilt * k + m * sig * Math.sqrt(k));
+    const steps = 14;
+    const tone = fc.bias === 'Bullish' ? '22,163,74' : (fc.bias === 'Bearish' ? '220,38,38' : '100,116,139');
+    const poly = (m, fill, stroke) => {
+      ctx.beginPath();
+      for (let st = 0; st <= steps; st++) { const k = st / steps; const x = x0 + (x1 - x0) * k, y = clampY(yFor(at(k, m))); if (st) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+      for (let st = steps; st >= 0; st--) { const k = st / steps; ctx.lineTo(x0 + (x1 - x0) * k, clampY(yFor(at(k, -m)))); }
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke();
+    };
+    dashLine(x0, pad.top, x0, pad.top + plotH, '#94a3b8', [2, 3], 1);
+    poly(2, `rgba(${tone},0.09)`, `rgba(${tone},0.30)`);
+    poly(1, `rgba(${tone},0.20)`, `rgba(${tone},0.55)`);
+    ctx.beginPath();
+    for (let st = 0; st <= steps; st++) { const k = st / steps; const x = x0 + (x1 - x0) * k, y = clampY(yFor(at(k, 0))); if (st) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+    ctx.strokeStyle = `rgba(${tone},0.9)`; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
+    const label = (txt, x, y, col, size = 9, weight = 700, align = 'left') => {
+      ctx.save(); ctx.font = `${weight} ${size}px Inter, sans-serif`; ctx.fillStyle = col; ctx.textAlign = align; ctx.fillText(txt, x, y); ctx.restore();
+    };
+    const lvls = [[fc.resistance, 'R', '#b91c1c'], [fc.support, 'S', '#15803d'], [fc.invalidation, 'Invalid ✕', '#7c3aed']];
+    for (const [pv, name, col] of lvls) {
+      if (!Number.isFinite(pv)) continue;
+      if (name !== 'Invalid ✕' && pv === fc.invalidation) continue;
+      const y = yFor(pv);
+      if (y < pad.top || y > pad.top + plotH) continue;
+      dashLine(x0, y, right, y, col, [2, 3], 1);
+      label(`${name} ${formatPrice(pv)}`, x0 + 3, y - 3, col);
+    }
+    const arrow = fc.bias === 'Bullish' ? '▲' : (fc.bias === 'Bearish' ? '▼' : '↔');
+    label(`🔮 ${arrow} Up ${Math.round(fc.upProb * 100)}% · Down ${Math.round(fc.downProb * 100)}%`, right - 4, pad.top + 12, `rgb(${tone})`, 10, 800, 'right');
+    label(`next ${fc.horizonLabel}`, right - 4, pad.top + 24, '#64748b', 9, 600, 'right');
+  }
+  return { futureSlots };
 }
 
 // ---- Page Renderer for all 11 Theories ----
-// Proven forecast of this theory on this coin: 50 % moved only by the edge the theory showed on past candles.
-function renderTheoryProven(fc, tf) {
+// "Forecast · next 6 candles" card of one theory (same layout as the Multi-Timeframe forecast card).
+// The odds are 50 % moved only by the edge this theory PROVED on this coin's past candles (35 % - 65 % at most).
+function renderTheoryForecastCard(fc, coin, tf) {
+  const head = `
+      <div class="card-title-row">
+        <div class="card-title">🔮 Forecast · next ${fc && fc.horizon ? fc.horizon : 6} candles</div>
+        <span class="badge badge-gray">${escapeHtml(String(tf || '').toUpperCase())}</span>
+      </div>`;
   if (!fc) return '';
-  if (!fc.ok) return `<section class="card"><div class="card-title-row"><div class="card-title">Proven Forecast (${escapeHtml(tf)})</div></div><div class="stat-sub">${escapeHtml(fc.reason || 'Not available')}</div></section>`;
+  if (!fc.ok) return `<section class="card">${head}<div class="info-note" style="margin:8px 0 0;"><span class="info-ico">!</span><span>${escapeHtml(fc.reason || 'Forecast unavailable')}</span></div></section>`;
+  const fp = (v) => (Number.isFinite(v) ? formatPrice(v) : '—');
   const pc = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
   const up = Math.round(fc.upProb * 100), down = 100 - up;
-  const label = fc.dir > 0 ? '▲ Up' : (fc.dir < 0 ? '▼ Down' : '⏳ No direction');
-  const badge = fc.dir > 0 ? 'badge-green' : (fc.dir < 0 ? 'badge-red' : 'badge-amber');
-  const verdict = fc.decay ? 'මෑත දත්තවල නරක: බර 0' : (fc.reliable ? 'ඔප්පුයි (edge තියෙනවා)' : (fc.edge > 0 ? 'edge එකක් පෙනෙනවා, තවම ඔප්පු නෑ' : 'edge එකක් ඔප්පු වෙලා නෑ: 50 / 50'));
+  const proven = Math.abs(fc.upProb - 0.5) >= 0.02;
+  const lean = !proven ? 'flat' : (fc.upProb > 0.5 ? 'up' : 'down');
+  const tone = lean === 'up' ? { bg: 'var(--green-soft)', fg: 'var(--green-dark)', arrow: '▲', title: 'ඉහළ යන්න වැඩි ඉඩක් තියෙනවා' }
+    : (lean === 'down' ? { bg: 'var(--red-soft)', fg: 'var(--red)', arrow: '▼', title: 'පහළ යන්න වැඩි ඉඩක් තියෙනවා' }
+      : { bg: 'var(--amber-soft)', fg: 'var(--amber)', arrow: '↔', title: 'පැහැදිලි ඔප්පු වූ දිශාවක් නෑ (50 / 50)' });
+  const theoryWord = fc.bias === 'Bullish' ? 'ඉහළට (Bullish)' : (fc.bias === 'Bearish' ? 'පහළට (Bearish)' : 'දිශාවක් නෑ (Neutral)');
+  const bull = fc.bias === 'Bullish';
+  const verdict = fc.decay ? 'මෑත දත්තවල නරකයි, ඒ නිසා බර 0 කළා'
+    : (fc.reliable ? 'මේ coin එකේ අතීතයෙන් ඔප්පුයි' : (fc.edge > 0 ? 'edge එකක් පෙනෙනවා, ඒත් තවම ඔප්පු නෑ' : 'edge එකක් තවම ඔප්පු වෙලා නෑ'));
+  const lines = [
+    `${escapeHtml(coin.base)} දැන් <b>${fp(fc.price)}</b>. ඊළඟ <b>${escapeHtml(fc.horizonLabel)}</b> (${escapeHtml(tf)}) තුළ <b>${fp(fc.range1.lo)} – ${fp(fc.range1.hi)}</b> අතර තියෙන්න ~68% ඉඩක් තියෙනවා.`,
+    `${escapeHtml(fc.meta.title)} දැන් බලන්නේ: <b>${theoryWord}</b>. අතීත track record: <b>${verdict}</b>.`,
+    fc.invalidation != null
+      ? `<b>${fp(fc.invalidation)}</b> ${bull ? 'ට පහළට' : 'ට ඉහළට'} ගියොත් මේ theory එකේ දැක්ම වැරදියි.`
+      : 'දිශාවක් නැති නිසා "වැරදෙන තැනක්" කියන්න බෑ. බලා ඉන්න එක හොඳයි.'
+  ];
   return `
     <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Proven Forecast (${escapeHtml(tf)})</div>
-        <span class="badge ${badge}">${label} · ${fc.dir > 0 ? up : (fc.dir < 0 ? down : 50)}%</span>
+      ${head}
+      <div style="background:${tone.bg};color:${tone.fg};border-radius:14px;padding:12px 14px;margin-top:8px;">
+        <div style="font-size:17px;font-weight:800;">${tone.arrow} ${tone.title}</div>
+        <div style="font-size:12.5px;font-weight:600;margin-top:2px;">Up ${up}% · Down ${down}% · ${escapeHtml(fc.meta.title)} හි ඔප්පු වූ edge එකෙන්</div>
       </div>
-      <div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:8px 0 6px;">
+      <div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:8px 0 2px;">
         <div style="width:${up}%;background:var(--green);"></div>
         <div style="width:${down}%;background:var(--red);"></div>
       </div>
-      <div class="grid-2">
-        <div class="stat-box-soft"><div class="stat-label">Past accuracy</div><div class="stat-val-sm">${pc(fc.accuracy)}</div><div class="stat-sub">${fc.samples} separate calls · 95% ${pc(fc.wilsonLow)}–${pc(fc.wilsonHigh)}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">Recent half</div><div class="stat-val-sm ${fc.decay ? 'down' : ''}">${pc(fc.recentAccuracy)}</div><div class="stat-sub">${fc.recentSamples} calls</div></div>
-      </div>
-      <div class="info-note" style="margin-top:8px;"><span class="info-ico">i</span><span>${escapeHtml(verdict)}. Next ${fc.horizon} candles. ඉහත confidence % එක theory එකේ තමන්ගේ ගණනයක් පමණයි; මේ කොටසේ ඉඩ තමයි මේ coin එකේ අතීතයෙන් ඔප්පු වුණේ (35%–65% අතර).</span></div>
+      <ul style="font-size:13.5px;margin:10px 0 0 18px;padding:0;line-height:1.55;">
+        ${lines.map(x => `<li>${x}</li>`).join('')}
+      </ul>
+      <details style="margin-top:12px;">
+        <summary style="cursor:pointer;font-weight:700;font-size:13.5px;">වැඩි විස්තර</summary>
+        <div class="mtf-ins" style="margin-top:6px;">
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Theory bias</span><span class="${fc.bias === 'Bullish' ? 'mtf-t-bull' : (fc.bias === 'Bearish' ? 'mtf-t-bear' : 'mtf-dim')}">${escapeHtml(fc.bias)}${fc.theoryConfidence ? ` · ${fc.theoryConfidence}% (theory ගේම ගණනය)` : ''}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Likely range (≈68%)</span><span>${fp(fc.range1.lo)} – ${fp(fc.range1.hi)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Wide range (≈95%)</span><span>${fp(fc.range2.lo)} – ${fp(fc.range2.hi)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Resistance above</span><span>${fp(fc.resistance)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Support below</span><span>${fp(fc.support)}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Past track record</span><span>${fc.samples ? `${pc(fc.accuracy)} right in ${fc.samples} separate past calls (95% range ${pc(fc.wilsonLow)}–${pc(fc.wilsonHigh)})` : 'Not enough past calls'}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Recent half</span><span>${fc.recentSamples ? `${pc(fc.recentAccuracy)} right in ${fc.recentSamples} calls${fc.decay ? ' · WORSE recently' : ''}` : '—'}</span></div>
+          <div class="mtf-ins-row"><span class="mtf-ins-label">Expected move (1σ)</span><span>±${Number.isFinite(fc.sigmaPct) ? fc.sigmaPct.toFixed(2) : '—'}% in ${escapeHtml(fc.horizonLabel)}</span></div>
+        </div>
+      </details>
+      <div class="mtf-dim" style="font-size:11px;margin-top:10px;">ඉහත Entry / TP / SL කොටසේ confidence % එක theory එකේ තමන්ගේ ගණනයක් පමණයි. මේ කොටසේ ඉඩ තමයි මේ coin එකේ අතීතයෙන් ඔප්පු වුණේ (35%–65% අතර, ඔප්පුවක් නැත්නම් 50/50). Probability estimate, guarantee එකක් නෙවෙයි: Stop Loss අනිවාර්යයි.</div>
     </section>`;
 }
 
@@ -950,6 +1027,7 @@ export function renderTheoryPage({ coin, tf, analysis, theoryFc = null, isLive, 
         <span class="legend-item"><span class="legend-line" style="background:#2563eb"></span> Entry</span>
         <span class="legend-item"><span class="legend-line" style="background:#dc2626"></span> Stop Loss</span>
         <span class="legend-item"><span class="legend-line" style="background:#16a34a"></span> TP1 / TP2</span>
+        <span class="legend-item"><span class="legend-line" style="background:#7c3aed"></span> 🔮 Forecast cone</span>
       </div>
     </section>
 
@@ -969,7 +1047,7 @@ export function renderTheoryPage({ coin, tf, analysis, theoryFc = null, isLive, 
       ` : `<div class="stat-sub" style="margin-top:6px;">No directional edge right now. Wait for a clearer setup on closed candles.</div>`}
     </section>
 
-    ${renderTheoryProven(theoryFc, tf)}
+    ${renderTheoryForecastCard(theoryFc, coin, tf)}
 
     <section class="card">
       <div class="card-title-row">
