@@ -1,3 +1,4 @@
+import { analyzeTheory } from '../public/js/theories.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
@@ -876,13 +877,22 @@ console.log('ALL v2.9 AUDIT TESTS PASSED SUCCESSFULLY!');
   globalThis.window = { devicePixelRatio: 1 }; globalThis.document = { body: { classList: { contains: () => false } } }; globalThis.getComputedStyle = () => ({ backgroundColor: 'rgb(255,255,255)' });
   try {
     const cv = { getContext: () => ctxK, style: {}, parentElement: { getBoundingClientRect: () => ({ width: 360 }) } };
-    const layers = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, forecast: true, plan: true };
+    const layers = { bos: true, choch: true, ob: true, fvg: true, ote: true, gp: true, fib: true, liq: true, forecast: true, fplan: true, plan: true };
     const base = () => { strokes = 0; };
     base(); renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, smcPlanK, 64, 0, rowK, null); const without = strokes;
     base(); renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, smcPlanK, 64, 0, rowK, fcPlanK); const withPlan = strokes;
     if (fcPlanK && fcPlanK.ok) assert.ok(withPlan > without, 'forecast plan adds Entry / SL / TP lines to the chart');
     renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, fcPlanK, 64, 0, rowK, fcPlanK);   // forecast is the selected plan: no double drawing, no error
     renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), layers, smcPlanK, 64, 20, rowK, fcPlanK); // panned back: no cone, no forecast ladder
+    // v2.31: forecast plan has its own switch, and the 11 theories draw on the chart
+    base(); renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), { ...layers, fplan: false }, smcPlanK, 64, 0, rowK, fcPlanK); const planOff = strokes;
+    assert.ok(planOff < withPlan, 'F·Entry · SL · F1-F3 switch hides the forecast ladder');
+    const thIds = ['dow', 'wyckoff', 'elliott', 'amt', 'smc', 'meanrev', 'reflexivity', 'emh', 'mpt', 'msnr', 'orderflow'];
+    const thAll = thIds.map(k => { const a = analyzeTheory('theory-' + k, dK['1H'].candles.slice(-300), { isLive: true, isStale: false }); return { id: 'theory-' + k, ok: !!(a && a.ok), bias: a.bias, plan: a.plan, overlay: a.overlay }; });
+    const thLayers = { ...layers, forecast: false, fplan: false, plan: false }; thIds.forEach(k => { thLayers['th-' + k] = true; });
+    base(); renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), { ...thLayers, ...Object.fromEntries(thIds.map(k => ['th-' + k, false])) }, smcPlanK, 64, 0, null, null, null, thAll); const thOff = strokes;
+    base(); renderMTFChart(cv, dK['1H'].candles, ovK(dK, '1H'), thLayers, smcPlanK, 64, 0, null, null, null, thAll); const thOn = strokes;
+    assert.ok(thOn > thOff, 'theory layers draw their own levels on the MTF chart');
   } finally {
     globalThis.window = keep[0]; globalThis.document = keep[1]; globalThis.getComputedStyle = keep[2];
     if (keep[0] === undefined) delete globalThis.window;
