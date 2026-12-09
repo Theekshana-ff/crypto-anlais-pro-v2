@@ -1528,14 +1528,9 @@ function mtfSigned(n) {
 }
 
 function renderMTFMethodChips(active) {
-  const chip = (m) => `<button type="button" class="mtf-chip ${m.id === active ? 'active' : ''}" role="tab" aria-selected="${m.id === active}" data-mtf-method="${escapeHtml(m.id)}">${escapeHtml(m.label)}</button>`;
   return `
     <div class="mtf-chips" role="tablist" aria-label="Trading method">
-      ${MTF_METHODS.filter(m => m.group !== 'theory').map(chip).join('')}
-    </div>
-    <div class="mtf-dim" style="font-size:11.5px;margin:10px 0 6px;font-weight:700;">11 Market Theories</div>
-    <div class="mtf-chips" role="tablist" aria-label="Market theories">
-      ${MTF_METHODS.filter(m => m.group === 'theory').map(chip).join('')}
+      ${MTF_METHODS.map(m => `<button type="button" class="mtf-chip ${m.id === active ? 'active' : ''}" role="tab" aria-selected="${m.id === active}" data-mtf-method="${escapeHtml(m.id)}">${escapeHtml(m.label)}</button>`).join('')}
     </div>
   `;
 }
@@ -1725,8 +1720,7 @@ function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
   const ins = report && report.ok ? report.insights : [];
   const L = layers || {};
   const chipOf = (l) => `<button type="button" class="mtf-chip mtf-chip-sm ${L[l.id] ? 'active' : ''}" data-mtf-layer="${l.id}" aria-pressed="${!!L[l.id]}">${escapeHtml(l.label)}</button>`;
-  const chips = MTF_CHART_LAYERS.filter(l => l.group !== 'theory').map(chipOf).join('');
-  const theoryChips = MTF_CHART_LAYERS.filter(l => l.group === 'theory').map(chipOf).join('');
+  const chips = MTF_CHART_LAYERS.map(chipOf).join('');
   return `
     <section class="card">
       <div class="card-title-row">
@@ -1734,8 +1728,6 @@ function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
         <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
       <div class="mtf-chips mtf-layer-chips">${chips}</div>
-      <div class="mtf-dim" style="font-size:11px;margin:8px 0 4px;font-weight:700;">11 Theories on chart</div>
-      <div class="mtf-chips mtf-layer-chips">${theoryChips}</div>
       <div class="chart-toolbar">
         <span style="font-size:11px;color:var(--text-muted);">MTF Chart Zoom &amp; Pan</span>
         <div class="zoom-btns">
