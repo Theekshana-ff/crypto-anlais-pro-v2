@@ -1,4 +1,11 @@
-# CryptoAnlais Pro v2.26.0
+# CryptoAnlais Pro v2.30.0
+
+## v2.30.0: full project scan and fixes
+- Fix: **Chart Analysis** rebuilt itself every 45 seconds (the app's background refresh), so the selected drawing tool went back to Cursor and a half-drawn line was lost. The chart page now refreshes only through its own live candle stream.
+- Fix: the **forecast live record** was saved without the timeframe length, so its safety check (the loaded candles no longer reach back to the forecast) never ran. It now does, so a forecast is never judged with the wrong candles.
+- Fix: Telegram messages were cut at 1000 characters, which could split an HTML entity and make Telegram refuse the alert. The limit is now 3800 and the cut is always clean.
+- Fix: version text was out of date (menu said v2.28.0, style files used `?v=2.26.0`). All places now say 2.30.0, and the service worker cache name changed so phones load the new files.
+- Checked and found clean: all 11 test files, syntax of every file, every page with live data, with no network, with HTTP 500, with garbage data and with very short data, a click through all buttons on Home, MTF, Chart Analysis, Scanner, Backtest and SMC, and 1,600+ random candle series through every indicator, theory, forecast and backtest function (no crash, no NaN).
 
 ## v2.26.0: Chart Analysis upgrade (10 TradingView-style updates)
 1. **Full screen** button (header). Bigger chart, keeps working when you change timeframe. Exit with the button, `F` or `Esc`.
@@ -281,5 +288,6 @@ Results are cached for 5 minutes and the scan runs in the background (3 coins at
 ## v2.29.0: Forecast for the 11 market theories
 - `js/theoryforecast.js`: every theory (Dow, Wyckoff, Elliott, AMT, SMC, Mean Reversion, Reflexivity, EMH, MPT, MSNR, Order Flow) is replayed on the coin's own history (no look-ahead, non-overlapping) to get a proven edge.
 - MTF Forecast card: "Market Theories (11)" section with each vote + track record; the consensus nudges the score by at most ±0.12 and only by the proven edge. Toggle ON/OFF (default ON).
-- Each theory page: new "Proven Forecast" card (35%–65% band, 50/50 without a proven edge).
+- Each theory page: new "🔮 Forecast · next 6 candles" card (same layout as the MTF card; odds 35%–65%, 50/50 without a proven edge).
 - Fix v2.28.1: circular import (pages.js <-> theories.js) that kept the app on the loading screen.
+- v2.29.2: the forecast cone (68% / 95% range, R / S, invalidation, Up/Down %) is now drawn on the chart of all 11 theory pages.
