@@ -614,6 +614,13 @@ export function planGeometryOk(p) {
   return Number.isFinite(p.rr1) && p.rr1 >= 1.0;
 }
 
+// Every target must still be AHEAD of the live price (a level price already passed is consumed liquidity, not a target).
+export function planLevelsFresh(p, price) {
+  if (!p || !Number.isFinite(price)) return false;
+  const long = p.direction === 'LONG';
+  return [p.tp1, p.tp2, p.tp3].filter(Number.isFinite).every(t => (long ? t > price : t < price));
+}
+
 function shapePlan(ref, tf, tier, wantDir, biasUsable) {
   const counter = !!(biasUsable && wantDir && ref.direction !== wantDir);
   const p = {
@@ -669,7 +676,9 @@ export function buildTradePlans(tfData, summary) {
       if (!hasLevels) continue;
       const tier = STATE_TO_TIER[ref.signalState] || 'plan';
       const p = shapePlan(ref, tf, tier, wantDir, biasUsable);
-      if (planGeometryOk(p)) candidates.push(p);
+      const lastC = entry.candles[entry.candles.length - 1];
+      if (ref.direction === 'LONG' ? lastC.low <= p.stopLoss : lastC.high >= p.stopLoss) continue;   // stop already touched: dead plan
+      if (planGeometryOk(p) && planLevelsFresh(p, lastC.close)) candidates.push(p);
     }
     if (!candidates.length) {
       const why = (smc.setup && smc.setup.reason) || 'No valid entry, stop-loss and target on this timeframe right now.';
@@ -737,14 +746,15 @@ function buildZonePlan(o) {
   const inZone = price >= low && price <= high;
   const confirmedOk = reaction && coreOk && Math.abs(isLong ? price - high : low - price) <= atr * 0.5 + (inZone ? 1e9 : 0);
 
-  const entryPrice = confirmedOk ? price : mid;
+  // a limit order must be reachable: price already inside the zone on the wrong side of the mid fills at the live price
+  const entryPrice = confirmedOk ? price : (inZone ? (isLong ? Math.min(mid, price) : Math.max(mid, price)) : mid);
   const risk = Math.abs(entryPrice - stopLoss);
   if (!(risk > 0)) return noPlan(tf, 'Stop-loss sits on the entry price.', { method });
   const riskInAtr = atr > 0 ? risk / atr : 0;
   if (atr > 0 && riskInAtr > 6) return noPlan(tf, `Stop would be ${riskInAtr.toFixed(1)} ATR away, too wide to trade.`, { method });
 
   // targets: beyond entry in trade direction, ordered nearest first, spaced, each at least 1:1 after fees
-  const sorted = targetLevels.filter(Number.isFinite).filter(v => (isLong ? v > entryPrice : v < entryPrice))
+  const sorted = targetLevels.filter(Number.isFinite).filter(v => (isLong ? v > Math.max(entryPrice, price) : v < Math.min(entryPrice, price)))
     .sort((a, b) => (isLong ? a - b : b - a));
   const tps = [];
   for (const v of sorted) {
@@ -753,9 +763,8 @@ function buildZonePlan(o) {
     tps.push(v);
     if (tps.length === 3) break;
   }
-  if (!tps.length) return noPlan(tf, 'No target beyond entry pays at least 1:1 after fees.', { method });
+  if (!tps.length) return noPlan(tf, 'No target still ahead of price pays at least 1:1 after fees.', { method });
 
-  if (isLong ? price >= tps[0] : price <= tps[0]) return noPlan(tf, 'First target already reached, the move has played out.', { method });
 
   const rr = tps.map(t => Number(netRRof(entryPrice, risk, t).toFixed(2)));
   const checkList = checks.concat([{ label: `RR after fees 1:${rr[0]} / 1:${rr[1] != null ? rr[1] : rr[0]}`, ok: rr[0] >= 1.0 && (rr[1] != null ? rr[1] >= 1.5 : rr[0] >= 1.5) }]);

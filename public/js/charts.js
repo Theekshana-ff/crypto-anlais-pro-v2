@@ -929,6 +929,23 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
+  // Right-edge tags (TP / SL / ENTRY / live price) never sit on top of each other: the live price owns its row, every other
+  // tag is pushed up or down to the nearest free row. The dashed line itself always stays at the true price.
+  const TAG_H = 17;
+  const priceTagY = Math.max(pad.top, Math.min(pad.top + plotH, yFor(ov.price)));
+  const usedTagY = [priceTagY];
+  const tagSlot = (y) => {
+    let best = y;
+    for (let k = 0; k < 14; k++) {
+      const cand = [y + k * TAG_H, y - k * TAG_H];
+      let hit = null;
+      for (const c of cand) { if (c >= pad.top + 6 && c <= pad.top + plotH - 6 && usedTagY.every(u => Math.abs(u - c) >= TAG_H)) { hit = c; break; } }
+      if (hit != null) { best = hit; break; }
+    }
+    usedTagY.push(best);
+    return best;
+  };
+
   // equilibrium (premium / discount)
   if (Number.isFinite(ov.eq)) { const y = hline(pad.left, right, ov.eq, '#cbd5e1', [3, 3], 1); if (y != null) text('EQ', pad.left + 3, y - 3, '#94a3b8', 9, 600); }
 
@@ -1072,7 +1089,7 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       const yRaw = yFor(ln.p);
       if (yRaw < pad.top || yRaw > pad.top + plotH) continue;
       drawDashedLine(ctx, xs, yRaw, right, yRaw, ln.c, ln.t === 'F·ENTRY' ? [] : [5, 3], 1.3);
-      drawPriceTag(ctx, right + 2, yRaw, ln.t, ln.c);
+      drawPriceTag(ctx, right + 2, tagSlot(yRaw), ln.t, ln.c);
       text(formatPrice(ln.p), xs + 3, yRaw - 3, ln.c, 9, 700);
     }
     text(`Forecast plan ${long ? '▲ LONG' : '▼ SHORT'} · LIMIT`, right - 4, pad.top + plotH - 6, long ? '#15803d' : '#b91c1c', 9.5, 800, 'right');
@@ -1081,7 +1098,8 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
   // Entry / SL / TP of the selected method (with Risk/Reward shaded boxes)
   if (L.plan && plan && plan.ok) {
     const isLong = plan.direction === 'LONG';
-    const entryMid = (plan.entryLow + plan.entryHigh) / 2;
+    // the ENTRY line is the real entry price (market = live price, limit = zone price), not always the zone middle
+    const entryMid = Number.isFinite(plan.entryPrice) ? plan.entryPrice : (plan.entryLow + plan.entryHigh) / 2;
     const yEntryMid = clampY(yFor(entryMid));
     const ySL = Number.isFinite(plan.stopLoss) ? clampY(yFor(plan.stopLoss)) : null;
     const farTp = [plan.tp3, plan.tp2, plan.tp1].find(Number.isFinite);
@@ -1100,7 +1118,7 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     ctx.fillStyle = 'rgba(37,99,235,0.18)'; ctx.fillRect(pad.left, yE1, plotW, Math.max(3, yE2 - yE1));
     const lines = [
       { p: plan.stopLoss, t: 'SL', c: '#dc2626' },
-      { p: (plan.entryLow + plan.entryHigh) / 2, t: plan.entryType === 'MARKET' ? 'ENTRY' : 'ENTRY', c: '#2563eb' },
+      { p: entryMid, t: 'ENTRY', c: '#2563eb' },
       { p: plan.tp1, t: 'TP1', c: '#15803d' },
       { p: plan.tp2, t: 'TP2', c: '#15803d' },
       { p: plan.tp3, t: 'TP3', c: '#15803d' }
@@ -1110,7 +1128,7 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       const yRaw = yFor(ln.p);
       if (yRaw < pad.top || yRaw > pad.top + plotH) { off.push({ ...ln, up: yRaw < pad.top }); continue; }
       drawDashedLine(ctx, pad.left, yRaw, right, yRaw, ln.c, ln.t === 'ENTRY' ? [] : [6, 3], 1.4);
-      drawPriceTag(ctx, right + 2, yRaw, ln.t, ln.c);
+      drawPriceTag(ctx, right + 2, tagSlot(yRaw), ln.t, ln.c);
       text(formatPrice(ln.p), pad.left + 4, yRaw - 3, ln.c, 9.5, 700);
     }
     // targets / stop outside the visible price range: listed in the corner instead of stacked on the edge
@@ -1163,5 +1181,5 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     }
   }
 
-  drawPriceTag(ctx, right + 2, clampY(yFor(ov.price)), formatPrice(ov.price), '#475569');
+  drawPriceTag(ctx, right + 2, priceTagY, formatPrice(ov.price), '#475569');
 }

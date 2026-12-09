@@ -666,8 +666,11 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
     const entryTriggerConfirmed = (proximity.inZone || touchedRecently) && directionalClose && notChasing;
 
     // ---- 7. Real entry price: market at last close if triggered, otherwise a limit at the zone mid ----
+    // A limit order must be reachable: while price is already INSIDE the zone, the limit is the zone mid only when the
+    // mid is on the far side of price (long: below, short: above). Otherwise it would fill at once, so use the live price.
     const entryType = entryTriggerConfirmed ? 'MARKET' : 'LIMIT';
-    const entryPrice = entryTriggerConfirmed ? price : zoneMid;
+    const entryPrice = entryTriggerConfirmed ? price
+      : (proximity.inZone ? (isLong ? Math.min(zoneMid, price) : Math.max(zoneMid, price)) : zoneMid);
 
     // ---- 8. Stop-loss beyond the sweep wick / zone (NOT beyond the 80-candle global swing) ----
     const atrBuffer = currentAtr * 0.3;
@@ -699,12 +702,12 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
     let tp1 = null, tp2 = null, tp3 = null;
     if (isLong) {
       const levels = [...majorPivots.highs.map(h => h.price), pdh, pwh, eqh?.level, swingHigh]
-        .filter(v => Number.isFinite(v) && v > entryPrice + minTargetDist)
+        .filter(v => Number.isFinite(v) && v > Math.max(entryPrice, price) + minTargetDist)   // liquidity price already passed is consumed, not a target
         .sort((a, b) => a - b);
       [tp1, tp2, tp3] = [...uniqueLevels(levels, true), null, null, null].slice(0, 3);
     } else {
       const levels = [...majorPivots.lows.map(l => l.price), pdl, pwl, eql?.level, swingLow]
-        .filter(v => Number.isFinite(v) && v < entryPrice - minTargetDist)
+        .filter(v => Number.isFinite(v) && v < Math.min(entryPrice, price) - minTargetDist)   // liquidity price already passed is consumed, not a target
         .sort((a, b) => b - a);
       [tp1, tp2, tp3] = [...uniqueLevels(levels, false), null, null, null].slice(0, 3);
     }

@@ -71,14 +71,17 @@ function calcEMA(candles, period) {
   return out;
 }
 
+const TH_FEE_RT = 0.0011;            // round-trip fees, same as the SMC / ICT / Fib / Forecast plans
+const TH_MIN_SL_ATR = 0.8;           // tighter stops get wicked out by noise: widened to this
+const TH_MAX_SL_ATR = 3.5;           // wider than this the trade is not worth the risk: no plan
+
 function buildForecastPlan(direction, price, atr, customEntry, customSL, customTP1, customTP2, isLive) {
-  if (!isLive || !direction || direction === 'WAIT' || !(price > 0)) {
-    return {
-      signal: 'WAIT',
-      entry: null, entryLow: null, entryHigh: null, sl: null, tp1: null, tp2: null,
-      rr1: null, rr2: null, slPct: null
-    };
-  }
+  const wait = (why) => ({
+    signal: 'WAIT',
+    entry: null, entryLow: null, entryHigh: null, sl: null, tp1: null, tp2: null,
+    rr1: null, rr2: null, slPct: null, why: why || null
+  });
+  if (!isLive || !direction || direction === 'WAIT' || !(price > 0)) return wait(null);
   const safeAtr = atr > 0 ? atr : price * 0.012;
   const isLong = direction === 'LONG';
   const entry = Number.isFinite(customEntry) && customEntry > 0 ? customEntry : price;
@@ -86,24 +89,25 @@ function buildForecastPlan(direction, price, atr, customEntry, customSL, customT
   const entryLow = entry - buf;
   const entryHigh = entry + buf;
 
+  // stop: the theory's own invalidation level when it is on the loss side, else 1.6 ATR. Kept between 0.8 and 3.5 ATR.
   let sl = Number.isFinite(customSL) ? customSL : (isLong ? entry - safeAtr * 1.6 : entry + safeAtr * 1.6);
   if (isLong && sl >= entry) sl = entry - safeAtr * 1.5;
   if (!isLong && sl <= entry) sl = entry + safeAtr * 1.5;
-
+  if (Math.abs(entry - sl) < safeAtr * TH_MIN_SL_ATR) sl = isLong ? entry - safeAtr * TH_MIN_SL_ATR : entry + safeAtr * TH_MIN_SL_ATR;
   const risk = Math.abs(entry - sl);
-  let tp1 = Number.isFinite(customTP1) ? customTP1 : (isLong ? entry + risk * 1.6 : entry - risk * 1.6);
-  let tp2 = Number.isFinite(customTP2) ? customTP2 : (isLong ? entry + risk * 2.8 : entry - risk * 2.8);
+  if (risk > safeAtr * TH_MAX_SL_ATR) return wait(`The stop would be ${(risk / safeAtr).toFixed(1)} ATR away (max ${TH_MAX_SL_ATR}), too wide to trade.`);
 
-  if (isLong) {
-    if (tp1 <= entry + risk * 0.9) tp1 = entry + risk * 1.5;
-    if (tp2 <= tp1 + risk * 0.5) tp2 = entry + risk * 2.6;
-  } else {
-    if (tp1 >= entry - risk * 0.9) tp1 = entry - risk * 1.5;
-    if (tp2 >= tp1 - risk * 0.5) tp2 = entry - risk * 2.6;
-  }
+  // targets: the theory's own levels when they are ahead of the entry, else 1.6R / 2.8R. TP1 pays at least 1:1 after fees, TP2 is always beyond TP1.
+  const fee = entry * TH_FEE_RT;
+  const minReach = risk * 1.0 + fee * 2;                       // distance that pays 1:1 after fees
+  const ahead = (v) => Number.isFinite(v) && (isLong ? v - entry : entry - v) >= minReach;
+  const d1 = Math.max(risk * 1.6, minReach * 1.05);          // fallback target: 1.6R, and never below 1:1 after fees when the stop is tiny
+  let tp1 = ahead(customTP1) ? customTP1 : (isLong ? entry + d1 : entry - d1);
+  let tp2 = Number.isFinite(customTP2) && (isLong ? customTP2 > tp1 + risk * 0.5 : customTP2 < tp1 - risk * 0.5) ? customTP2 : (isLong ? tp1 + risk * 1.2 : tp1 - risk * 1.2);
 
-  const rr1 = risk > 0 ? Number((Math.abs(tp1 - entry) / risk).toFixed(2)) : 1.5;
-  const rr2 = risk > 0 ? Number((Math.abs(tp2 - entry) / risk).toFixed(2)) : 2.5;
+  const net = (tp) => (Math.abs(tp - entry) - fee) / (risk + fee);
+  const rr1 = Number(net(tp1).toFixed(2));
+  const rr2 = Number(net(tp2).toFixed(2));
   const slPct = entry > 0 ? Number(((risk / entry) * 100).toFixed(2)) : 0;
 
   return { signal: direction, entry, entryLow, entryHigh, sl, tp1, tp2, rr1, rr2, slPct };
@@ -670,7 +674,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
   const span = Math.max(hi - lo, 1e-9);
   const inRoom = (v) => Number.isFinite(v) && v > lo - span * 0.6 && v < hi + span * 0.6;
   if (p && p.signal !== 'WAIT') {
-    for (const v of [p.sl, p.entry, p.tp1, p.tp2]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (const v of [p.sl, p.entry, p.tp1, p.tp2]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }   // (levels farther than 0.6 x the visible range are listed in the corner instead)
   }
   if (showFc) { for (const v of [fc.range2.lo, fc.range2.hi]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
   lo *= 0.997; hi *= 1.003;
@@ -800,15 +804,33 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
     ctx.fillStyle = 'rgba(22,163,74,0.13)';
     ctx.fillRect(bx, Math.min(yE, yTP2), bw, Math.max(2, Math.abs(yTP2 - yE)));
 
-    dashLine(pad.left, yE, right, yE, '#2563eb', [], 1.5);
-    dashLine(pad.left, ySL, right, ySL, '#dc2626', [5, 3], 1.4);
-    dashLine(pad.left, yTP1, right, yTP1, '#16a34a', [5, 3], 1.3);
-    dashLine(pad.left, yTP2, right, yTP2, '#15803d', [5, 3], 1.4);
-
-    tag('ENTRY', right + 2, yE, '#2563eb');
-    tag('SL', right + 2, ySL, '#dc2626');
-    tag('TP1', right + 2, yTP1, '#16a34a');
-    tag('TP2', right + 2, yTP2, '#15803d');
+    // lines sit at the TRUE price (a level outside the visible range is not drawn on the edge: it is listed in the corner)
+    const planLines = [
+      { v: p.sl, t: 'SL', c: '#dc2626', dash: [5, 3], lw: 1.4 },
+      { v: p.entry, t: 'ENTRY', c: '#2563eb', dash: [], lw: 1.5 },
+      { v: p.tp1, t: 'TP1', c: '#16a34a', dash: [5, 3], lw: 1.3 },
+      { v: p.tp2, t: 'TP2', c: '#15803d', dash: [5, 3], lw: 1.4 }
+    ];
+    const used = [clampY(yFor(candles[candles.length - 1].close))];
+    const slotFor = (y) => {
+      for (let k = 0; k < 14; k++) {
+        for (const c of [y + k * 17, y - k * 17]) if (c >= pad.top + 8 && c <= pad.top + plotH - 8 && used.every(u => Math.abs(u - c) >= 17)) { used.push(c); return c; }
+      }
+      used.push(y); return y;
+    };
+    const offUp = [], offDn = [];
+    for (const ln of planLines) {
+      if (!Number.isFinite(ln.v)) continue;
+      const yRaw = yFor(ln.v);
+      if (yRaw < pad.top || yRaw > pad.top + plotH) { (yRaw < pad.top ? offUp : offDn).push(`${ln.t} ${formatPrice(ln.v)} ${yRaw < pad.top ? '▲' : '▼'}`); continue; }
+      dashLine(pad.left, yRaw, right, yRaw, ln.c, ln.dash, ln.lw);
+      tag(ln.t, right + 2, slotFor(yRaw), ln.c);
+      ctx.save(); ctx.font = '700 9px Inter, sans-serif'; ctx.fillStyle = ln.c; ctx.fillText(formatPrice(ln.v), pad.left + 4, yRaw - 3); ctx.restore();
+    }
+    ctx.save(); ctx.font = '700 9.5px Inter, sans-serif'; ctx.fillStyle = '#475569';
+    if (offUp.length) ctx.fillText(offUp.join('  '), pad.left + 4, pad.top + 11);
+    if (offDn.length) ctx.fillText(offDn.join('  '), pad.left + 4, pad.top + plotH - 4);
+    ctx.restore();
   }
 
   // ---- Draw Candlesticks ----
@@ -1041,10 +1063,10 @@ export function renderTheoryPage({ coin, tf, analysis, theoryFc = null, isLive, 
         <div class="grid-2" style="margin-top:8px;">
           <div class="stat-box-soft"><div class="stat-label">Entry Zone</div><div class="stat-val-sm">${formatPrice(p.entryLow)} – ${formatPrice(p.entryHigh)}</div><div class="stat-sub">Mid: ${formatPrice(p.entry)}</div></div>
           <div class="stat-box-soft"><div class="stat-label">Stop Loss (${p.slPct}%)</div><div class="stat-val-sm down">${formatPrice(p.sl)}</div><div class="stat-sub">Invalidation level</div></div>
-          <div class="stat-box-soft"><div class="stat-label">Take Profit 1</div><div class="stat-val-sm up">${formatPrice(p.tp1)}</div><div class="stat-sub">RR 1:${p.rr1}</div></div>
-          <div class="stat-box-soft"><div class="stat-label">Take Profit 2</div><div class="stat-val-sm up">${formatPrice(p.tp2)}</div><div class="stat-sub">RR 1:${p.rr2}</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Take Profit 1</div><div class="stat-val-sm up">${formatPrice(p.tp1)}</div><div class="stat-sub">RR 1:${p.rr1} after fees</div></div>
+          <div class="stat-box-soft"><div class="stat-label">Take Profit 2</div><div class="stat-val-sm up">${formatPrice(p.tp2)}</div><div class="stat-sub">RR 1:${p.rr2} after fees</div></div>
         </div>
-      ` : `<div class="stat-sub" style="margin-top:6px;">No directional edge right now. Wait for a clearer setup on closed candles.</div>`}
+      ` : `<div class="stat-sub" style="margin-top:6px;">${escapeHtml(p.why || 'No directional edge right now. Wait for a clearer setup on closed candles.')}</div>`}
     </section>
 
     ${renderTheoryForecastCard(theoryFc, coin, tf)}
