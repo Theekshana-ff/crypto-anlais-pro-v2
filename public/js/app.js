@@ -16,12 +16,12 @@ import { runMarketIntelligence } from './intelligence.js';
 import { startOnlineCounter } from './online.js';
 import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
-  normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash
+  normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash, tfMinutes as tfMinutesOf
 } from './mtf.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
 import { forecastTheory, buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf, stabilizeSignal } from './forecast.js';
 import { eventNear } from './events.js';
-import { scanAligned } from './alignscan.js';
+import { buildStaged, scanHotCoins } from './staged.js';
 import { makeLogEntry, upsertLog, resolveAll, logStatsByTf, formatForecastAlert } from './forecastlog.js';
 import { evaluateSignalReliability, summarizeReliability } from './reliability.js';
 import {
@@ -72,6 +72,7 @@ const state = {
   mtfTfs: [],          // timeframes the current MTF analysis uses (applied)
   mtfPending: [],      // chips being edited, applied with the Analyze button
   mtfFocus: null,      // timeframe shown in the chart and SMC / ICT insights
+  mtfEntry: null,      // v2.33: the timeframe the person wants to enter on (Smart Entry)
   mtfZoom: 64,
   mtfPan: 0,
   futures: null,
@@ -393,12 +394,19 @@ function initMtfSelection() {
   state.mtfPending = [...state.mtfTfs];
   const f = lsGet('ca_mtf_focus');
   state.mtfFocus = MTF_ALL_TFS.includes(f) ? f : null;
+  const en = lsGet('ca_mtf_entry');
+  state.mtfEntry = MTF_ALL_TFS.includes(en) ? en : null;
   const h = loadJsonLS(MTF_HIST_KEY, []);
   state.mtfHistory = Array.isArray(h) ? h.filter(x => x && Number.isFinite(x.t)).slice(0, 30) : [];
 }
 function resolveMtfFocus(tfs) {
   if (state.mtfFocus && tfs.includes(state.mtfFocus)) return state.mtfFocus;
   return tfs.includes('1H') ? '1H' : tfs[Math.floor(tfs.length / 2)];
+}
+// Entry timeframe of the Smart Entry: the person's choice when it is still selected, else the shortest selected timeframe.
+function resolveMtfEntry(tfs) {
+  if (state.mtfEntry && tfs.includes(state.mtfEntry)) return state.mtfEntry;
+  return [...tfs].sort((a, b) => tfMinutesOf(a) - tfMinutesOf(b))[0];
 }
 function saveMtfSelection() {
   lsSet('ca_mtf_tfs', JSON.stringify(state.mtfTfs));
@@ -516,29 +524,37 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
   return ctx;
 }
 
-// Scan the 50 hottest coins on the selected timeframes; keep the ones where every timeframe agrees. Runs in the background.
-const ALIGN_COINS = 50, ALIGN_TTL = 5 * 60 * 1000;
+// v2.33: scan the hottest coins (most traded, biggest movers) with the Smart Entry stages on the SAME timeframes and
+// the same entry timeframe the person chose. Matches are shown 5 at a time. Runs in the background.
+const ALIGN_COINS = 40, ALIGN_TTL = 5 * 60 * 1000;
+function alignKey() { return `${state.mtfTfs.join(',')}|${resolveMtfEntry(state.mtfTfs)}`; }
 async function runAlignScan(force = false) {
   const tfs = [...state.mtfTfs];
-  const key = tfs.join(',');
+  const entryTf = resolveMtfEntry(tfs);
+  const key = alignKey();
   const cur = state.alignScan;
-  if (cur && cur.loading) return;
-  if (!force && cur && cur.key === key && Date.now() - cur.loadedAt < ALIGN_TTL) return;
-  const coins = getTopCoins('hot', ALIGN_COINS).map(c => ({ pair: c.pair, base: c.base }));
-  state.alignScan = { loading: true, rows: [], done: 0, total: coins.length, key, loadedAt: Date.now() };
+  if (cur && cur.loading && cur.key === key) return;
+  if (!force && cur && cur.key === key && !cur.loading && Date.now() - cur.loadedAt < ALIGN_TTL) return;
+  const hotScore = (c) => Math.abs(c.change || 0) * Math.log10((c.vol || 1) + 1);
+  const coins = getTopCoins('hot', ALIGN_COINS).map(c => ({ pair: c.pair, base: c.base, change: c.change, vol: c.vol, hot: hotScore(c) }));
+  const keep = cur && cur.key === key ? { filter: cur.filter, shown: cur.shown } : {};
+  state.alignScan = { loading: true, rows: [], done: 0, total: coins.length, key, loadedAt: Date.now(), filter: keep.filter || 'all', shown: keep.shown || 5 };
   if (state.route === 'mtf') renderCurrentView();
-  const stillValid = () => state.alignScan && state.alignScan.key === key && state.mtfTfs.join(',') === key;
-  const out = await scanAligned({
-    coins, tfs, fetchFn: fetchCandles, concurrency: 4, shouldStop: () => !stillValid(),
+  const stillValid = () => state.alignScan && state.alignScan.key === key && alignKey() === key;
+  let lastPaint = 0;
+  const out = await scanHotCoins({
+    coins, tfs, entryTf, fetchFn: fetchCandles, concurrency: 3, shouldStop: () => !stillValid(),
     onProgress: (p) => {
       if (!stillValid()) return;
-      state.alignScan = { ...state.alignScan, done: p.done, rows: p.found, near: p.near };
+      state.alignScan = { ...state.alignScan, done: p.done, rows: p.found };
       const el = state.route === 'mtf' ? document.querySelector('[data-align-status="1"]') : null;
-      if (el) el.textContent = `Scanning ${p.done}/${p.total} coins… ${p.found.length} aligned so far`;
+      if (el) el.textContent = `Scanning ${p.done}/${p.total} hot coins… ${p.found.length} match so far`;
+      // paint the first matches as soon as they exist, without stealing focus from the search box
+      if (state.route === 'mtf' && p.found.length && Date.now() - lastPaint > 4000 && !document.activeElement?.matches('[data-coin-search="1"]')) { lastPaint = Date.now(); renderCurrentView(); }
     }
   });
   if (!stillValid()) return;
-  state.alignScan = { loading: false, rows: out.rows, near: out.near, failed: out.failed, done: out.scanned, total: out.total, key, loadedAt: Date.now() };
+  state.alignScan = { ...state.alignScan, loading: false, rows: out.rows, failed: out.failed, done: out.scanned, total: out.total, loadedAt: Date.now() };
   if (state.route === 'mtf' && !document.activeElement?.matches('[data-coin-search="1"]')) renderCurrentView();
 }
 
@@ -776,6 +792,7 @@ function renderCurrentView() {
     let report = null;
     let planSets = null;
     let forecast = null;
+    let staged = null;
     if (md) {
       const summary = summarizeMTF(md.matrix, state.mtfMethod);
       report = buildFocusReport(md.tfData, focus, summary);
@@ -787,11 +804,18 @@ function renderCurrentView() {
         forecast.overall.signal = st.sig; state.signalMemo[mk] = st.memo;
       }
       try { planSets.fc = buildForecastPlanSet(forecast, planSets.smc.biasUsable, planSets.smc.wantDir, md.tfs); } catch (_) { /* plan tab stays empty */ }
+      try {
+        const entryTf = resolveMtfEntry(md.tfs);
+        const fcP = planSets.fc && Array.isArray(planSets.fc.plans) ? planSets.fc.plans.find(p => p.tf === entryTf) : null;
+        staged = buildStaged(md.tfData, md.tfs, entryTf, { matrix: md.matrix, fcPlan: fcP, eventNear: eventNear(), forecastLean: forecast && forecast.ok ? forecast.overall.lean : null });
+      } catch (_) { staged = null; }
     }
     appEl.innerHTML = renderMTFPage({
       coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null,
       tfs: state.mtfTfs, pending: state.mtfPending, focusTf: focus, report, planSets, planMethod: state.mtfPlanMethod, chartLayers: state.mtfLayers,
-      history: state.mtfHistory, historyOpen: state.mtfHistoryOpen, forecast, aligned: state.alignScan
+      history: state.mtfHistory, historyOpen: state.mtfHistoryOpen, forecast, aligned: state.alignScan,
+      staged, entryTf: resolveMtfEntry(md ? md.tfs : state.mtfTfs),
+      coinsMeta: Object.fromEntries(coinCatalog.filter(c => c.live).map(c => [c.pair, { price: c.price, change: c.change }]))
     });
     bindViewEvents();
     const mtfCanvas = document.getElementById('mtf-chart');
@@ -977,13 +1001,27 @@ function bindViewEvents() {
     const pm = m === 'fibonacci' ? 'fib' : m;
     if (PLAN_METHODS.some(x => x.id === pm)) { state.mtfPlanMethod = pm; lsSet('ca_mtf_planmethod', pm); }
     renderCurrentView();
-    window.scrollTo({ top: 0, behavior: 'instant' });
   }));
   appEl.querySelectorAll('[data-action="mtf-refresh"]').forEach(btn => btn.addEventListener('click', () => { loadMTF({ record: true }); }));
 
   // Aligned-coins strip: open a coin / rescan
   appEl.querySelectorAll('[data-action="align-pick"]').forEach(btn => btn.addEventListener('click', () => selectCoin(btn.dataset.pair)));
   appEl.querySelectorAll('[data-action="align-rescan"]').forEach(btn => btn.addEventListener('click', () => { runAlignScan(true); }));
+  appEl.querySelectorAll('[data-action="picks-more"]').forEach(btn => btn.addEventListener('click', () => {
+    if (state.alignScan) { state.alignScan = { ...state.alignScan, shown: (state.alignScan.shown || 5) + 5 }; renderCurrentView(); }
+  }));
+  appEl.querySelectorAll('[data-action="picks-filter"]').forEach(btn => btn.addEventListener('click', () => {
+    if (state.alignScan) { state.alignScan = { ...state.alignScan, filter: btn.dataset.filter, shown: 5 }; renderCurrentView(); }
+  }));
+  // Smart Entry: choose the timeframe to enter on (chart + plan follow it, the hot-coin scan is redone for it)
+  appEl.querySelectorAll('[data-mtf-entry]').forEach(btn => btn.addEventListener('click', () => {
+    const tf = btn.dataset.mtfEntry;
+    if (!MTF_ALL_TFS.includes(tf) || tf === state.mtfEntry) return;
+    state.mtfEntry = tf; state.mtfFocus = tf;
+    lsSet('ca_mtf_entry', tf); saveMtfSelection(); syncMtfHash();
+    renderCurrentView();
+    runAlignScan(true);
+  }));
 
   // Forecast card: Telegram alerts for high-quality plans only (off by default)
   appEl.querySelectorAll('[data-action="fc-tg-toggle"]').forEach(btn => btn.addEventListener('click', () => {

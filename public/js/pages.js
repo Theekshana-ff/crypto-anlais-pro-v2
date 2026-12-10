@@ -6,6 +6,7 @@ import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_THEORY_ID
 import { MTF_CHART_LAYERS } from './charts.js';
 import { THEORY_METHODS } from './theories.js';
 import { planStatus } from './forecast.js';
+import { STAGE_ROLES, methodLabel } from './staged.js';
 import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
 function pageChartControls() {
@@ -2224,43 +2225,154 @@ function renderTheoryConsensus(f, fc) {
     ${btn}`;
 }
 
-// Strip above the coin search bar: coins where every selected timeframe agrees (from alignscan.js).
-function renderAlignedStrip(scan) {
-  if (!scan) return '';
-  const rows = scan.rows || [];
-  const chips = rows.map(r => {
-    const long = r.dir === 'LONG';
-    return `<button type="button" class="align-chip ${long ? 'align-up' : 'align-down'}" data-action="align-pick" data-pair="${escapeHtml(r.pair)}">
-      <b>${escapeHtml(r.base)}</b> <span>${long ? '▲' : '▼'} ${Math.round((long ? r.upProb : 1 - r.upProb) * 100)}%</span>
-      <small>${r.total}/${r.total} TF${r.reliableCount ? ` · ✓${r.reliableCount}` : ''}${r.muted ? ' · muted' : ''}</small>
-    </button>`;
-  }).join('');
-  const near = scan.near || [];
-  const nearChips = near.slice(0, 12).map(r => {
-    const long = r.dir === 'LONG';
-    return `<button type="button" class="align-chip ${long ? 'align-up' : 'align-down'}" style="opacity:.8;border-style:dashed;" data-action="align-pick" data-pair="${escapeHtml(r.pair)}">
-      <b>${escapeHtml(r.base)}</b> <span>${long ? '▲' : '▼'} ${Math.round((long ? r.upProb : 1 - r.upProb) * 100)}%</span>
-      <small>${r.agree}/${r.total} TF</small>
-    </button>`;
-  }).join('');
-  const scanned = scan.loading ? '' : ` · scanned ${scan.done || 0}/${scan.total || 0}${scan.failed ? `, ${scan.failed} failed` : ''}`;
-  const status = scan.loading
-    ? `Scanning ${scan.done || 0}/${scan.total || '…'} coins…`
-    : (rows.length ? `${rows.length} coin(s): every timeframe agrees${scanned}` : `No coin has every timeframe in agreement right now${scanned}`);
+
+// ===== v2.33 Smart Entry: staged pipeline card =====
+const ST_TONE = { green: 'st-green', red: 'st-red', amber: 'st-amber', gray: 'st-gray' };
+const ST_ARROW = { Bullish: '▲', Bearish: '▼', Neutral: '–', Unavailable: '×', None: '×' };
+const ST_CLS = { Bullish: 'bull', Bearish: 'bear', Neutral: 'neutral', Unavailable: 'na', None: 'na' };
+
+function renderEntryTfChips(tfs, entryTf) {
+  const sorted = [...tfs].sort((a, b) => tfMinutesOf(a) - tfMinutesOf(b));
   return `
-    <section class="align-strip" aria-label="Aligned coins">
-      <div class="align-head">
-        <b>🎯 Timeframes all agree</b>
-        <button type="button" class="alert-btn" data-action="align-rescan" ${scan.loading ? 'disabled' : ''}>${scan.loading ? '…' : '↻'}</button>
+    <section class="card st-entry-pick" id="st-entry-pick">
+      <div class="card-title-row"><div class="card-title">🎯 Entry timeframe</div><span class="badge badge-blue">${escapeHtml(String(entryTf).toUpperCase())}</span></div>
+      <div class="mtf-dim" style="font-size:12px;">Which timeframe do you want to enter on? Higher timeframes decide direction and zones, this one gives the Entry / SL / TP.</div>
+      <div class="mtf-tf-chips" role="group" aria-label="Entry timeframe">
+        ${sorted.map(tf => `<button type="button" class="mtf-tf-chip ${tf === entryTf ? 'active' : ''}" data-mtf-entry="${escapeHtml(tf)}" aria-pressed="${tf === entryTf}">${escapeHtml(tf.toUpperCase())}</button>`).join('')}
       </div>
-      <div class="mtf-dim" style="font-size:11.5px;" data-align-status="1">${escapeHtml(status)}</div>
-      ${rows.length ? `<div class="align-row">${chips}</div>` : ''}
-      ${!scan.loading && nearChips ? `<div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Almost (no timeframe against, the rest neutral / ranging):</div><div class="align-row">${nearChips}</div>` : ''}
-      <div class="mtf-dim" style="font-size:11px;margin-top:4px;">% = combined odds in that direction. ✓ = timeframes with a proven track record. Agreement is not a guarantee: open the coin and read its Forecast first.</div>
     </section>`;
 }
 
-export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false, forecast = null, aligned = null }) {
+function stDirBadge(dir) {
+  return `<span class="st-dir st-dir-${ST_CLS[dir] || 'na'}">${ST_ARROW[dir] || '×'} ${dir === 'Unavailable' || dir === 'None' ? 'N/A' : escapeHtml(dir)}</span>`;
+}
+
+export function renderStagedCard(st, coin) {
+  if (!st) return '';
+  const fp = (n) => (Number.isFinite(n) ? formatPrice(n) : '—');
+  const tone = ST_TONE[st.tone] || 'st-gray';
+  const arrow = st.direction === 'LONG' ? '▲' : (st.direction === 'SHORT' ? '▼' : '◆');
+  const stageRow = (id, n) => {
+    const def = STAGE_ROLES[id];
+    const s = st.stages[id];
+    if (!s) {
+      return `<div class="st-step st-step-off"><div class="st-num">${n}</div><div class="st-body"><div class="st-step-head"><b>${def.icon} ${def.label}</b><span class="mtf-dim">no separate timeframe selected</span></div></div></div>`;
+    }
+    const cls = ST_CLS[s.dir] || 'na';
+    const methods = def.methods.map(methodLabel);
+    const uniq = [...new Set(methods)];
+    const srTxt = id === 'htf' && s.ok
+      ? `<div class="st-sr">Resistance <b class="down">${fp(st.sr.resistance)}</b> · Support <b class="up">${fp(st.sr.support)}</b></div>` : '';
+    const entryExtra = id === 'entry' && s.ok ? `<div class="st-sr">Nearest on ${escapeHtml(st.entryTf)}: R <b class="down">${fp(st.srEntry.resistance)}</b> · S <b class="up">${fp(st.srEntry.support)}</b></div>` : '';
+    return `
+      <div class="st-step st-step-${cls}">
+        <div class="st-num">${n}</div>
+        <div class="st-body">
+          <div class="st-step-head"><b>${def.icon} ${def.label}</b><span class="st-tfs">${s.tfs.map(t => escapeHtml(t.toUpperCase())).join(' · ')}</span>${stDirBadge(s.dir)}</div>
+          ${s.ok ? `
+            <div class="st-bar"><span class="st-bar-fill st-fill-${cls}" style="width:${s.strength}%"></span></div>
+            <div class="st-tally"><span class="up">${s.bull} ▲</span> <span class="down">${s.bear} ▼</span> <span class="mtf-dim">${s.neutral} –</span> <span class="mtf-dim">· ${s.strength}%</span></div>` : `<div class="mtf-dim" style="font-size:12px;">${escapeHtml(s.reason || 'No usable data')}</div>`}
+          ${srTxt}${entryExtra}
+          <div class="st-methods">${uniq.map(m => `<span>${escapeHtml(m)}</span>`).join('')}</div>
+        </div>
+      </div>`;
+  };
+
+  const pl = st.plan;
+  const planHtml = pl ? `
+    <div class="st-plan">
+      <div class="st-plan-head">
+        <b>${escapeHtml(st.entryTf.toUpperCase())} · ${pl.direction === 'LONG' ? '▲ LONG' : '▼ SHORT'}</b>
+        <span class="mtf-plan-tag ${pl.tier === 'confirmed' ? 'mtf-plan-ok' : 'mtf-plan-warn'}">${escapeHtml(pl.status || '')}</span>
+      </div>
+      <div class="kv-list plan-kv">
+        <div class="kv-row"><span>Entry (${escapeHtml(pl.entryType || 'LIMIT')})</span><b>${pl.entryType === 'MARKET' ? fp(pl.entryPrice) : `${fp(pl.entryLow)} – ${fp(pl.entryHigh)}`}</b></div>
+        <div class="kv-row"><span>Stop Loss${Number.isFinite(pl.slPct) ? ` (${pl.slPct}%)` : ''}</span><b class="down">${fp(pl.stopLoss)}</b></div>
+        <div class="kv-row"><span>TP1 · RR 1:${pl.rr1}</span><b class="up">${fp(pl.tp1)}</b></div>
+        ${Number.isFinite(pl.tp2) ? `<div class="kv-row"><span>TP2 · RR 1:${pl.rr2}</span><b class="up">${fp(pl.tp2)}</b></div>` : ''}
+        ${Number.isFinite(pl.tp3) ? `<div class="kv-row"><span>TP3 · RR 1:${pl.rr3}</span><b class="up">${fp(pl.tp3)}</b></div>` : ''}
+      </div>
+      <div class="st-agree">Plan agreed by: ${st.agreeing.length ? st.agreeing.map(m => `<span class="st-pill">${escapeHtml({ smc: 'SMC', ict: 'ICT', fib: 'Fibonacci', fc: 'Forecast' }[m] || m)}</span>`).join('') : '—'}
+        ${st.confluence ? `<div class="mtf-dim" style="font-size:12px;margin-top:4px;">Confluence zone (${st.confluence.count} methods overlap): <b>${fp(st.confluence.low)} – ${fp(st.confluence.high)}</b></div>` : ''}
+        ${st.theories ? `<div class="mtf-dim" style="font-size:12px;margin-top:4px;">11 theory plans: ${st.theories.same} same way · ${st.theories.opposite} against · ${st.theories.wait} wait</div>` : ''}
+      </div>
+    </div>` : `<div class="mtf-dim" style="font-size:13px;margin-top:8px;">${escapeHtml(st.planNote || 'No levels: no direction yet.')}</div>`;
+
+  const votes = (st.votes || []).map(v => `<span class="st-vote st-vote-${ST_CLS[v.dir] || 'na'}" title="${escapeHtml(v.note || v.dir)}">${ST_ARROW[v.dir] || '×'} ${escapeHtml(v.label)}</span>`).join('');
+  const gates = st.gates.map(g => `<li>${g.ok ? '✅' : '❌'} ${escapeHtml(g.label)}</li>`).join('');
+
+  return `
+    <section class="card st-card ${tone}" id="staged-card">
+      <div class="card-title-row"><div class="card-title">🎯 Smart Entry · ${escapeHtml(coin.base)}/USDT</div><span class="badge badge-gray">${escapeHtml(st.entryTf.toUpperCase())} entry</span></div>
+      <div class="st-verdict">
+        <div class="st-verdict-arrow">${arrow}</div>
+        <div class="st-verdict-main">
+          <div class="st-verdict-big">${escapeHtml(st.action)}${st.grade ? ` · ${st.grade}` : ''}</div>
+          <div class="st-verdict-sub">${escapeHtml(st.headline)}</div>
+        </div>
+      </div>
+      ${st.sub ? `<div class="st-verdict-note">${escapeHtml(st.sub)}</div>` : ''}
+      <div class="st-meter" aria-hidden="true"><span class="st-meter-mark" style="left:${st.strength}%"></span></div>
+      <div class="mtf-meter-labels"><span>Bearish</span><span>Gates ${st.passed}/${st.total_gates}</span><span>Bullish</span></div>
+      ${st.forecastLean ? `<div class="st-fc ${((st.direction === 'LONG' && st.forecastLean === 'Bullish lean') || (st.direction === 'SHORT' && st.forecastLean === 'Bearish lean')) ? 'st-fc-ok' : (st.forecastLean === 'Neutral' || !st.direction ? '' : 'st-fc-bad')}">🔮 Forecast: ${escapeHtml(st.forecastLean)} ${st.direction ? (((st.direction === 'LONG' && st.forecastLean === 'Bullish lean') || (st.direction === 'SHORT' && st.forecastLean === 'Bearish lean')) ? '· agrees with this entry' : (st.forecastLean.includes('lean') ? '· points the other way' : '· no clear lean')) : ''}</div>` : ''}
+      <div class="st-flow-title">How this was decided (high → low timeframe)</div>
+      <div class="st-flow">
+        ${stageRow('htf', 1)}${stageRow('setup', 2)}${stageRow('trigger', 3)}${stageRow('entry', 4)}
+      </div>
+      <div class="st-flow-title">Entry · Stop Loss · Take Profit</div>
+      ${planHtml}
+      <details class="st-details"><summary>All ${st.votes.length} methods on ${escapeHtml(st.entryTf.toUpperCase())} (colours)</summary>
+        <div class="st-votes">${votes || '<span class="mtf-dim">No data</span>'}</div>
+        <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Green = bullish · Red = bearish · Grey = neutral. Tap-hold a chip to read why.</div>
+      </details>
+      <details class="st-details"><summary>Gates (${st.passed}/${st.total_gates} passed)</summary>
+        <ul class="st-gates">${gates}</ul>
+        <div class="mtf-dim" style="font-size:11.5px;">ENTER appears only when every gate passes. Otherwise it stays WAIT or NO TRADE.</div>
+      </details>
+      <div class="mtf-dim" style="font-size:11px;margin-top:8px;">Rule-based reading of closed candles. It lowers the chance of a bad entry, it cannot remove risk: always set the Stop Loss. Educational analysis only, not financial advice.</div>
+    </section>`;
+}
+
+// Hot coin picks: the hottest coins on the exchange that match the person's timeframes, 5 at a time.
+export function renderHotPicks(scan, coinsMeta = {}) {
+  if (!scan) return '';
+  const filter = scan.filter || 'all';
+  const all = (scan.rows || []);
+  const rows = all.filter(r => filter === 'all' || (filter === 'long' ? r.dir === 'LONG' : r.dir === 'SHORT'));
+  const shown = rows.slice(0, scan.shown || 5);
+  const dotTitle = { htf: 'Direction', setup: 'Setup', trigger: 'Trigger', entry: 'Entry' };
+  const card = (r) => {
+    const long = r.dir === 'LONG';
+    const m = coinsMeta[r.pair] || {};
+    const chg = Number.isFinite(m.change) ? m.change : r.change;
+    const price = Number.isFinite(m.price) ? m.price : r.price;
+    return `
+      <button type="button" class="pick-card ${long ? 'pick-up' : 'pick-down'} ${r.matches === false ? 'pick-near' : ''}" data-action="align-pick" data-pair="${escapeHtml(r.pair)}">
+        <div class="pick-top">${coinLogoHtml(r.base)}<b>${escapeHtml(r.base)}</b><span class="pick-dir">${long ? '▲ LONG' : '▼ SHORT'}</span></div>
+        <div class="pick-price">${Number.isFinite(price) ? formatPrice(price) : '—'} <span class="${chg >= 0 ? 'up' : 'down'}">${Number.isFinite(chg) ? formatPct(chg) : ''}</span></div>
+        <div class="pick-dots">${(r.roles || []).map(x => `<i class="pick-dot pick-dot-${ST_CLS[x.dir] || 'na'}" title="${dotTitle[x.role]}: ${x.dir}"></i>`).join('')}<span class="pick-score">${Number.isFinite(r.confidence) ? r.confidence : Math.round(Math.abs((r.upProb || 0.5) - 0.5) * 200)}%</span></div>
+        <div class="pick-sub">${r.matches === false ? 'Almost: wait' : 'Stages agree'}${Number.isFinite(r.share) ? ` · ${Math.round(r.share * 100)}% methods` : ''}</div>
+      </button>`;
+  };
+  const status = scan.loading
+    ? `Scanning ${scan.done || 0}/${scan.total || '…'} hot coins… ${all.length} match so far`
+    : (rows.length ? `${rows.length} hot coin(s) fit your timeframes` : `No hot coin fits ${scan.key ? scan.key.split('|')[0].replaceAll(',', ' / ') : 'these timeframes'} right now`);
+  const chip = (id, label) => `<button type="button" class="mtf-chip mtf-chip-sm ${filter === id ? 'active' : ''}" data-action="picks-filter" data-filter="${id}">${label}</button>`;
+  return `
+    <section class="card picks-card" aria-label="Hot coin picks">
+      <div class="card-title-row">
+        <div class="card-title">🔥 Hot coin picks</div>
+        <button type="button" class="alert-btn" data-action="align-rescan" ${scan.loading ? 'disabled' : ''}>${scan.loading ? '…' : '↻ Rescan'}</button>
+      </div>
+      <div class="mtf-dim" style="font-size:12px;" data-align-status="1">${escapeHtml(status)}</div>
+      <div class="mtf-chips" style="margin:8px 0;">${chip('all', 'All')}${chip('long', '▲ Long')}${chip('short', '▼ Short')}</div>
+      ${shown.length ? `<div class="pick-grid">${shown.map(card).join('')}</div>` : (scan.loading ? '<div class="spinner" style="margin:12px auto;"></div>' : '')}
+      ${rows.length > shown.length ? `<button type="button" class="alert-btn" data-action="picks-more" style="width:100%;margin-top:8px;">Show 5 more (${rows.length - shown.length} left)</button>` : ''}
+      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Taken from the most traded coins on Binance (24h volume above 20M USDT, biggest movers first). Dots = Direction · Setup · Trigger · Entry. % = how strongly the stages agree. Tap a coin to open its full Smart Entry.</div>
+    </section>`;
+}
+
+export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false, forecast = null, aligned = null, staged = null, entryTf = null, coinsMeta = {} }) {
   const sets = planSets || (tradePlans ? { smc: tradePlans } : null);
   const meth = MTF_METHODS.find(m => m.id === method) || MTF_METHODS[0];
   const applied = (matrix && Array.isArray(matrix.tfs)) ? matrix.tfs : (Array.isArray(tfs) && tfs.length ? tfs : MTF_TIMEFRAMES);
@@ -2271,10 +2383,10 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
       <span class="mtf-live-dot"></span>
       <div><b>Real-Time Analysis</b><div class="mtf-dim" style="font-size:11.5px;">${loadedAt ? `Last update: ${escapeHtml(mtfClock(loadedAt))}` : 'Loading live candles…'}</div></div>
     </div>`;
+  // v2.33 page order: coin search → hot picks → timeframes + entry timeframe → Smart Entry → bias → forecast → chart → plans → details
   const controls = `
-    ${renderAlignedStrip(aligned)}
     ${renderCoinSearchBar(coin)}
-    ${renderMTFMethodChips(meth.id)}
+    ${renderHotPicks(aligned, coinsMeta)}
     ${renderMTFTimeframeControls(applied, pend)}
   `;
 
@@ -2408,6 +2520,8 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
     ${live}
     ${renderMTFDataBanner(summary)}
     ${controls}
+    ${renderEntryTfChips(summary.tfs, (staged && staged.entryTf) || entryTf || summary.tfs[0])}
+    ${renderStagedCard(staged, coin)}
     ${renderMTFFinalCard(summary, meth, coin, loadedAt, n)}
     ${renderMTFForecastCard(forecast, coin, focus, (sets && sets.fc && Array.isArray(sets.fc.plans)) ? sets.fc.plans.find(p => p.tf === focus) : null, planMethod)}
     ${renderMTFResultsTable(summary, focus)}
@@ -2415,6 +2529,7 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
     ${renderMTFTradePlans(sets, planMethod, focus, coin)}
     ${renderMTFSummaryAndSuggestion(summary, report, focus)}
     ${renderMTFHistory(history, historyOpen)}
+    <section class="card"><div class="card-title" style="margin-bottom:6px;">Method detail</div>${renderMTFMethodChips(meth.id)}</section>
     ${detailCard}
     ${dataCard}
     ${guideCard}

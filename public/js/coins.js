@@ -151,44 +151,29 @@ export const TOP_MODES = [
   { id: 'volume', label: '💰 Volume' }
 ];
 
-// Volume floors (24h USDT turnover). The strict floor keeps illiquid / manipulated coins out of the normal top lists; when a
-// caller asks for MORE coins than pass it (e.g. the 50-coin scanner on a quiet day), the next floors fill the list up, always
-// after the stricter coins, so the best ones stay first.
-const TOP_VOLUME_FLOORS = [MIN_TOP_VOLUME_USDT, 5_000_000, 1_000_000];
-
 export function getTopCoins(mode = 'hot', limit = 12) {
-  const eligible = coinCatalog.filter(c =>
-    c.live && !NON_TRADABLE_BASES.has(c.base) && Number.isFinite(c.change)
+  const live = coinCatalog.filter(c =>
+    c.live && !NON_TRADABLE_BASES.has(c.base) && Number.isFinite(c.change) && (c.vol || 0) >= MIN_TOP_VOLUME_USDT
   );
-  const live = eligible.filter(c => (c.vol || 0) >= MIN_TOP_VOLUME_USDT);
 
   // Offline / tickers not loaded yet: show the built-in sample list (clearly flagged by hasLiveTickers() = false).
   if (live.length < Math.min(limit, 6)) {
     return coinCatalog.filter(c => !NON_TRADABLE_BASES.has(c.base)).slice(0, limit);
   }
 
-  const sorter = (m) => {
-    switch (m) {
-      case 'gainers': return (a, b) => b.change - a.change;
-      case 'losers': return (a, b) => a.change - b.change;
-      case 'volume': return (a, b) => (b.vol || 0) - (a.vol || 0);
-      default: {
-        // Hot = biggest 24h move (either direction) weighted by how much money is trading it.
-        const score = c => Math.abs(c.change) * Math.log10((c.vol || 1) + 1);
-        return (a, b) => score(b) - score(a);
-      }
+  const list = live.slice();
+  switch (mode) {
+    case 'gainers': list.sort((a, b) => b.change - a.change); break;
+    case 'losers': list.sort((a, b) => a.change - b.change); break;
+    case 'volume': list.sort((a, b) => (b.vol || 0) - (a.vol || 0)); break;
+    case 'hot':
+    default: {
+      // Hot = biggest 24h move (either direction) weighted by how much money is trading it.
+      const score = c => Math.abs(c.change) * Math.log10((c.vol || 1) + 1);
+      list.sort((a, b) => score(b) - score(a));
     }
-  };
-  const cmp = sorter(mode);
-  const out = [];
-  const seen = new Set();
-  for (let i = 0; i < TOP_VOLUME_FLOORS.length && out.length < limit; i++) {
-    const floor = TOP_VOLUME_FLOORS[i];
-    const upper = i === 0 ? Infinity : TOP_VOLUME_FLOORS[i - 1];
-    const tier = eligible.filter(c => (c.vol || 0) >= floor && (c.vol || 0) < upper && !seen.has(c.pair)).sort(cmp);
-    for (const c of tier) { if (out.length >= limit) break; out.push(c); seen.add(c.pair); }
   }
-  return out;
+  return list.slice(0, limit);
 }
 
 export function getCoinByPair(pair) {
