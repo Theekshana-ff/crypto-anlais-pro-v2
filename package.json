@@ -1,12 +1,12 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.32.1",
+  "version": "2.33.0",
   "description": "CryptoAnlais Pro: multi-timeframe bias page (SMC, ICT, Fibonacci and more), SMC trade setups, backtester and a Signal Reliability grade",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/static-check.mjs && node tests/audit-test.mjs && node tests/forecast-test.mjs && node tests/mtf-context-test.mjs && node tests/forecast-calibration-test.mjs && node tests/forecast-strength-test.mjs && node tests/forecast-signal-test.mjs && node tests/events-test.mjs && node tests/fixes-test.mjs && node tests/chart-tools-test.mjs && node tests/theory-forecast-test.mjs && node tests/scan-fixes-test.mjs && node tests/plan-levels-test.mjs && node tests/top-coins-test.mjs"
+    "test": "node tests/static-check.mjs && node tests/audit-test.mjs && node tests/forecast-test.mjs && node tests/mtf-context-test.mjs && node tests/forecast-calibration-test.mjs && node tests/forecast-strength-test.mjs && node tests/forecast-signal-test.mjs && node tests/events-test.mjs && node tests/fixes-test.mjs && node tests/chart-tools-test.mjs && node tests/theory-forecast-test.mjs && node tests/scan-fixes-test.mjs && node tests/plan-levels-test.mjs && node tests/staged-test.mjs"
   },
   "engines": {
     "node": ">=18.0.0"

@@ -1,13 +1,16 @@
-# CryptoAnlais Pro v2.32.1
+# CryptoAnlais Pro v2.33.0
 
-## v2.32.1: "Timeframes all agree" scans 50 coins
-- Fix: the scanner asked for 50 coins but only coins with 24h turnover of 20M USDT or more were eligible, so on a quiet day it scanned just 20 ("scanned 20/20"). `getTopCoins` now fills the list up to the requested size with the next liquidity tiers (5M, then 1M USDT), always after the stricter coins. The normal Top Coins lists (12 coins) are unchanged.
-- The "Almost aligned" row shows up to 12 coins (was 8). The scan runs 4 coins at a time (was 3).
-- New `tests/top-coins-test.mjs` (in `npm test`).
-
-## v2.32.1
-- "Timeframes all agree" now scans the **50** hottest coins (was 25; older builds showed 20). Still 3 coins at a time, so it takes longer: the status line shows the progress.
-
+## v2.33.0: Smart Entry (staged multi-timeframe pipeline) + hot coin picks
+- New **🎯 Smart Entry** card on the Multi-Timeframe page. Pick your timeframes and ONE **entry timeframe**. Each timeframe gets a job and is judged only by the methods that fit it:
+  1. **Direction** (highest timeframe): Dow, MSNR support/resistance, Mean Reversion, Wyckoff, Elliott, AMT, EMA, Ichimoku, MPT, EMH + nearest support / resistance.
+  2. **Setup zones** (next timeframe): SMC, ICT, SMC liquidity, Fibonacci, VPVR / VWAP, Order Flow, MSNR.
+  3. **Trigger** (timeframes between): RSI, MACD, Bollinger, Order Flow, Reflexivity, ICT, SMC.
+  4. **Entry** (your timeframe): all 20 methods (9 classic + 11 theories) + the Entry / SL / TP of SMC, ICT, Fibonacci and Forecast, with the confluence zone where they overlap.
+- Result: **ENTER LONG / SHORT (grade A or B)**, **WAIT: setup** or **NO TRADE**. ENTER appears only when every gate passes (live data, direction agrees, setup and trigger not against, 50%+ of entry methods agree and under 30% against, plan with TP1 1:1.5 after fees, price not chasing, Forecast not against, no FOMC / CPI close).
+- New **🔥 Hot coin picks** replaces the old "50 coins" scan: the 40 most traded Binance coins (24h volume above 20M USDT, biggest movers first) are scanned on YOUR timeframes and entry timeframe. 5 are shown at a time (**Show 5 more**), filter All / Long / Short, green = long, red = short, dashed = almost.
+- Page order: coin search (live price, online badge) → hot picks → timeframes → entry timeframe → Smart Entry → final bias → Forecast → results → chart → plans → method detail. Menu, search bar, online counter, Forecast, risk calculator and chart layers are unchanged.
+- Forecast is now cross-checked inside Smart Entry (a Forecast pointing the other way blocks ENTER).
+- New `tests/staged-test.mjs` (in `npm test`). Not measured on real market data in this build: watch the live signal record before risking money.
 
 ## v2.32.0: Entry / SL / TP fixes for all 21 methods
 - Fix: **SMC plans could show TP1 / TP2 already behind the live price** (e.g. a LONG with TP1 under the price). Targets the price already passed are now dropped; a plan whose stop was already touched is no longer shown.
