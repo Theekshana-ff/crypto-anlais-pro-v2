@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.33.0
+# CryptoAnlais Pro v2.34.0
+
+## v2.34.0: no more contradictions on the Multi-Timeframe page
+Problem: the page had four engines that each answered "which way?" alone (Final MTF bias, SMC / ICT / Fibonacci plans, Smart Entry, Forecast). So it could show "Bullish, Risk Low, Counter trend None" next to "Methods disagree on 5M", a LONG plan agreed by only 1 method (4 theories against), and a Forecast saying WAIT 50% / 50%.
+- New **⚖️ One verdict** card (top of the page). It compares bias, method plans, Smart Entry and Forecast and shows ONE result (clear / caution / wait) with the exact reasons. New file `public/js/consensus.js`.
+- **Market Summary** now counts the method plans: timeframes where most plans point against the bias are listed as Counter Trend, a new **Method agreement** row shows where methods are split, and Risk is no longer Low when they disagree.
+- **Trading Suggestion** no longer says "Look for Buy opportunities" while the verdict is wait. Its levels are tagged **Watch only**.
+- **Smart Entry** bug: ENTER could appear even when most entry-timeframe plans, or most theory plans, pointed the other way, or when the Forecast had no lean. New gates: more plans agree than disagree, theory plans not against, Forecast leans the same way. A plan shown while not ENTER is tagged **WATCH ONLY** with a "Contested" note.
+- Three different counts were all called "Gates". Now: **Entry gates** (Smart Entry) and **forecast gates** (Forecast).
+- New `tests/consensus-test.mjs` (in `npm test`) reproduces the screenshot case and checks that ENTER can never appear with contested plans.
 
 ## v2.33.0: Smart Entry (staged multi-timeframe pipeline) + hot coin picks
 - New **🎯 Smart Entry** card on the Multi-Timeframe page. Pick your timeframes and ONE **entry timeframe**. Each timeframe gets a job and is judged only by the methods that fit it:
