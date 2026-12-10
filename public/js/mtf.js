@@ -412,7 +412,7 @@ export function smcContextMap(tfData, tf) {
 
 function listTf(list) { return list.length ? list.join(' / ') : '—'; }
 
-export function buildMarketSummary(summary) {
+export function buildMarketSummary(summary, cons = null) {
   const rows = summary.rows.filter(r => r.dir !== 'Unavailable');
   const dir = summary.direction;
   const directional = dir === 'Bullish' || dir === 'Bearish';
@@ -443,9 +443,23 @@ export function buildMarketSummary(summary) {
   else if (oppShare > 0.10 || neutralShare > 0.25) { risk = 'Medium'; riskWhy = 'Some timeframes do not confirm'; }
   else { risk = 'Low'; riskWhy = 'Almost all timeframes agree'; }
 
+  // v2.34: the method plans (SMC / ICT / Fibonacci) are part of the picture. A timeframe where most plans point against the bias
+  // is a counter-trend timeframe, and a split timeframe stops the risk from being called Low.
+  let agreement = 'All methods agree';
+  if (cons && directional) {
+    counter = [...new Set([...counter, ...cons.counterTfs])].sort((a, b) => tfMinutes(a) - tfMinutes(b));
+    const parts = [];
+    if (cons.counterTfs.length) parts.push(`against on ${listTf(cons.counterTfs.map(t => t.toUpperCase()))}`);
+    if (cons.splitTfs.length) parts.push(`split on ${listTf(cons.splitTfs.map(t => t.toUpperCase()))}`);
+    if (parts.length) agreement = parts.join(' · ');
+    const focusBad = cons.focus && (cons.focus.state === 'against' || cons.focus.state === 'split');
+    if (cons.counterTfs.length && risk !== 'High') { risk = focusBad && cons.focus.state === 'against' ? 'High' : 'Medium'; riskWhy = `Method plans point against the bias on ${listTf(cons.counterTfs.map(t => t.toUpperCase()))}`; }
+    else if (cons.splitTfs.length && risk === 'Low') { risk = 'Medium'; riskWhy = `Method plans are split on ${listTf(cons.splitTfs.map(t => t.toUpperCase()))}`; }
+  }
+
   const trendLabel = !summary.reliable ? 'No reliable data'
     : (summary.conflict ? 'Conflict' : (directional ? dir : 'Mixed'));
-  return { trend: trendLabel, dominant: listTf(dominant), counter: counter.length ? listTf(counter) : 'None', risk, riskWhy };
+  return { trend: trendLabel, dominant: listTf(dominant), counter: counter.length ? listTf(counter) : 'None', risk, riskWhy, agreement };
 }
 
 export function buildFocusReport(tfData, focusTf, summary) {

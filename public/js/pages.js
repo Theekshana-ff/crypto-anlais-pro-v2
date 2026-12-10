@@ -7,6 +7,7 @@ import { MTF_CHART_LAYERS } from './charts.js';
 import { THEORY_METHODS } from './theories.js';
 import { planStatus } from './forecast.js';
 import { STAGE_ROLES, methodLabel } from './staged.js';
+import { buildConsensus } from './consensus.js';
 import { coinLogoHtml, formatPrice, formatPct, formatCompactVol, coinCatalog, escapeHtml, sanitizeUrl, getTopCoins, hasLiveTickers, TOP_MODES } from './coins.js';
 
 function pageChartControls() {
@@ -1839,7 +1840,7 @@ function renderPlanMethodMatrix(sets, method, focusTf) {
     const longs = dirs.filter(x => x.d === 'LONG'), shorts = dirs.filter(x => x.d === 'SHORT');
     agree = longs.length === dirs.length || shorts.length === dirs.length
       ? `<div class="plan-agree plan-agree-ok">${dirs.length} methods agree on ${escapeHtml(focusTf.toUpperCase())}: ${escapeHtml(dirs.map(x => x.m).join(' + '))} → ${dirs[0].d}</div>`
-      : `<div class="plan-agree plan-agree-warn">Methods disagree on ${escapeHtml(focusTf.toUpperCase())}: ${escapeHtml(dirs.map(x => `${x.m} ${x.d}`).join(' · '))}. Wait for agreement.</div>`;
+      : `<div class="plan-agree plan-agree-warn">Methods disagree on ${escapeHtml(focusTf.toUpperCase())}: ${escapeHtml(dirs.map(x => `${x.m} ${x.d}`).join(' · '))} (${longs.length} long · ${shorts.length} short). Wait for agreement. Other cards on this page follow this warning.</div>`;
   }
   return `
     <div class="methods-table-wrap" style="margin-top:10px;">
@@ -1890,11 +1891,14 @@ function renderMTFTradePlans(sets, method, focusTf, coin) {
     </section>`;
 }
 
-function renderMTFSummaryAndSuggestion(summary, report, focusTf) {
-  const ms = buildMarketSummary(summary);
+function renderMTFSummaryAndSuggestion(summary, report, focusTf, cons = null) {
+  const ms = buildMarketSummary(summary, cons);
   const riskCls = ms.risk === 'Low' ? 'up' : (ms.risk === 'High' ? 'down' : 'mtf-amber');
   const trendCls = ms.trend === 'Bullish' ? 'up' : (ms.trend === 'Bearish' ? 'down' : '');
-  const sg = report && report.ok ? report.suggestion : null;
+  let sg = report && report.ok ? report.suggestion : null;
+  // v2.34: the suggestion may not say "Look for Buy" while the methods, Smart Entry or Forecast say wait.
+  const held = !!(sg && cons && cons.bias && cons.state !== 'clear');
+  if (held) sg = { ...sg, headline: cons.state === 'wait' ? `${cons.bias} bias, but wait` : `${cons.bias} bias: trade small, with care`, sub: cons.issues.slice(0, 2).map(i => i.text).join(' '), tone: 'amber' };
   const lv = sg ? sg.levels : null;
   const fp = (n) => (Number.isFinite(n) ? formatPrice(n) : '—');
   return `
@@ -1904,9 +1908,10 @@ function renderMTFSummaryAndSuggestion(summary, report, focusTf) {
         <div class="kv-row"><span>Overall Trend</span><b class="${trendCls}">${escapeHtml(ms.trend)}</b></div>
         <div class="kv-row"><span>Dominant TF</span><b>${escapeHtml(ms.dominant)}</b></div>
         <div class="kv-row"><span>Counter Trend</span><b>${escapeHtml(ms.counter)}</b></div>
+        <div class="kv-row"><span>Method agreement</span><b class="${ms.agreement === 'All methods agree' ? 'up' : 'mtf-amber'}">${escapeHtml(ms.agreement)}</b></div>
         <div class="kv-row"><span>Risk Level</span><b class="${riskCls}">${escapeHtml(ms.risk)}</b></div>
       </div>
-      <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Risk: ${escapeHtml(ms.riskWhy)}. Rule-based, from timeframe agreement only.</div>
+      <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Risk: ${escapeHtml(ms.riskWhy)}. Rule-based, from timeframe and method agreement.</div>
     </section>
 
     <section class="card">
@@ -1917,7 +1922,7 @@ function renderMTFSummaryAndSuggestion(summary, report, focusTf) {
           ${sg.sub ? `<div class="mtf-sugg-sub">${escapeHtml(sg.sub)}</div>` : ''}
         </div>
         ${lv ? `
-          <div style="margin-top:10px;"><span class="mtf-plan-tag ${lv.confirmed ? 'mtf-plan-ok' : 'mtf-plan-warn'}">${lv.confirmed ? `✔ Confirmed setup · ${escapeHtml(lv.tf.toUpperCase())}` : `⚠ Unconfirmed plan · ${escapeHtml(lv.tf.toUpperCase())}`}</span></div>
+          <div style="margin-top:10px;"><span class="mtf-plan-tag ${lv.confirmed && !held ? 'mtf-plan-ok' : 'mtf-plan-warn'}">${lv.confirmed && !held ? `✔ Confirmed setup · ${escapeHtml(lv.tf.toUpperCase())}` : `⚠ ${held ? 'Watch only' : 'Unconfirmed plan'} · ${escapeHtml(lv.tf.toUpperCase())}`}</span></div>
           <div class="kv-list">
             <div class="kv-row"><span>Entry Zone</span><b>${fp(lv.entryLow)} – ${fp(lv.entryHigh)}</b></div>
             <div class="kv-row"><span>Stop Loss</span><b class="down">${fp(lv.stopLoss)}</b></div>
@@ -2130,12 +2135,12 @@ function renderMTFForecastCard(fc, coin, focusTf, fcPlan, planMethod) {
       <div style="background:${SG.bg};color:${SG.fg};border-radius:14px;padding:12px 14px;margin-top:6px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div style="font-size:19px;font-weight:800;">${SG.ico} ${SG.txt}${sg.grade ? ` · grade ${sg.grade}` : ''}</div>
-          <span style="font-size:12px;font-weight:700;">gates ${gOk}/${sg.gates.length}</span>
+          <span style="font-size:12px;font-weight:700;">forecast gates ${gOk}/${sg.gates.length}</span>
         </div>
         <div style="font-size:12.5px;font-weight:600;margin-top:2px;">${escapeHtml(sg.headline)}</div>
         ${planPart}${waitPart}
         <div style="font-size:12px;margin-top:8px;opacity:.9;">${escapeHtml(sigLive)}</div>
-        <details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;">Gates බලන්න</summary>
+        <details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;">Forecast gates බලන්න</summary>
           <ul style="list-style:none;margin:6px 0 0;padding:0;font-size:12.5px;line-height:1.7;">${sg.gates.map(g => `<li>${g.ok ? '✅' : '❌'} ${escapeHtml(g.label)}</li>`).join('')}</ul>
           ${sg.bonus && sg.bonus.length ? `<div style="font-size:12px;font-weight:700;margin-top:6px;">අමතර තහවුරු කිරීම් (grade A සඳහා 3/4)</div><ul style="list-style:none;margin:4px 0 0;padding:0;font-size:12.5px;line-height:1.7;">${sg.bonus.map(b => `<li>${b.ok ? '✅' : '➖'} ${escapeHtml(b.label)}</li>`).join('')}</ul>` : ''}
         </details>
@@ -2283,8 +2288,9 @@ export function renderStagedCard(st, coin) {
     <div class="st-plan">
       <div class="st-plan-head">
         <b>${escapeHtml(st.entryTf.toUpperCase())} · ${pl.direction === 'LONG' ? '▲ LONG' : '▼ SHORT'}</b>
-        <span class="mtf-plan-tag ${pl.tier === 'confirmed' ? 'mtf-plan-ok' : 'mtf-plan-warn'}">${escapeHtml(pl.status || '')}</span>
+        <span class="mtf-plan-tag ${st.action.startsWith('ENTER') && pl.tier === 'confirmed' ? 'mtf-plan-ok' : 'mtf-plan-warn'}">${st.action.startsWith('ENTER') ? escapeHtml(pl.status || '') : `WATCH ONLY · ${escapeHtml(pl.status || '')}`}</span>
       </div>
+      ${st.contested && st.contested.opposite > 0 ? `<div class="st-contest">⚠ Contested: ${st.contested.agree} of ${st.contested.total} entry-timeframe plans agree, ${st.contested.opposite} point the other way. Not a signal.</div>` : ''}
       <div class="kv-list plan-kv">
         <div class="kv-row"><span>Entry (${escapeHtml(pl.entryType || 'LIMIT')})</span><b>${pl.entryType === 'MARKET' ? fp(pl.entryPrice) : `${fp(pl.entryLow)} – ${fp(pl.entryHigh)}`}</b></div>
         <div class="kv-row"><span>Stop Loss${Number.isFinite(pl.slPct) ? ` (${pl.slPct}%)` : ''}</span><b class="down">${fp(pl.stopLoss)}</b></div>
@@ -2313,7 +2319,7 @@ export function renderStagedCard(st, coin) {
       </div>
       ${st.sub ? `<div class="st-verdict-note">${escapeHtml(st.sub)}</div>` : ''}
       <div class="st-meter" aria-hidden="true"><span class="st-meter-mark" style="left:${st.strength}%"></span></div>
-      <div class="mtf-meter-labels"><span>Bearish</span><span>Gates ${st.passed}/${st.total_gates}</span><span>Bullish</span></div>
+      <div class="mtf-meter-labels"><span>Bearish</span><span>Entry gates ${st.passed}/${st.total_gates}</span><span>Bullish</span></div>
       ${st.forecastLean ? `<div class="st-fc ${((st.direction === 'LONG' && st.forecastLean === 'Bullish lean') || (st.direction === 'SHORT' && st.forecastLean === 'Bearish lean')) ? 'st-fc-ok' : (st.forecastLean === 'Neutral' || !st.direction ? '' : 'st-fc-bad')}">🔮 Forecast: ${escapeHtml(st.forecastLean)} ${st.direction ? (((st.direction === 'LONG' && st.forecastLean === 'Bullish lean') || (st.direction === 'SHORT' && st.forecastLean === 'Bearish lean')) ? '· agrees with this entry' : (st.forecastLean.includes('lean') ? '· points the other way' : '· no clear lean')) : ''}</div>` : ''}
       <div class="st-flow-title">How this was decided (high → low timeframe)</div>
       <div class="st-flow">
@@ -2325,7 +2331,7 @@ export function renderStagedCard(st, coin) {
         <div class="st-votes">${votes || '<span class="mtf-dim">No data</span>'}</div>
         <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Green = bullish · Red = bearish · Grey = neutral. Tap-hold a chip to read why.</div>
       </details>
-      <details class="st-details"><summary>Gates (${st.passed}/${st.total_gates} passed)</summary>
+      <details class="st-details"><summary>Entry gates (${st.passed}/${st.total_gates} passed)</summary>
         <ul class="st-gates">${gates}</ul>
         <div class="mtf-dim" style="font-size:11.5px;">ENTER appears only when every gate passes. Otherwise it stays WAIT or NO TRADE.</div>
       </details>
@@ -2369,6 +2375,21 @@ export function renderHotPicks(scan, coinsMeta = {}) {
       ${shown.length ? `<div class="pick-grid">${shown.map(card).join('')}</div>` : (scan.loading ? '<div class="spinner" style="margin:12px auto;"></div>' : '')}
       ${rows.length > shown.length ? `<button type="button" class="alert-btn" data-action="picks-more" style="width:100%;margin-top:8px;">Show 5 more (${rows.length - shown.length} left)</button>` : ''}
       <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Taken from the most traded coins on Binance (24h volume above 20M USDT, biggest movers first). Dots = Direction · Setup · Trigger · Entry. % = how strongly the stages agree. Tap a coin to open its full Smart Entry.</div>
+    </section>`;
+}
+
+
+// v2.34: one verdict that reconciles bias, method plans, Smart Entry and Forecast.
+export function renderConsensusCard(cons) {
+  if (!cons) return '';
+  const icon = cons.state === 'clear' ? '✅' : (cons.state === 'caution' ? '⚠️' : '⏸️');
+  const issues = cons.issues.slice(0, 5).map(i => `<li class="${i.level === 'hard' ? 'cs-hard' : 'cs-soft'}">${i.level === 'hard' ? '❌' : '⚠'} ${escapeHtml(i.text)}</li>`).join('');
+  return `
+    <section class="card cs-card cs-${cons.tone}" id="consensus-card">
+      <div class="card-title" style="margin-bottom:4px;">⚖️ One verdict</div>
+      <div class="cs-head">${icon} ${escapeHtml(cons.headline)}</div>
+      ${issues ? `<ul class="cs-list">${issues}</ul>` : '<div class="mtf-dim" style="font-size:12.5px;margin-top:4px;">Bias, method plans, Smart Entry and Forecast do not contradict each other.</div>'}
+      <div class="mtf-dim" style="font-size:11.5px;margin-top:6px;">Compares the cards below. When they disagree, the page says WAIT instead of showing one of them as the answer.</div>
     </section>`;
 }
 
@@ -2515,19 +2536,22 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
     </section>
   `;
 
+  let cons = null;
+  try { cons = buildConsensus({ summary, planSets: sets, staged, forecast, focusTf: focus }); } catch (_) { cons = null; }
   return `
     ${head}
     ${live}
     ${renderMTFDataBanner(summary)}
     ${controls}
     ${renderEntryTfChips(summary.tfs, (staged && staged.entryTf) || entryTf || summary.tfs[0])}
+    ${renderConsensusCard(cons)}
     ${renderStagedCard(staged, coin)}
     ${renderMTFFinalCard(summary, meth, coin, loadedAt, n)}
     ${renderMTFForecastCard(forecast, coin, focus, (sets && sets.fc && Array.isArray(sets.fc.plans)) ? sets.fc.plans.find(p => p.tf === focus) : null, planMethod)}
     ${renderMTFResultsTable(summary, focus)}
     ${renderMTFChartAndInsights(report, focus, coin, chartLayers, (PLAN_METHODS.find(m => m.id === planMethod) || PLAN_METHODS[0]).label)}
     ${renderMTFTradePlans(sets, planMethod, focus, coin)}
-    ${renderMTFSummaryAndSuggestion(summary, report, focus)}
+    ${renderMTFSummaryAndSuggestion(summary, report, focus, cons)}
     ${renderMTFHistory(history, historyOpen)}
     <section class="card"><div class="card-title" style="margin-bottom:6px;">Method detail</div>${renderMTFMethodChips(meth.id)}</section>
     ${detailCard}

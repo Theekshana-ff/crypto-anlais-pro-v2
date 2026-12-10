@@ -182,7 +182,7 @@ export function buildStaged(tfData, tfs, entryTfIn, opts = {}) {
   const eShareOpp = votes.length && want ? votes.filter(v => v.dir === opp).length / votes.length : 0;
 
   // ---- Entry / SL / TP plans on the entry timeframe, all pointing the staged direction ----
-  let plan = null, planNote = '', agreeing = [], confluence = null, theories = null, allPlans = [];
+  let plan = null, planNote = '', agreeing = [], confluence = null, theories = null, allPlans = [], contested = null;
   if (opts.plans !== false && direction && entryUse.usable) {
     try {
       const pseudo = { tfs: [entryTf], reliable: true, conflict: false, direction: want };
@@ -203,6 +203,10 @@ export function buildStaged(tfData, tfs, entryTfIn, opts = {}) {
       confluence = zoneOverlap(mine.filter(p => PLAN_TIER_RANK[p.tier] >= 2));
       if (!plan) planNote = cands.some(p => p.direction !== direction) ? `Only ${direction === 'LONG' ? 'SHORT' : 'LONG'} levels exist on ${entryTf} right now. Wait.` : `No valid Entry / SL / TP on ${entryTf} right now (stop, target or 1:1 after fees failed).`;
       theories = theoryPlanVotes(entryEntry.candles, direction);
+      // v2.34: how many of the method plans on the entry timeframe point the same way as the staged direction, and how many
+      // point the other way. A plan from ONE method must never look like "the" plan when the others disagree.
+      const agreeN = cands.filter(p => p.direction === direction).length;
+      contested = { agree: agreeN, opposite: cands.length - agreeN, total: cands.length };
     } catch (_) { planNote = 'Levels could not be calculated.'; }
   }
 
@@ -220,7 +224,12 @@ export function buildStaged(tfData, tfs, entryTfIn, opts = {}) {
   g('Entry timeframe: under 30% of the methods against', !!want && eShareOpp < 0.3);
   g('Entry / SL / TP exist and TP1 pays 1:1.5 after fees', !!plan && plan.rr1 >= 1.5);
   g('Price still fits the entry (not chasing, not past the stop)', !!plan && PLAN_TIER_RANK[plan.tier] >= 2);
-  if (opts.forecastLean) { const fl = opts.forecastLean; g(`Forecast (${fl}) is not against the ${direction || 'trade'}`, !!want && !((want === 'Bullish' && fl === 'Bearish lean') || (want === 'Bearish' && fl === 'Bullish lean'))); }
+  // v2.34: more of the entry-timeframe method plans must agree than disagree, and the theory plans must not lean the other way.
+  g(`Entry plans on ${entryTf} (SMC / ICT / Fibonacci / Forecast): more agree than point the other way`, !!contested && contested.total > 0 && contested.agree > contested.opposite);
+  if (theories) g('Theory plans: no more against than with the trade', theories.opposite <= theories.same);
+  // v2.34: a Forecast that has NO lean (ranging / 50-50) also blocks ENTER. Before, only a Forecast pointing the other way did,
+  // so Smart Entry could say ENTER while the Forecast card said WAIT.
+  if (opts.forecastLean) { const fl = opts.forecastLean; g(`Forecast (${fl}) leans the same way as the ${direction || 'trade'}`, !!want && ((want === 'Bullish' && fl === 'Bullish lean') || (want === 'Bearish' && fl === 'Bearish lean'))); }
   g(opts.eventNear && opts.eventNear.name ? `No high-impact news close (${opts.eventNear.name} is near)` : 'No high-impact news (FOMC / CPI) close', !opts.eventNear);
 
   const passed = gates.filter(x => x.ok).length;
@@ -250,7 +259,7 @@ export function buildStaged(tfData, tfs, entryTfIn, opts = {}) {
     score: total, strength, confidence: Math.round(Math.min(100, Math.abs(total) * 100 / 0.7)),
     forecastLean: opts.forecastLean || null,
     gates, passed, total_gates: gates.length, price, sr, srEntry, votes, entryBull: eBull, entryBear: eBear,
-    plan, planNote, agreeing, confluence, theories, allPlans, hasHtf, used
+    plan, planNote, agreeing, confluence, theories, allPlans, contested, hasHtf, used
   };
 }
 
