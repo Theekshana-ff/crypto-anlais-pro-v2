@@ -1,5 +1,7 @@
 # CryptoAnlais Pro v2.36.0
 
+> Re-issue note: the first v2.36.0 zip had a bug (layer buttons crashed the click handler, so On/Off did nothing). Fixed here and tested in a real browser (Chromium): All / SMC / OB / FVG / LQ / BOS toggles change the chart. Also added: auto-refresh fallback when the WebSocket is blocked (`● LIVE (poll)`), a port-443 WebSocket endpoint (and the CSP entry for it), stricter FVG filter (only unfilled gaps).
+
 ## v2.36.0: Multi-Timeframe charts: live candle, per-method on/off, closed-candle entry
 - **Live candle** on every timeframe chart (Binance WebSocket per timeframe). The forming candle moves tick by tick (dotted outline), a `Live <price>` line follows it and each card shows `● LIVE` and a `⏱` countdown to the candle close.
 - **Entry / SL / TP use CLOSED candles only.** The live candle is drawn but never fed into the analysis, the plan or the forecast, so the entry no longer jumps while a candle is forming. When a candle closes the page re-analyses itself (fresh klines, with retry if the exchange is a few seconds late).
