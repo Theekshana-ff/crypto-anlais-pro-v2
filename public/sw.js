@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.36.1-live2';
+const CACHE_NAME = 'cryptoanlais-v2.37.0-smctd';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -16,6 +16,7 @@ const STATIC_ASSETS = [
   '/js/indicators.js',
   '/js/mtf.js',
   '/js/mtfpro.js',
+  '/js/smctd.js',
   '/js/mtfx.js',
   '/js/mtfview.js',
   '/js/intelligence.js',
