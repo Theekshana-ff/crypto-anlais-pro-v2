@@ -23,3 +23,4 @@
 #mp .mp-lay button.part{border-color:var(--blue);background:transparent;border-style:dashed}
 .mp-lv{color:#26a69a;font-weight:600;font-size:11px}.mp-lv.off{color:var(--text-muted)}.mp-cd{color:var(--text-muted);font-size:12px;font-weight:400}
 #mp canvas{touch-action:pan-y;cursor:grab}
+#mp{overflow-x:hidden}#mp canvas{max-width:100%;display:block}
