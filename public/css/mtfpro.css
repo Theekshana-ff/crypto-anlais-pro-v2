@@ -18,3 +18,8 @@
 
 #mp-risk input{width:110px;padding:8px;border:1px solid var(--border);border-radius:8px;background:transparent;color:inherit;font-size:15px}#mp-risk label{display:flex;flex-direction:column;gap:4px;font-size:13px}.mp-dim{font-size:12px;opacity:.7}
 #mp .mp-row button.on{background:#378add;color:#fff;border-color:#378add}
+
+#mp .mp-lay{margin:4px 0;gap:6px}#mp .mp-lay button{min-height:34px;padding:4px 10px;font-size:13px;border-radius:10px}
+#mp .mp-lay button.part{border-color:var(--blue);background:transparent;border-style:dashed}
+.mp-lv{color:#26a69a;font-weight:600;font-size:11px}.mp-lv.off{color:var(--text-muted)}.mp-cd{color:var(--text-muted);font-size:12px;font-weight:400}
+#mp canvas{touch-action:pan-y;cursor:grab}
