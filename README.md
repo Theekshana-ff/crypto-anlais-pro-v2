@@ -1,3 +1,13 @@
+# CryptoAnlais Pro v2.36.0
+
+## v2.36.0: Multi-Timeframe charts: live candle, per-method on/off, closed-candle entry
+- **Live candle** on every timeframe chart (Binance WebSocket per timeframe). The forming candle moves tick by tick (dotted outline), a `Live <price>` line follows it and each card shows `● LIVE` and a `⏱` countdown to the candle close.
+- **Entry / SL / TP use CLOSED candles only.** The live candle is drawn but never fed into the analysis, the plan or the forecast, so the entry no longer jumps while a candle is forming. When a candle closes the page re-analyses itself (fresh klines, with retry if the exchange is a few seconds late).
+- **Layer buttons on every chart**: `All`, `SMC` (OB, FVG, LQ, BOS/CHoCH), `MSNR`, `S/D`, `EMA`, `Channel`. Tap a group to switch all of its parts, tap a small button (OB, FVG, LQ, BOS/CHoCH) for one part. Dashed border = some parts on. Saved per timeframe.
+- New real **FVG zones** (last 5 unfilled gaps); short-side OB is now red (it was green).
+- Fixes: price labels at the right edge no longer overlap (High/Sweep, Low/CHoCH); plan labels and structure labels share one collision-free column; the coin box accepts only letters/numbers; drag to move the chart; the page no longer re-renders every minute while the live stream is connected (no flicker, no lost scroll).
+- Files: `public/js/mtfpro.js`, `public/js/api.js` (`fetchCandles(..., { fresh })`, `liveCandle`), `public/css/mtfpro.css`, `tests/mtfpro-test.mjs` (144 draws, no NaN, in `npm test`).
+
 # CryptoAnlais Pro v2.35.0
 
 ## v2.35.0: Multi-Timeframe chart and Entry cards, 10+ upgrades
