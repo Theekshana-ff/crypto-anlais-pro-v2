@@ -241,7 +241,7 @@ function generateSimulatedCandles(pair, tf, count = 250) {
 }
 
 // Fetch CLOSED candles (drops the currently forming last live candle for Closed Candle Rule)
-export async function fetchCandles(pair, tf = '4H', limit = 250) {
+export async function fetchCandles(pair, tf = '4H', limit = 250, opts = null) {
   const cleanPair = String(pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!SYMBOL_REGEX.test(cleanPair)) {
     return {
@@ -272,12 +272,12 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
   const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 250, 50), 1000);
   const cacheKey = `${cleanPair}_${interval}_${safeLimit}`;
   const cached = klineCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 20000) {
+  if (!(opts && opts.fresh) && cached && Date.now() - cached.ts < 20000) {
     return cached;
   }
 
   const urls = [
-    `/api/klines?symbol=${cleanPair}&interval=${interval}&limit=${safeLimit}`,
+    `/api/klines?symbol=${cleanPair}&interval=${interval}&limit=${safeLimit}${opts && opts.fresh ? '&_=' + Date.now() : ''}`,
     `https://data-api.binance.vision/api/v3/klines?symbol=${cleanPair}&interval=${interval}&limit=${safeLimit}`,
     `https://api.binance.com/api/v3/klines?symbol=${cleanPair}&interval=${interval}&limit=${safeLimit}`
   ];
@@ -321,6 +321,7 @@ export async function fetchCandles(pair, tf = '4H', limit = 250) {
           };
           const result = {
             candles: closed,
+            liveCandle: { ...liveCandle },
             livePrice: liveCandle.close,
             isLive: true,
             isStale: closedAudit.isStale,
