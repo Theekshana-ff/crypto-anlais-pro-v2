@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.34.0';
+const CACHE_NAME = 'cryptoanlais-v2.34.0-mp4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -14,6 +14,8 @@ const STATIC_ASSETS = [
   '/js/coins.js',
   '/js/indicators.js',
   '/js/mtf.js',
+  '/js/mtfpro.js',
+  '/js/mtfx.js',
   '/js/intelligence.js',
   '/js/backtest.js',
   '/js/charts.js',
