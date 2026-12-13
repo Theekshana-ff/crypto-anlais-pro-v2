@@ -1,0 +1,111 @@
+import { fetchCandles } from './api.js';
+import { extras, flow, ahead, channel } from './mtfx.js';
+import { buildMTFForecast } from './forecast.js';
+const TFS=['5m','15m','30m','1H','4H','1D','1W'];
+const PRESETS={'Scalp':['1H','15m','5m'],'Day (නිර්දේශිත)':['4H','1H','15m'],'Swing':['1D','4H','1H']};
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const S={sym:'',tfs:load('mp_tfs',['4H','1H','15m']),custom:load('mp_custom',{}),tickers:[],picks:null,ew:false,run:0,views:{},app:''};
+const f=n=>n==null?'-':Number(n).toPrecision(5);
+const ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map(v=>e=v*k+e*(1-k))};
+function rsi(c,n=14){let g=0,l=0;for(let i=1;i<c.length;i++){const d=c[i]-c[i-1],m=Math.min(i,n);g+=(Math.max(d,0)-g)/m;l+=(Math.max(-d,0)-l)/m}return 100-100/(1+g/(l||1e-9))}
+async function candles(sym,tf){const r=await fetchCandles(sym,tf,300);const c=(r.candles||[]).filter(x=>!x.closeTime||x.closeTime<Date.now());if(c.length<60||r.isStale||r.isLive===false||r.dataSource==='simulated'||r.dataQuality?.valid===false)throw Error(tf+' data නැහැ');c.live=r.livePrice||c.at(-1).close;return c}
+
+function analyze(c,dir){
+ const n=c.length,cl=c.map(x=>x.close),e20=ema(cl,20),e50=ema(cl,50),e200=ema(cl,200),last=c[n-1];
+ const atr=c.slice(-14).reduce((s,x)=>s+x.high-x.low,0)/14;
+ const H=[],L=[];for(let i=3;i<n-3;i++){const w=c.slice(i-3,i+4);if(c[i].high===Math.max(...w.map(x=>x.high)))H.push({i,p:c[i].high});if(c[i].low===Math.min(...w.map(x=>x.low)))L.push({i,p:c[i].low})}
+ const [h1,h2]=H.slice(-2),[l1,l2]=L.slice(-2);
+ const st=h2&&l2?(h2.p>h1.p&&l2.p>l1.p?1:h2.p<h1.p&&l2.p<l1.p?-1:0):0;
+ const side=last.close>e200[n-1]?1:-1,bias=st===side?st:0;
+ const d=dir||bias||side;
+ let zone=null;for(let i=n-5;i>n-150&&i>0;i--){const x=c[i];if((x.close-x.open)*d>=0||(c[i+3].close-x.high*(d>0)-x.low*(d<0))*d<atr)continue;if(c.slice(i+1).some(y=>d>0?y.close<x.low:y.close>x.high))continue;zone={i,lo:x.low,hi:x.high};break}
+ let fvg=false,touch=false,fresh=false;
+ if(zone){fvg=[1,2,3].some(k=>{const a=c[zone.i+k-1],b=c[zone.i+k+1];return b&&(d>0?b.low>a.high:b.high<a.low)});
+  const inz=y=>y.low<=zone.hi&&y.high>=zone.lo;touch=c.slice(-10).some(inz);
+  let visits=0,was=true;for(const y of c.slice(zone.i+4)){const z=inz(y);if(z&&!was)visits++;was=z}fresh=visits<=1}
+ const piv=d>0?L:H;let sweep=null;for(let i=n-30;i<n;i++){const p=piv.filter(q=>q.i<i-3).pop();if(p&&(d>0?c[i].low<p.p&&c[i].close>p.p:c[i].high>p.p&&c[i].close<p.p))sweep={i,p:d>0?c[i].low:c[i].high}}
+ const opp=d>0?H:L;let bos=null;const q=opp[opp.length-1];if(q){const j=c.findIndex((y,i)=>i>q.i&&(y.close-q.p)*d>0);if(j>=n-10)bos={i:j,p:q.p,type:st===d?'BOS':'CHoCH'}}
+ const a=c[n-2],body=Math.abs(last.close-last.open),wick=d>0?Math.min(last.open,last.close)-last.low:last.high-Math.max(last.open,last.close);
+ const engulf=(last.close-last.open)*d>0&&(a.close-a.open)*d<0&&body>Math.abs(a.close-a.open),pin=wick>body*2;
+ const vol=last.volume/(c.slice(-21,-1).reduce((s,x)=>s+x.volume,0)/20||1);
+ return{c,e20,e50,e200,H,L,atr,st,side,bias,d,zone,fvg,touch,fresh,sweep,bos,engulf,pin,vol,rsi:rsi(cl),last:last.close}
+}
+
+function plan(h,l){const d=h.d,z=l.zone,edge=z&&(d>0?z.hi:z.lo),limit=!!z&&(l.last-edge)*d>0,e=limit?edge:l.last,base=[l.sweep?.p,l.zone&&(d>0?l.zone.lo:l.zone.hi)].filter(v=>v!=null&&(e-v)*d>0);
+ if(!base.length)return null;const sl=(d>0?Math.min(...base):Math.max(...base))-d*l.atr*.2,r=Math.abs(e-sl);
+ const lv=(d>0?h.H:h.L).map(x=>x.p).filter(p=>(p-e)*d>0).sort((a,b)=>(a-b)*d);
+ return{limit,e,sl,tp1:e+d*2*r,tp2:lv.find(p=>(p-e)*d>=2*r),rr:lv.length?Math.abs(lv[0]-e)/r:null}}
+
+function draw(cv,a,v,p){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.getContext('2d'),n=a.c.length;
+ const end=n-v.off,s=Math.max(0,end-v.n),w=a.c.slice(s,end),pw=W-110,slots=v.n+(v.off?0:8);
+ let lo=Math.min(...w.map(x=>x.low)),hi=Math.max(...w.map(x=>x.high));
+ if(p){lo=Math.min(lo,p.down.e);hi=Math.max(hi,p.up.e)}
+ const pad=(hi-lo)*.06;lo-=pad;hi+=pad;const Y=q=>H-(q-lo)/(hi-lo)*H;const X=i=>(i-s+.5)*pw/slots;g.font='20px sans-serif';
+ if(a.zone){g.fillStyle='rgba(38,166,154,.18)';const x=Math.max(0,X(a.zone.i));g.fillRect(x,Y(a.zone.hi),pw-x,Y(a.zone.lo)-Y(a.zone.hi));g.fillStyle='#26a69a';g.fillText(a.fvg?'OB+FVG':'OB',x+4,Y(a.zone.hi)-4)}
+ w.forEach((k,j)=>{const x=X(s+j),col=k.close>=k.open?'#26a69a':'#ef5350';g.fillStyle=col;g.fillRect(x-1,Y(k.high),2,Y(k.low)-Y(k.high));const bw=pw/v.n*.65;g.fillRect(x-bw/2,Y(Math.max(k.open,k.close)),bw,Math.max(2,Math.abs(Y(k.open)-Y(k.close))))});
+ [[a.e20,'#42a5f5'],[a.e50,'#ffa726'],[a.e200,'#ab47bc']].forEach(([m,col])=>{g.strokeStyle=col;g.lineWidth=2;g.beginPath();w.forEach((_,j)=>g[j?'lineTo':'moveTo'](X(s+j),Y(m[s+j])));g.stroke()});
+ const line=(q,col,t)=>{if(q==null||q<lo||q>hi)return;g.strokeStyle=g.fillStyle=col;g.setLineDash([8,6]);g.beginPath();g.moveTo(0,Y(q));g.lineTo(pw,Y(q));g.stroke();g.setLineDash([]);g.fillText(t,pw+4,Y(q)+6)};
+ line(a.H.at(-1)?.p,'#888','High');line(a.L.at(-1)?.p,'#888','Low');
+ a.x.levels.forEach(l=>line(l.p,'#8d99ae',l.t));if(a.x.sd){g.fillStyle='rgba(255,167,38,.15)';g.fillRect(Math.max(0,X(a.x.sd.i)),Y(a.x.sd.hi),pw-Math.max(0,X(a.x.sd.i)),Y(a.x.sd.lo)-Y(a.x.sd.hi))}
+ if(a.bos)line(a.bos.p,'#fdd835',a.bos.type);if(a.sweep)line(a.sweep.p,'#ff7043','Sweep');
+ if(!v.off){const ch=channel(a);g.strokeStyle='#29b6f6';g.lineWidth=2;[ch.hi,0,ch.lo].forEach(o=>{g.setLineDash(o?[]:[4,6]);g.beginPath();g.moveTo(X(ch.start),Y(ch.at(0)+o));g.lineTo(X(n+5),Y(ch.at(ch.n+5)+o));g.stroke()});g.setLineDash([])}
+ if(p){line(p.up.e,'#26a69a','Buy↑');line(p.down.e,'#ef5350','Sell↓');if(p.pull)line(p.pull.e,'#42a5f5','Limit')}}
+
+const word=d=>d>0?'Long ↑':d<0?'Short ↓':'Skip';
+function describe(a,i,N,tf){const out=[`Trend: EMA200 ට ${a.side>0?'උඩින්':'යටින්'}, structure ${a.st>0?'HH/HL':a.st<0?'LH/LL':'පැහැදිලි නැහැ'}. RSI ${a.rsi.toFixed(0)}, volume ${a.vol.toFixed(1)}x`,
+ a.zone?`${word(a.d)} zone (OB${a.fvg?' + FVG':''}): ${f(a.zone.lo)} – ${f(a.zone.hi)}, ${a.fresh?'fresh':'කලින් touch වෙලා'}. Price ${a.touch?'zone එකට ආවා':'තවම ආවේ නැහැ, බලා ඉන්න'}`:'ගැළපෙන OB zone එකක් නැහැ',
+ `Liquidity sweep: ${a.sweep?'වුණා '+f(a.sweep.p):'නැහැ'} · ${a.bos?a.bos.type+' වුණා '+f(a.bos.p):'CHoCH/BOS නැහැ'}`];
+ const x=a.x;out.push(`Elliott (ඇස්තමේන්තු): ${x.ew.text}`,`MSNR: ${x.levels.map(l=>l.t+' '+f(l.p)).join(', ')||'fresh level නැහැ'}`,`${a.d>0?'Demand':'Supply'} zone: ${x.sd?f(x.sd.lo)+' – '+f(x.sd.hi)+(x.sd.fresh?' (fresh)':''):'නැහැ'} · Pattern: ${x.pats.join(', ')||'නැහැ'}`);
+ if(i===N-1)out.push(`Candle: ${a.engulf?'engulfing':a.pin?'rejection wick':'confirmation නැහැ'}`);
+ return{role:i===0?'දිශාව + zone':i===N-1?'Entry':'POI refine',out}}
+
+async function analyse(root,quiet){const id=++S.run,box=root.querySelector('#mp-out'),sym=S.sym,tfs=S.tfs;if(!quiet)box.textContent=`${sym} analyze කරනවා…`;
+ try{const [data,fl]=await Promise.all([Promise.all(tfs.map(t=>candles(sym,t))),flow(sym,tfs.at(-1))]);if(id!==S.run)return;
+ const h=analyze(data[0]),d=h.bias||h.side,as=data.map((c,i)=>i?analyze(c,d):h),l=as.at(-1),mid=as[Math.max(0,as.length-2)],px=data.at(-1).live,sc=ahead(l,h,px),fc=buildMTFForecast(Object.fromEntries(tfs.map((t,i)=>[t,{candles:data[i],isLive:true,dataQuality:{valid:true}}])),tfs,tfs.at(-1));
+ const lean=fc.ok?(fc.overall.lean.startsWith('Bull')?1:fc.overall.lean.startsWith('Bear')?-1:0):0,dir=lean&&lean===h.bias?lean:0,main=dir?(sc.pull||(dir>0?sc.up:sc.down)):null;
+ as.forEach(a=>a.x=extras(a));const inside=z=>z&&data[0].slice(-10).some(y=>y.low<=z.hi&&y.high>=z.lo);
+ const keyHit=(h.touch&&h.fresh)||(h.x.sd?.fresh&&inside(h.x.sd))||h.x.levels.some(v=>inside({lo:v.p,hi:v.p}));
+ const chk=[[h.bias!==0,'HTF bias පැහැදිලියි (EMA200 + structure)',1],[S.ew||h.x.ew.good,'Elliott count bias එකට ගැළපෙනවා'],[keyHit,'Price fresh Key/MSNR/Supply-Demand zone එකක',1],[mid.zone&&h.zone&&mid.zone.lo<=h.zone.hi&&mid.zone.hi>=h.zone.lo,'Setup OB/FVG zone එක තුළ'],[!!(mid.sweep||l.sweep),'Liquidity sweep'],[l.bos&&h.touch,'LTF CHoCH/BOS',1],[(l.engulf||l.pin)&&l.vol>=1.5,'Candle + volume confirmation',1],[main&&main.rr>=2,'R:R අවම 1:2 (ළඟම HTF level එකට)']];
+ const score=chk.filter(x=>x[0]).length,go=score>=6&&chk.every(x=>!x[2]||x[0]);
+ const row=(t,x)=>`<p><b>${t}</b> ${x.d>0?'Long':'Short'} · ${x.type}<br>Entry ${f(x.e)} · SL ${f(x.sl)} · TP1 ${f(x.tp1)} · TP2 ${f(x.tp2)}</p>`;
+ const eta=t=>{const m={'5m':5,'15m':15,'30m':30,'1H':60,'4H':240,'1D':1440,'1W':10080}[t]*6;return m<120?m+' min':m<2880?m/60+' h':m/1440+' days'};
+ const future=`<div class="mp-card"><h3>Forecast: ${dir>0?'උඩට යන්න බර ↑':dir<0?'පහළට යන්න බර ↓':'පැහැදිලි දිශාවක් නැහැ, බලා ඉන්න'}</h3><p>දැන් price ${f(px)}${fc.ok?` · engine: ${fc.overall.lean}, up odds ${Math.round(fc.overall.upProb*100)}%, confidence ${fc.overall.confidence}`:' · forecast engine data මදි'}</p>${as.map((a,i)=>{const ch=channel(a),e=ch.at(ch.n+5);return`<p>${tfs[i]} channel, ඊළඟ ${eta(tfs[i])}: ${f(e+ch.lo)} – ${f(e+ch.hi)} (${ch.slope>0?'ඉහළට':'පහළට'} බෑවුම)${px>e+ch.hi?' · price channel එකට උඩින්':px<e+ch.lo?' · price channel එකට යටින්':''}</p>`}).join('')}${main?row('ප්‍රධාන plan:',main):''}${row('උඩට ගියොත්:',sc.up)}${row('පහළට ගියොත්:',sc.down)}<p>Price entry level එකට එනකම් trade නැහැ. Channel එක ඇස්තමේන්තුවක් විතරයි.</p></div>`;
+ box.innerHTML=future+`<p>Update වුණේ ${new Date().toLocaleTimeString()} (තත්පර 60කට වරක්)</p><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
+ as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role}</h3><canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
+ const cvs=box.querySelectorAll('canvas');const views=tfs.map(t=>S.views[sym+t]||=({n:80,off:0}));
+ const paint=i=>draw(cvs[i],as[i],views[i],i===as.length-1?sc:null);
+ as.forEach((_,i)=>paint(i));
+ box.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.dataset.c,v=views[i],len=as[i].c.length,k=b.dataset.a;
+  if(k==='x'){v.n=80;v.off=0}if(k==='i')v.n=Math.max(30,v.n-20);if(k==='o')v.n=Math.min(len,v.n+20);if(k==='l')v.off+=15;if(k==='r')v.off-=15;v.off=Math.max(0,Math.min(v.off,len-v.n));paint(i)};
+ box.querySelector('#mp-ew').onchange=e=>{S.ew=e.target.checked;analyse(root)};
+ }catch(e){if(id!==S.run)return;const m='Live data ගන්න බැරි වුණා: '+e.message+'. Analyze ඔබලා නැවත උත්සාහ කරන්න.';if(quiet){box.onclick=null;box.textContent=m+' (පරණ signal එක අයින් කළා)'}else box.textContent=m}}
+
+const logo=s=>`<img src="https://assets.coincap.io/assets/icons/${s.replace('USDT','').toLowerCase()}@2x.png" width="20" height="20" alt="">`;
+async function screen(root){const el=root.querySelector('#mp-picks');el.textContent='Screen කරනවා…';
+ const top=S.tickers.slice(0,40).filter(t=>{const c=Math.abs(+t.priceChangePercent);return c>=3&&c<=15});const found=[];
+ for(const t of top){try{const a=analyze(await candles(t.symbol,'4H')),d=+t.priceChangePercent>0?1:-1,e50=a.e50.at(-1),e200=a.e200.at(-1);
+  if((a.last-e50)*d>0&&(a.last-e200)*d>0&&a.vol>=1.5&&(d>0?a.rsi>=50&&a.rsi<=70:a.rsi>=30&&a.rsi<=50)&&a.st===d){const o=(await flow(t.symbol,'4H')).oi;if(o==null||o>0)found.push({s:t.symbol,d})}}catch{}
+  if(found.length>=5)break}
+ S.picks=found;picks(root)}
+function picks(root){const el=root.querySelector('#mp-picks');if(S.picks)el.innerHTML=S.picks.length?S.picks.map(x=>`<button data-s="${x.s}">${logo(x.s)} ${x.s.replace('USDT','')} ${x.d>0?'↑':'↓'}</button>`).join(''):'දැන් filter එකට ගැළපෙන coin නැහැ.'}
+
+export function mountMtfPro(app,symbol){if(symbol&&symbol!==S.app){S.app=S.sym=symbol;app.querySelector('#mp')?.remove()}if(app.querySelector('#mp'))return;S.sym=S.sym||'BTCUSDT';
+ const all={...PRESETS,...S.custom};
+ app.innerHTML=`<div id="mp"><style>#mp{padding:8px}.mp-card{border:1px solid #8884;border-radius:10px;padding:10px;margin:8px 0}#mp canvas{width:100%;height:260px}.mp-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}#mp button,#mp input,#mp select{padding:8px 12px;border-radius:8px}#mp button.on{outline:2px solid #26a69a}.mp-zoom{text-align:center;opacity:.6}</style>
+ <div class="mp-row"><input id="mp-q" list="mp-list" placeholder="Coin search (BTC)"><datalist id="mp-list"></datalist><button id="mp-go">Analyze</button><button id="mp-scr">Auto screen</button></div><div id="mp-picks" class="mp-row"></div>
+ <div class="mp-row">${Object.entries(all).map(([n,t])=>`<button data-p="${n}" class="${t.join()===S.tfs.join()?'on':''}">${n}: ${t.join(' → ')}</button>`).join('')}</div>
+ <details><summary>Custom timeframes (2–4)</summary><div class="mp-row">${TFS.map(t=>`<label><input type="checkbox" value="${t}">${t}</label>`).join('')}<input id="mp-name" placeholder="Preset නම"><button id="mp-add">Add</button><button id="mp-del">Custom presets මකන්න</button></div></details><div id="mp-out"></div></div>`;
+ const root=app.querySelector('#mp'),q=root.querySelector('#mp-q');q.value=S.sym;
+ root.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true);
+ const timer=setInterval(()=>{if(!root.isConnected)clearInterval(timer);else if(!document.hidden)analyse(root,true)},60000);
+ const go=s=>{s=s.toUpperCase().trim();if(!s)return;S.sym=s.endsWith('USDT')?s:s+'USDT';S.ew=false;q.value=S.sym;analyse(root)};
+ const redraw=()=>{app.innerHTML='';mountMtfPro(app)};
+ root.querySelector('#mp-go').onclick=()=>go(q.value);q.onkeydown=e=>{if(e.key==='Enter')go(q.value)};
+ const del=root.querySelector('#mp-del');del.hidden=!Object.keys(S.custom).length;del.onclick=()=>{S.custom={};S.tfs=PRESETS['Day (නිර්දේශිත)'];save('mp_custom',{});save('mp_tfs',S.tfs);redraw()};
+ root.querySelector('#mp-scr').onclick=()=>screen(root);
+ root.querySelector('#mp-picks').onclick=e=>{const b=e.target.closest('[data-s]');if(b)go(b.dataset.s)};
+ root.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.tfs=all[b.dataset.p];save('mp_tfs',S.tfs);redraw()});
+ root.querySelector('#mp-add').onclick=()=>{const t=[...root.querySelectorAll('details input:checked')].map(x=>x.value).reverse();if(t.length<2||t.length>4)return;const n=(root.querySelector('#mp-name').value||t.join('/')).replace(/[<>"&]/g,'');S.custom[n]=t;S.tfs=t;save('mp_custom',S.custom);save('mp_tfs',t);redraw()};
+ fetch('/api/tickers').then(r=>r.json()).then(j=>{S.tickers=j.filter(t=>!/^(USDC|FDUSD|TUSD|USDP|EUR|DAI)USDT$/.test(t.symbol)).sort((a,b)=>b.quoteVolume-a.quoteVolume);root.querySelector('#mp-list').innerHTML=S.tickers.map(t=>`<option value="${t.symbol}">`).join('')}).catch(()=>{root.querySelector('#mp-picks').textContent='Coin list load වුණේ නැහැ.'});
+ picks(root);analyse(root)}

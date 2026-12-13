@@ -18,6 +18,7 @@ import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash, tfMinutes as tfMinutesOf
 } from './mtf.js';
+import { mountMtfPro } from './mtfpro.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
 import { forecastTheory, buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf, stabilizeSignal } from './forecast.js';
 import { eventNear } from './events.js';
@@ -589,8 +590,7 @@ async function loadMTF({ record = false } = {}) {
 
 async function loadAndRender() {
   if (state.route === 'mtf') {
-    const rec = state.mtfRecordNext; state.mtfRecordNext = false;
-    await loadMTF({ record: rec });
+    renderCurrentView();
     return;
   }
   if (state.route === 'scanner') {
@@ -787,6 +787,11 @@ function renderCurrentView() {
   }
 
   if (state.route === 'mtf') {
+    mountMtfPro(appEl, state.pair);
+    return;
+  }
+
+  if (false) {
     const md = state.mtfData && state.mtfData.pair === state.pair ? state.mtfData : null;
     const focus = resolveMtfFocus(md ? md.tfs : state.mtfTfs);
     let report = null;
