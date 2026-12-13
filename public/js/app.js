@@ -19,6 +19,7 @@ import {
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash, tfMinutes as tfMinutesOf
 } from './mtf.js';
 import { mountMtfPro } from './mtfpro.js';
+import { applyLayerPreset, clampView, attachMtfGestures, candleCountdown } from './mtfview.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
 import { forecastTheory, buildMTFForecast, buildForecastPlanSet, calcPositionSize, btcTrendOf, stabilizeSignal } from './forecast.js';
 import { eventNear } from './events.js';
@@ -47,7 +48,7 @@ function loadJsonLS(key, fallback) {
 }
 
 function loadMtfLayers() {
-  const base = { bos: true, choch: false, ob: false, fvg: false, ote: false, gp: false, fib: false, liq: false, forecast: false, fplan: true, plan: true };
+  const base = { bos: true, choch: false, ob: false, fvg: false, ote: false, gp: false, fib: false, liq: false, forecast: false, fplan: true, plan: true, vol: true, ema: false };
   for (const l of MTF_CHART_LAYERS) if (l.group === 'theory') base[l.id] = false;
   const saved = loadJsonLS('ca_mtf_layers_v2', null);
   if (saved && typeof saved === 'object') for (const k of Object.keys(base)) if (typeof saved[k] === 'boolean') base[k] = saved[k];
@@ -76,6 +77,8 @@ const state = {
   mtfEntry: null,      // v2.33: the timeframe the person wants to enter on (Smart Entry)
   mtfZoom: 64,
   mtfPan: 0,
+  mtfFs: false,        // v2.35: MTF chart full screen
+  mtfCdTimer: null,    // v2.35: candle countdown timer
   futures: null,
   btcCorr: null,
   btHtf: null,
@@ -753,6 +756,7 @@ function renderCurrentView() {
   const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
 
   if (state.route !== 'chart-analysis') destroyChartAnalysis();
+  if (state.route !== 'mtf') document.body.classList.remove('mtf-fs-lock');
   appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf' || state.route === 'chart-analysis');
 
   if (state.route === 'chart-analysis') {
@@ -819,10 +823,11 @@ function renderCurrentView() {
       coin, method: state.mtfMethod, matrix: md ? md.matrix : null, loading: !md, loadedAt: md ? md.loadedAt : null,
       tfs: state.mtfTfs, pending: state.mtfPending, focusTf: focus, report, planSets, planMethod: state.mtfPlanMethod, chartLayers: state.mtfLayers,
       history: state.mtfHistory, historyOpen: state.mtfHistoryOpen, forecast, aligned: state.alignScan,
-      staged, entryTf: resolveMtfEntry(md ? md.tfs : state.mtfTfs),
+      staged, entryTf: resolveMtfEntry(md ? md.tfs : state.mtfTfs), chartFs: state.mtfFs,
       coinsMeta: Object.fromEntries(coinCatalog.filter(c => c.live).map(c => [c.pair, { price: c.price, change: c.change }]))
     });
     bindViewEvents();
+    document.body.classList.toggle('mtf-fs-lock', !!state.mtfFs);
     const mtfCanvas = document.getElementById('mtf-chart');
     if (mtfCanvas) {
       const fc = md && md.tfData[focus];
@@ -839,10 +844,39 @@ function renderCurrentView() {
             const tid = 'theory-' + l.id.slice(3);
             try { const a = analyzeTheory(tid, fc.candles.slice(-300), { isLive: true, isStale: false }); if (a && a.ok) thList.push({ id: tid, ok: true, bias: a.bias, plan: a.plan, overlay: a.overlay }); } catch (_) { /* that theory is skipped */ }
           }
-          if (overlay) renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow, fcPlan, forecast && forecast.ok ? forecast.overall.signal : null, thList);
-          else renderHomeChart(mtfCanvas, fc.candles, state.mtfZoom, state.mtfPan);
           const mtfOhlc = document.getElementById('mtf-ohlc-bar');
-          if (mtfOhlc) attachChartInspector(mtfCanvas, fc.candles, state.mtfZoom, mtfOhlc, state.mtfPan);
+          if (overlay) {
+            // v2.35: the chart can be redrawn on its own (drag / pinch / crosshair) without rebuilding the whole page
+            let geo = null;
+            const sig = forecast && forecast.ok ? forecast.overall.signal : null;
+            const draw = () => {
+              const height = state.mtfFs ? Math.max(300, Math.min(900, window.innerHeight - 250)) : 330;
+              geo = renderMTFChart(mtfCanvas, fc.candles, overlay, state.mtfLayers, plan, state.mtfZoom, state.mtfPan, fcRow, fcPlan, sig, thList, { height });
+            };
+            draw();
+            attachMtfGestures(mtfCanvas, {
+              getGeo: () => geo,
+              getView: () => ({ zoom: state.mtfZoom, pan: state.mtfPan }),
+              setView: (z, p2) => { const v = clampView(fc.candles.length, z, p2); state.mtfZoom = v.zoom; state.mtfPan = v.pan; return v; },
+              redraw: draw,
+              ohlcEl: mtfOhlc
+            });
+            // v2.35: time left until the newest candle closes
+            if (state.mtfCdTimer) { clearInterval(state.mtfCdTimer); state.mtfCdTimer = null; }
+            const lastC = fc.candles[fc.candles.length - 1];
+            const tfMs = tfMinutesOf(focus) * 60000;
+            const tick = () => {
+              const el = document.getElementById('mtf-cd');
+              if (!el) { clearInterval(state.mtfCdTimer); state.mtfCdTimer = null; return; }
+              const t = candleCountdown(lastC.time, tfMs, Date.now());
+              el.textContent = t ? `⏱ ${t}` : '';
+            };
+            tick();
+            state.mtfCdTimer = setInterval(tick, 1000);
+          } else {
+            renderHomeChart(mtfCanvas, fc.candles, state.mtfZoom, state.mtfPan);
+            if (mtfOhlc) attachChartInspector(mtfCanvas, fc.candles, state.mtfZoom, mtfOhlc, state.mtfPan);
+          }
         });
       } else if (mtfCanvas.parentElement) {
         mtfCanvas.parentElement.style.display = 'none';
@@ -1181,6 +1215,31 @@ function bindViewEvents() {
     lsSet('ca_mtf_planmethod', m);
     keepScroll(renderCurrentView);
   }));
+  // v2.35: layer presets, full screen, copy plan
+  appEl.querySelectorAll('[data-mtf-layerpreset]').forEach(btn => btn.addEventListener('click', () => {
+    const next = applyLayerPreset(btn.dataset.mtfLayerpreset, state.mtfLayers);
+    if (!next) return;
+    state.mtfLayers = next;
+    lsSet('ca_mtf_layers_v2', JSON.stringify(next));
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-action="mtf-fullscreen"]').forEach(btn => btn.addEventListener('click', () => {
+    state.mtfFs = !state.mtfFs;
+    keepScroll(renderCurrentView);
+  }));
+  appEl.querySelectorAll('[data-mtf-copyplan]').forEach(btn => btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    let txt = '';
+    try { txt = decodeURIComponent(btn.dataset.mtfCopyplan || ''); } catch (_) { txt = ''; }
+    if (!txt) return;
+    try {
+      await navigator.clipboard.writeText(txt);
+    } catch (_) {
+      try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+      catch (_2) { showToast('Copy plan', 'Copy කරන්න බැරි වුණා.'); return; }
+    }
+    showToast('Copy plan', 'Plan එක copy වුණා. Notes / chat එකට paste කරන්න.');
+  }));
   appEl.querySelectorAll('[data-mtf-layer]').forEach(btn => btn.addEventListener('click', () => {
     const id = btn.dataset.mtfLayer;
     if (!MTF_CHART_LAYERS.some(l => l.id === id)) return;
@@ -1499,4 +1558,9 @@ init().catch((err) => {
 
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'tg-key') { try { localStorage.setItem('ca_tg_key', e.target.value.trim()); } catch (_) {} }
+});
+
+// v2.35: Esc closes the full-screen MTF chart
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.mtfFs && state.route === 'mtf') { state.mtfFs = false; renderCurrentView(); }
 });

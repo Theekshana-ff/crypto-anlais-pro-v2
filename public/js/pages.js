@@ -4,6 +4,7 @@ export { formatHeaderDateTime };
 import { eventWarning } from './events.js';
 import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_THEORY_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
 import { MTF_CHART_LAYERS } from './charts.js';
+import { LAYER_PRESETS, planCopyText, pctMove, fmtPctSigned } from './mtfview.js';
 import { THEORY_METHODS } from './theories.js';
 import { planStatus } from './forecast.js';
 import { STAGE_ROLES, methodLabel } from './staged.js';
@@ -1718,17 +1719,21 @@ function renderMTFResultsTable(summary, focusTf) {
     </section>`;
 }
 
-function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
+function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo, fs = false) {
   const ins = report && report.ok ? report.insights : [];
   const L = layers || {};
   const chipOf = (l) => `<button type="button" class="mtf-chip mtf-chip-sm ${L[l.id] ? 'active' : ''}" data-mtf-layer="${l.id}" aria-pressed="${!!L[l.id]}">${escapeHtml(l.label)}</button>`;
   const chips = MTF_CHART_LAYERS.map(chipOf).join('');
+  const presets = Object.entries(LAYER_PRESETS).map(([id, pr]) => `<button type="button" class="mtf-chip mtf-chip-sm" data-mtf-layerpreset="${id}">${escapeHtml(pr.label)}</button>`).join('');
   return `
-    <section class="card">
+    <section class="card mtf-chart-card ${fs ? 'mtf-fs' : ''}" id="mtf-chart-card">
       <div class="card-title-row">
         <div class="card-title">Market Chart (${escapeHtml(focusTf.toUpperCase())})</div>
+        <span class="mtf-cd" id="mtf-cd" title="Time until this candle closes"></span>
+        <button type="button" class="zoom-btn mtf-fs-btn" data-action="mtf-fullscreen" aria-pressed="${fs ? 'true' : 'false'}">${fs ? '✕ Close' : '⛶ Full screen'}</button>
         <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
       </div>
+      <div class="mtf-presets" role="group" aria-label="Chart layer presets"><span class="mtf-dim">Quick view</span>${presets}</div>
       <div class="mtf-chips mtf-layer-chips">${chips}</div>
       <div class="chart-toolbar">
         <span style="font-size:11px;color:var(--text-muted);">MTF Chart Zoom &amp; Pan</span>
@@ -1742,7 +1747,7 @@ function renderMTFChartAndInsights(report, focusTf, coin, layers, planInfo) {
       </div>
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="mtf-ohlc-bar"></div><canvas id="mtf-chart" class="chart-canvas"></canvas></div>
       <button type="button" class="alert-btn" data-action="mtf-share-chart" style="width:100%;margin-top:8px;">📷 Share Chart as Image</button>
-      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Auto-drawn from closed candles: BOS / CHoCH, order blocks, FVG, golden pocket, Fibonacci, liquidity, the 🔮 Forecast Entry · SL · F1-F3 and any of the 11 theories you switch on${planInfo ? `, and the ${escapeHtml(planInfo)} Entry · SL · TP` : ''}. Pick the method in the plan card to change the levels.</div>
+      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Drag the chart to move it, pinch (or Ctrl + wheel) to zoom, tap for a crosshair. Auto-drawn from closed candles: BOS / CHoCH, order blocks, FVG, golden pocket, Fibonacci, liquidity, the 🔮 Forecast Entry · SL · F1-F3 and any of the 11 theories you switch on${planInfo ? `, and the ${escapeHtml(planInfo)} Entry · SL · TP` : ''}. Pick the method in the plan card to change the levels.</div>
       ${report && !report.ok ? `<div class="info-note" style="margin:10px 0 0;"><span class="info-ico">!</span><span>${escapeHtml(focusTf)}: ${escapeHtml(report.reason)}</span></div>` : ''}
     </section>
     <section class="card">
@@ -1786,7 +1791,7 @@ function renderPlanLadder(p, price) {
     </div>`;
 }
 
-function renderPlanCard(p, focusTf, price) {
+function renderPlanCard(p, focusTf, price, pair = '') {
   const ui = PLAN_TIER_UI[p.tier] || PLAN_TIER_UI.none;
   const fp = (n) => (Number.isFinite(n) ? formatPrice(n) : '—');
   const tfLabel = escapeHtml(String(p.tf).toUpperCase());
@@ -1801,6 +1806,9 @@ function renderPlanCard(p, focusTf, price) {
   const biasTag = p.counterBias ? '<span class="plan-flag plan-flag-warn">Against MTF bias</span>'
     : (p.noBias ? '<span class="plan-flag plan-flag-gray">No MTF bias</span>' : '<span class="plan-flag plan-flag-ok">With MTF bias</span>');
   const tps = [['TP1', p.tp1, p.rr1], ['TP2', p.tp2, p.rr2], ['TP3', p.tp3, p.rr3]].filter(x => Number.isFinite(x[1]));
+  const entryRef = Number.isFinite(p.entryPrice) ? p.entryPrice : (p.entryLow + p.entryHigh) / 2;
+  const gainTxt = (v) => { const m = pctMove(entryRef, v, p.direction); return m == null ? '' : ` · ${fmtPctSigned(m)}`; };
+  const copyTxt = planCopyText(pair || '', p);
   return `
     <div role="button" tabindex="0" class="plan-card plan-${ui.cls} ${p.tf === focusTf ? 'focus' : ''}" data-mtf-focus="${escapeHtml(p.tf)}">
       <div class="plan-head">
@@ -1813,9 +1821,10 @@ function renderPlanCard(p, focusTf, price) {
       <div class="kv-list plan-kv">
         <div class="kv-row"><span>Entry · ${escapeHtml(p.entryType)}</span><b>${p.entryType === 'MARKET' ? fp(p.entryPrice) : `${fp(p.entryLow)} – ${fp(p.entryHigh)}`}</b></div>
         <div class="kv-row"><span>Stop Loss${Number.isFinite(p.slPct) ? ` (${p.slPct}%)` : ''}</span><b class="down">${fp(p.stopLoss)}</b></div>
-        ${tps.map(t => `<div class="kv-row"><span>${t[0]} · RR 1:${Number.isFinite(t[2]) ? t[2] : '—'}</span><b class="up">${fp(t[1])}</b></div>`).join('')}
+        ${tps.map(t => `<div class="kv-row"><span>${t[0]} · RR 1:${Number.isFinite(t[2]) ? t[2] : '—'}${gainTxt(t[1])}</span><b class="up">${fp(t[1])}</b></div>`).join('')}
       </div>
       <div class="plan-note">${escapeHtml(p.entrySource || '')}${p.distancePct != null && p.tier !== 'confirmed' ? ` · price is ${escapeHtml(String(p.distancePct))}% from the zone` : ''}</div>
+      ${copyTxt ? `<button type="button" class="plan-copy" data-mtf-copyplan="${encodeURIComponent(copyTxt)}">📋 Copy plan</button>` : ''}
       ${Array.isArray(p.checks) && p.checks.length ? `<details class="plan-checks"><summary>Checks</summary><ul>${p.checks.map(c => `<li class="${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'} ${escapeHtml(c.label)}</li>`).join('')}</ul></details>` : ''}
       ${p.tier === 'plan' && p.why && p.why.length ? `<ul class="mtf-plan-why">${p.why.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul><div class="plan-note">Not a signal yet. Wait for these conditions. Use a limit order at the zone, never chase.</div>` : ''}
     </div>`;
@@ -1883,7 +1892,7 @@ function renderMTFTradePlans(sets, method, focusTf, coin) {
       <div class="mtf-dim" style="font-size:12px;margin-top:6px;">${ready} of ${tp.plans.length} timeframes have a ready ${escapeHtml(mLabel)} setup. ${escapeHtml(how)} Every plan is checked again (SL on the loss side, targets beyond entry, TP1 ≥ 1:1 after fees).</div>
       ${bestBox}
       <div class="plan-grid">
-        ${tp.plans.slice().sort((a, b) => tfMinutesOf(b.tf) - tfMinutesOf(a.tf)).map(p => renderPlanCard(p, focusTf, price)).join('')}
+        ${tp.plans.slice().sort((a, b) => tfMinutesOf(b.tf) - tfMinutesOf(a.tf)).map(p => renderPlanCard(p, focusTf, price, coin && coin.base ? `${coin.base}/USDT` : '')).join('')}
       </div>
       <div class="card-title" style="margin-top:14px;font-size:13px;">Method × timeframe</div>
       ${renderPlanMethodMatrix(sets, sets[method] ? method : 'smc', focusTf)}
@@ -2393,7 +2402,7 @@ export function renderConsensusCard(cons) {
     </section>`;
 }
 
-export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false, forecast = null, aligned = null, staged = null, entryTf = null, coinsMeta = {} }) {
+export function renderMTFPage({ coin, method = 'all', matrix = null, loading = false, loadedAt = null, tfs = null, pending = null, focusTf = null, report = null, tradePlans = null, planSets = null, planMethod = 'smc', chartLayers = null, history = [], historyOpen = false, forecast = null, aligned = null, staged = null, entryTf = null, coinsMeta = {}, chartFs = false }) {
   const sets = planSets || (tradePlans ? { smc: tradePlans } : null);
   const meth = MTF_METHODS.find(m => m.id === method) || MTF_METHODS[0];
   const applied = (matrix && Array.isArray(matrix.tfs)) ? matrix.tfs : (Array.isArray(tfs) && tfs.length ? tfs : MTF_TIMEFRAMES);
@@ -2549,7 +2558,7 @@ export function renderMTFPage({ coin, method = 'all', matrix = null, loading = f
     ${renderMTFFinalCard(summary, meth, coin, loadedAt, n)}
     ${renderMTFForecastCard(forecast, coin, focus, (sets && sets.fc && Array.isArray(sets.fc.plans)) ? sets.fc.plans.find(p => p.tf === focus) : null, planMethod)}
     ${renderMTFResultsTable(summary, focus)}
-    ${renderMTFChartAndInsights(report, focus, coin, chartLayers, (PLAN_METHODS.find(m => m.id === planMethod) || PLAN_METHODS[0]).label)}
+    ${renderMTFChartAndInsights(report, focus, coin, chartLayers, (PLAN_METHODS.find(m => m.id === planMethod) || PLAN_METHODS[0]).label, chartFs)}
     ${renderMTFTradePlans(sets, planMethod, focus, coin)}
     ${renderMTFSummaryAndSuggestion(summary, report, focus, cons)}
     ${renderMTFHistory(history, historyOpen)}

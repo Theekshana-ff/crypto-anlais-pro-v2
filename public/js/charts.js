@@ -1,4 +1,5 @@
 import { formatPrice } from './coins.js';
+import { emaSeries, pctMove, fmtPctSigned } from './mtfview.js';
 
 function setupCanvas(canvas, heightPx = 220) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -856,6 +857,9 @@ export const MTF_CHART_LAYERS = [
   { id: 'forecast', label: '🔮 Forecast' },
   { id: 'fplan', label: '🔮 F·Entry · SL · F1-F3' },
   { id: 'plan', label: 'Entry · SL · TP' },
+  // v2.35: display aids
+  { id: 'vol', label: 'Volume' },
+  { id: 'ema', label: 'EMA 20/50' },
   // v2.31: the 11 market theories, each draws its own Entry / SL / TP and key levels on the chart
   { id: 'th-dow', label: 'Dow', group: 'theory', code: 'DOW', color: '#2563eb' },
   { id: 'th-wyckoff', label: 'Wyckoff', group: 'theory', code: 'WYCK', color: '#9333ea' },
@@ -870,10 +874,10 @@ export const MTF_CHART_LAYERS = [
   { id: 'th-orderflow', label: 'Order Flow', group: 'theory', code: 'OF', color: '#475569' }
 ];
 
-export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null, fcPlan = null, fcSignal = null, thList = null) {
-  const { ctx, w, h } = setupCanvas(canvas, 330);
+export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64, panOffset = 0, fcRow = null, fcPlan = null, fcSignal = null, thList = null, opts = {}) {
+  const { ctx, w, h } = setupCanvas(canvas, Math.max(260, Math.min(900, Number(opts && opts.height) || 330)));
   const vis = getVisibleSlice(candles, visCount, panOffset);
-  if (!vis.length || !ov) return;
+  if (!vis.length || !ov) return null;
   const total = candles.length;
   const count = Math.max(15, Math.min(total, visCount));
   const maxPan = Math.max(0, total - count);
@@ -928,6 +932,8 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
   const hline = (a, b, p, col, dash = [4, 3], width = 1) => { const y = yFor(p); if (y < pad.top - 1 || y > pad.top + plotH + 1) return null; drawDashedLine(ctx, a, y, b, y, col, dash, width); return y; };
 
   drawGrid(ctx, pad, plotW, plotH, 4);
+  // v2.35: price scale on the grid so levels can be read without guessing
+  for (let gi = 0; gi <= 4; gi++) text(formatPrice(hi - ((hi - lo) / 4) * gi), pad.left + 3, pad.top + (plotH / 4) * gi + (gi === 0 ? 10 : -3), '#94a3b8', 8.5, 600);
 
   // Right-edge tags (TP / SL / ENTRY / live price) never sit on top of each other: the live price owns its row, every other
   // tag is pushed up or down to the nearest free row. The dashed line itself always stays at the true price.
@@ -1024,7 +1030,37 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
   struct(ov.bos, 'BOS', L.bos);
   struct(ov.choch, 'CHoCH', L.choch);
 
+  // v2.35: volume bars (bottom 16% of the chart)
+  if (L.vol) {
+    const vols = vis.map(c => Number(c.volume) || 0);
+    const vmax = Math.max(0, ...vols);
+    if (vmax > 0) {
+      const vh = plotH * 0.16;
+      vis.forEach((c, i) => { const bh = Math.max(1, (vols[i] / vmax) * vh); ctx.fillStyle = c.close >= c.open ? 'rgba(22,163,74,0.28)' : 'rgba(220,38,38,0.28)'; ctx.fillRect(xFor(i) - cw / 2, pad.top + plotH - bh, cw, bh); });
+    }
+  }
+
   drawCandles(ctx, vis, xFor, yFor, cw);
+
+  // v2.35: EMA 20 / 50 (computed on all loaded candles, drawn on the visible part)
+  if (L.ema) {
+    const closes = candles.map(c => c.close);
+    for (const [n, col] of [[20, '#f59e0b'], [50, '#6366f1']]) {
+      const series = emaSeries(closes, n);
+      ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.setLineDash([]); ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < vis.length; i++) {
+        const v = series[baseAbs + i];
+        if (!Number.isFinite(v)) { started = false; continue; }
+        const x = xFor(i), y = yFor(v);
+        if (y < pad.top - 40 || y > pad.top + plotH + 40) { started = false; continue; }
+        if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; }
+      }
+      ctx.stroke();
+    }
+    text('EMA20', pad.left + 4, pad.top + plotH - 16, '#d97706', 9, 800);
+    text('EMA50', pad.left + 42, pad.top + plotH - 16, '#4f46e5', 9, 800);
+  }
 
   // sweeps
   if (L.liq) {
@@ -1085,12 +1121,14 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       { p: fcPlan.tp2, t: 'F2', c: '#15803d' },
       { p: fcPlan.tp3, t: 'F3', c: '#15803d' }
     ].filter(x => Number.isFinite(x.p));
+    const fEntry = Number.isFinite(fcPlan.entryPrice) ? fcPlan.entryPrice : (fcPlan.entryLow + fcPlan.entryHigh) / 2;
     for (const ln of lad) {
       const yRaw = yFor(ln.p);
       if (yRaw < pad.top || yRaw > pad.top + plotH) continue;
       drawDashedLine(ctx, xs, yRaw, right, yRaw, ln.c, ln.t === 'F·ENTRY' ? [] : [5, 3], 1.3);
       drawPriceTag(ctx, right + 2, tagSlot(yRaw), ln.t, ln.c);
-      text(formatPrice(ln.p), xs + 3, yRaw - 3, ln.c, 9, 700);
+      const fm = ln.t === 'F·ENTRY' ? null : pctMove(fEntry, ln.p, fcPlan.direction);
+      text(`${formatPrice(ln.p)}${fm != null ? ` · ${fmtPctSigned(fm)}` : ''}`, xs + 3, yRaw - 3, ln.c, 9, 700);
     }
     text(`Forecast plan ${long ? '▲ LONG' : '▼ SHORT'} · LIMIT`, right - 4, pad.top + plotH - 6, long ? '#15803d' : '#b91c1c', 9.5, 800, 'right');
   }
@@ -1116,12 +1154,15 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     }
     const yE1 = clampY(yFor(plan.entryHigh)), yE2 = clampY(yFor(plan.entryLow));
     ctx.fillStyle = 'rgba(37,99,235,0.18)'; ctx.fillRect(pad.left, yE1, plotW, Math.max(3, yE2 - yE1));
+    // v2.35: every level shows its % move from the entry (SL = loss, TP = gain) and the TP's Risk : Reward
+    const pt = (v) => { const m = pctMove(entryMid, v, plan.direction); return m == null ? '' : fmtPctSigned(m); };
+    const rrOf = (r) => (Number.isFinite(r) ? ` · 1:${r}` : '');
     const lines = [
-      { p: plan.stopLoss, t: 'SL', c: '#dc2626' },
-      { p: entryMid, t: 'ENTRY', c: '#2563eb' },
-      { p: plan.tp1, t: 'TP1', c: '#15803d' },
-      { p: plan.tp2, t: 'TP2', c: '#15803d' },
-      { p: plan.tp3, t: 'TP3', c: '#15803d' }
+      { p: plan.stopLoss, t: 'SL', c: '#dc2626', x: pt(plan.stopLoss) },
+      { p: entryMid, t: 'ENTRY', c: '#2563eb', x: '' },
+      { p: plan.tp1, t: 'TP1', c: '#15803d', x: `${pt(plan.tp1)}${rrOf(plan.rr1)}` },
+      { p: plan.tp2, t: 'TP2', c: '#15803d', x: `${pt(plan.tp2)}${rrOf(plan.rr2)}` },
+      { p: plan.tp3, t: 'TP3', c: '#15803d', x: `${pt(plan.tp3)}${rrOf(plan.rr3)}` }
     ].filter(x => Number.isFinite(x.p));
     const off = [];
     for (const ln of lines) {
@@ -1129,12 +1170,12 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       if (yRaw < pad.top || yRaw > pad.top + plotH) { off.push({ ...ln, up: yRaw < pad.top }); continue; }
       drawDashedLine(ctx, pad.left, yRaw, right, yRaw, ln.c, ln.t === 'ENTRY' ? [] : [6, 3], 1.4);
       drawPriceTag(ctx, right + 2, tagSlot(yRaw), ln.t, ln.c);
-      text(formatPrice(ln.p), pad.left + 4, yRaw - 3, ln.c, 9.5, 700);
+      text(`${formatPrice(ln.p)}${ln.x ? ` · ${ln.x}` : ''}`, pad.left + 4, yRaw - 3, ln.c, 9.5, 700);
     }
     // targets / stop outside the visible price range: listed in the corner instead of stacked on the edge
     const offUp = off.filter(x => x.up), offDn = off.filter(x => !x.up);
-    if (offUp.length) text(offUp.map(x => `${x.t} ${formatPrice(x.p)} ▲`).join('  '), pad.left + 4, pad.top + 11, '#475569', 9.5, 700);
-    if (offDn.length) text(offDn.map(x => `${x.t} ${formatPrice(x.p)} ▼`).join('  '), pad.left + 4, pad.top + plotH - 4, '#475569', 9.5, 700);
+    if (offUp.length) text(offUp.map(x => `${x.t} ${formatPrice(x.p)}${x.x ? ` ${x.x}` : ''} ▲`).join('  '), pad.left + 4, pad.top + 11, '#475569', 9.5, 700);
+    if (offDn.length) text(offDn.map(x => `${x.t} ${formatPrice(x.p)}${x.x ? ` ${x.x}` : ''} ▼`).join('  '), pad.left + 4, pad.top + plotH - 4, '#475569', 9.5, 700);
     text(`${plan.method ? String(plan.method).toUpperCase() : ''} ${isLong ? '▲ LONG' : '▼ SHORT'} · ${plan.entryType}`, right, 12, isLong ? '#15803d' : '#b91c1c', 10.5, 800, 'right');
   }
 
@@ -1181,5 +1222,11 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
     }
   }
 
-  drawPriceTag(ctx, right + 2, priceTagY, formatPrice(ov.price), '#475569');
+  // v2.35: live price line (green when the newest candle is up, red when down) + matching tag
+  const lastC = vis[vis.length - 1];
+  const pcol = lastC && lastC.close >= lastC.open ? '#16a34a' : '#dc2626';
+  const yLive = yFor(ov.price);
+  if (yLive >= pad.top && yLive <= pad.top + plotH) drawDashedLine(ctx, pad.left, yLive, right, yLive, pcol, [2, 2], 1);
+  drawPriceTag(ctx, right + 2, priceTagY, formatPrice(ov.price), pcol);
+  return { w, h, pad, plotW, plotH, slotsTotal, count: vis.length, baseAbs, lo, hi, vis };
 }
