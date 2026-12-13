@@ -1,6 +1,7 @@
 import { fetchCandles, connectLiveKlineStream } from './api.js';
 import { extras, flow, ahead, channel } from './mtfx.js';
 import { buildMTFForecast } from './forecast.js';
+import { smcTopDown, MIN_RR } from './smctd.js';
 const TFS=['5m','15m','30m','1H','4H','1D','1W'];
 const PRESETS={'Scalp':['1H','15m','5m'],'Day (නිර්දේශිත)':['4H','1H','15m'],'Swing':['1D','4H','1H']};
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}};
@@ -8,7 +9,7 @@ const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const DEF={ob:1,fvg:1,lq:1,bos:1,msnr:1,sd:1,ma:1,ch:1},ALLK=Object.keys(DEF);
 const GROUPS=[['smc','SMC',['ob','fvg','lq','bos']],['msnr','MSNR',['msnr']],['sd','S/D',['sd']],['ma','EMA',['ma']],['ch','Channel',['ch']]];
 const SUB=[['ob','OB'],['fvg','FVG'],['lq','LQ'],['bos','BOS/CHoCH']];
-const S={live:{},expect:{},wsMap:{},lay:load('mp_lay',{}),sym:'',tfs:load('mp_tfs',['4H','1H','15m']),custom:load('mp_custom',{}),tickers:[],picks:null,ew:false,run:0,views:{},app:'',plan:load('mp_plan',{m:'all'})}
+const S={live:{},expect:{},wsMap:{},lay:load('mp_lay',{}),sym:'',tfs:load('mp_tfs',['4H','1H','15m']),custom:load('mp_custom',{}),tickers:[],picks:null,ew:false,run:0,views:{},app:'',plan:load('mp_plan',{m:'all'}),td:load('mp_td',{on:false})}
 const keysOf=k=>k==='all'?ALLK:(GROUPS.find(g=>g[0]===k)?.[2]||[k]);
 const lay=tf=>({...DEF,...(S.lay[tf]||{})});
 const lyState=(L,ks)=>{const n=ks.filter(k=>L[k]).length;return n===ks.length?'on':n?'part':''};
@@ -64,7 +65,7 @@ function plan(h,l){const d=h.d,z=l.zone,edge=z&&(d>0?z.hi:z.lo),limit=!!z&&(l.la
  const lv=(d>0?h.H:h.L).map(x=>x.p).filter(p=>(p-e)*d>0).sort((a,b)=>(a-b)*d);
  return{limit,e,sl,tp1:e+d*2*r,tp2:lv.find(p=>(p-e)*d>=2*r),rr:lv.length?Math.abs(lv[0]-e)/r:null}}
 
-export function draw(cv,a,v,p,px,L,fm){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.getContext('2d'),n=a.c.length;L=L||DEF;
+export function draw(cv,a,v,p,px,L,fm,td){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.getContext('2d'),n=a.c.length;L=L||DEF;
  const live=fm&&fm.time>a.c[n-1].time?fm:null,all=live?a.c.concat([live]):a.c,N=all.length;
  const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p?330:200),slots=v.n+(v.off?0:8);
  let lo=Math.min(...w.map(x=>x.low)),hi=Math.max(...w.map(x=>x.high));
@@ -73,6 +74,11 @@ export function draw(cv,a,v,p,px,L,fm){const W=cv.width=cv.clientWidth*2,H=cv.he
  const hl=(q,col,t,dash=[8,6],lw=2,x0=0)=>{if(q==null||!isFinite(q)||q<lo||q>hi)return;g.strokeStyle=col;g.lineWidth=lw;g.setLineDash(dash);g.beginPath();g.moveTo(x0,Y(q));g.lineTo(pw,Y(q));g.stroke();g.setLineDash([]);if(t)LB.push({y:Y(q),col,t})};
  const box=(x0,q1,q2,col)=>{const x=Math.max(0,x0),y=Math.min(Y(q1),Y(q2));g.fillStyle=col;g.fillRect(x,y,pw-x,Math.abs(Y(q1)-Y(q2)))};
  g.save();g.beginPath();g.rect(0,0,pw,H);g.clip();
+ const T=td&&td.T,tr=td&&td.role,tl=T&&T.ltf,tpoi=T&&T.mtf&&T.mtf.poi,rg=T&&T.htf&&T.htf.range;
+ if(rg&&tr==='htf'){box(0,rg.hi,rg.eq,'rgba(239,83,80,.08)');box(0,rg.eq,rg.lo,'rgba(38,166,154,.08)')}
+ if(tpoi&&(tr==='mtf'||tr==='htf'&&td.two)&&Number.isFinite(tpoi.i)){box(X(tpoi.i),tpoi.hi,tpoi.lo,'rgba(171,71,188,.22)');g.fillStyle='#ab47bc';g.fillText('POI '+tpoi.kind,Math.max(0,X(tpoi.i))+4,Y(tpoi.hi)-4)}
+ if(tpoi&&tr==='ltf'&&tl&&Number.isFinite(tl.enter)){box(X(tl.enter),tpoi.hi,tpoi.lo,'rgba(171,71,188,.18)');g.fillStyle='#ab47bc';g.fillText('POI',Math.max(0,X(tl.enter))+4,Y(tpoi.hi)-4)}
+ if(tr==='ltf'&&tl&&tl.zone&&Number.isFinite(tl.zone.i)){box(X(tl.zone.i),tl.zone.hi,tl.zone.lo,'rgba(33,150,243,.28)');g.fillStyle='#1e88e5';g.fillText('SMC '+tl.zone.kind,Math.max(0,X(tl.zone.i))+4,Y(tl.zone.hi)-4)}
  if(L.ob&&a.zone){const up=a.d>0;box(X(a.zone.i),a.zone.hi,a.zone.lo,up?'rgba(38,166,154,.18)':'rgba(239,83,80,.18)');g.fillStyle=up?'#26a69a':'#ef5350';g.fillText(a.fvg?'OB+FVG':'OB',Math.max(0,X(a.zone.i))+4,Y(a.zone.hi)-4)}
  if(L.fvg)a.fvgs.forEach(z=>{box(X(z.i),z.hi,z.lo,z.d>0?'rgba(66,165,245,.18)':'rgba(236,64,122,.18)');g.fillStyle=z.d>0?'#42a5f5':'#ec407a';g.fillText('FVG',Math.max(0,X(z.i))+4,Y(z.hi)-4)});
  if(L.sd&&a.x.sd){box(X(a.x.sd.i),a.x.sd.hi,a.x.sd.lo,'rgba(255,167,38,.15)');g.fillStyle='#ffa726';g.fillText(a.d>0?'Demand':'Supply',Math.max(0,X(a.x.sd.i))+4,Y(a.x.sd.hi)-4)}
@@ -85,6 +91,11 @@ export function draw(cv,a,v,p,px,L,fm){const W=cv.width=cv.clientWidth*2,H=cv.he
  if(L.lq){hl(a.H.at(-1)?.p,'#888','High');hl(a.L.at(-1)?.p,'#888','Low');if(a.sweep)hl(a.sweep.p,'#ff7043','Sweep')}
  if(L.msnr)a.x.levels.forEach(l=>hl(l.p,'#8d99ae',l.t));
  if(L.bos&&a.bos)hl(a.bos.p,'#fdd835',a.bos.type);
+ if(T&&tr==='htf'){if(rg){hl(rg.hi,'#ef5350','Range High',[4,6]);hl(rg.eq,'#ffa726','EQ 50%',[10,6]);hl(rg.lo,'#26a69a','Range Low',[4,6])}if(T.htf.last)hl(T.htf.last.p,'#fdd835','HTF '+T.htf.last.type)}
+ if(T&&tr==='mtf'&&T.mtf)(T.mtf.liq||[]).filter(q=>q.t!=='SwH'&&q.t!=='SwL').slice(0,5).forEach(q=>hl(q.p,'#9e9e9e',q.t,[3,5],1.5));
+ if(tl&&tr==='ltf'){const mk=(i,q,col)=>{if(!Number.isFinite(i)||!Number.isFinite(q)||q<lo||q>hi||i<s||i>=end)return;g.fillStyle=col;g.beginPath();g.arc(X(i),Y(q),7,0,6.2832);g.fill()};
+  if(tl.sweep){hl(tl.sweep.level,'#ff7043','Sweep '+f(tl.sweep.level),[3,5],1.5);mk(tl.sweep.i,tl.sweep.p,'#ff7043')}
+  if(tl.choch){hl(tl.choch.p,'#fdd835','CHoCH '+f(tl.choch.p),[6,4],2,Math.max(0,X(tl.choch.from)));mk(tl.choch.i,tl.choch.p,'#fdd835')}}
  if(p)drawPlan(g,p,Y,lo,hi,pw,hl,box);
  const lp=live?live.close:px;if(lp!=null)hl(lp,live&&live.close<live.open?'#ef5350':'#26a69a','Live '+f(lp),[2,4],1.5);
  LB.sort((x,y)=>x.y-y.y);let prev=-1e9;LB.forEach(o=>{o.ly=Math.max(o.y,prev+22);prev=o.ly});let nx=H+16;for(let i=LB.length-1;i>=0;i--){LB[i].ly=Math.min(LB[i].ly,nx-22);nx=LB[i].ly}
@@ -92,7 +103,7 @@ export function draw(cv,a,v,p,px,L,fm){const W=cv.width=cv.clientWidth*2,H=cv.he
  return{lo,hi}}
 
 function drawPlan(g,p,Y,lo,hi,pw,hl,box){const one=p.m!=='all',pct=(x,y)=>Math.abs(x-y)/y*100;
- [['Long',p.up],['Short',p.down]].forEach(([n,x],j)=>{if(!x)return;const ye=Y(x.e),ys=Y(x.sl),yt=Y(x.tp2),bx=4+j*10,r=Math.abs(x.e-x.sl)||1e-12,pre=one?'':n+' ';
+ [['Long',p.up],['Short',p.down]].forEach(([n,x],j)=>{if(!x)return;const ye=Y(x.e),ys=Y(x.sl),yt=Y(x.tp2),bx=4+j*10,r=Math.abs(x.e-x.sl)||1e-12,pre=p.tag||(one?'':n+' ');
   const rr=t=>' · 1:'+(Math.abs(t-x.e)/r).toFixed(1);
   g.globalAlpha=.11;g.fillStyle='#26a69a';g.fillRect(34,Math.min(ye,yt),pw-34,Math.abs(ye-yt));g.fillStyle='#ef5350';g.fillRect(34,Math.min(ye,ys),pw-34,Math.abs(ye-ys));
   g.globalAlpha=.75;g.fillStyle='#26a69a';g.fillRect(bx,Math.min(ye,yt),7,Math.abs(ye-yt));g.fillStyle='#ef5350';g.fillRect(bx,Math.min(ye,ys),7,Math.abs(ye-ys));g.globalAlpha=1;
@@ -110,6 +121,13 @@ function describe(a,i,N,tf){const out=[`Trend: EMA200 ට ${a.side>0?'උඩි�
  return{role:i===0?'දිශාව + zone':i===N-1?'Entry':'POI refine',out}}
 
 const fmtCd=ms=>{const t=Math.max(0,Math.ceil(ms/1000)),d=Math.floor(t/86400),h=Math.floor(t%86400/3600),m=Math.floor(t%3600/60),q=t%60,z=x=>String(x).padStart(2,'0');return d?d+'d '+h+'h':h?h+'h '+z(m)+'m':z(m)+':'+z(q)};
+const pc=(x,y)=>(Math.abs(x-y)/y*100).toFixed(2);
+function tdCard(T){if(!T)return'<div class="mp-card"><h3>🎯 SMC Top-Down</h3><p>Data මදි.</p></div>';
+ const p=T.plan,tag=T.ok?(p.limit?'LIMIT ENTRY':'ENTER ZONE'):T.status==='NO TRADE'?'NO TRADE':'WAIT';
+ const row=(n,q,e)=>`<br>${n}: <b>${f(q)}</b> · ${e}`,k=RK(),bal=+k.bal,pr=+k.pct;
+ let plan='';if(p){plan=`<p><b>${p.d>0?'Long ↑':'Short ↓'}</b>${p.valid?'':' (RR මදි, trade නොකරන්න)'}${row('Entry'+(p.limit?' (limit)':''),p.e,'OB/FVG edge')}${row('SL',p.sl,'-'+pc(p.sl,p.e)+'% · sweep එකෙන් පිටත')}${row('TP1',p.tp1,'+'+pc(p.tp1,p.e)+'% · 1:'+p.rr1.toFixed(1)+' · '+p.tp1t)}${p.tp2==null?'':row('TP2',p.tp2,'+'+pc(p.tp2,p.e)+'% · 1:'+p.rr2.toFixed(1)+' · '+p.tp2t)}</p>`;
+  if(p.valid&&bal>0&&pr>0&&p.tp2!=null){const r=riskCalc(p,bal,pr);plan+=`<p>Leverage (auto) <b>${r.lev}x</b> · position ${m2(r.not)} USDT · loss -${m2(r.rk)} · TP2 +${m2(r.p2)}</p>`}}
+ return`<div class="mp-card" id="mp-tdc"><h3>🎯 SMC Top-Down · <span class="${T.ok?'up':'mp-dim'}">${tag}</span></h3>${T.steps.map((x,i)=>`<div>${x.ok?'✅':'❌'} ${i+1}. ${x.t}${x.why?' <small class="mp-dim">· '+x.why+'</small>':''}</div>`).join('')}<p><b>${T.reason}</b></p>${plan}<p class="mp-dim">HTF bias (BOS/CHoCH) → Discount/Premium 50% → MTF OB/FVG POI → LTF sweep → CHoCH → OB/FVG limit. SL sweep එකට පිටින්, TP2 අවම 1:${MIN_RR}. Close වුණු candle වලින් විතරයි. Financial advice නෙවෙයි.</p></div>`}
 function liveStop(){(S.stops||[]).forEach(x=>{try{x()}catch{}});S.stops=[];S.liveKey='';S.wsMap={};clearTimeout(S.pt);S.pt=0;clearTimeout(S.rt)}
 function tickUI(root){if(!root.isConnected)return;const t=S.tfs.at(-1),k=S.live[t];
  root.querySelectorAll('.mp-cd').forEach(el=>{const q=S.live[el.dataset.t];el.textContent=q?'⏱ '+fmtCd(q.closeTime+1-Date.now()):''});
@@ -128,6 +146,7 @@ async function analyse(root,quiet,fresh){const id=++S.run,box=root.querySelector
  try{const [data,fl]=await Promise.all([Promise.all(tfs.map(t=>candles(sym,t,fresh))),flow(sym,tfs.at(-1))]);if(id!==S.run)return;
  const h=analyze(data[0]),d=h.bias||h.side,as=data.map((c,i)=>i?analyze(c,d):h),l=as.at(-1),mid=as[Math.max(0,as.length-2)],ref=data.at(-1).at(-1).close,px=data.at(-1).live,sc=ahead(l,h,ref),fc=buildMTFForecast(Object.fromEntries(tfs.map((t,i)=>[t,{candles:data[i],isLive:true,dataQuality:{valid:true}}])),tfs,tfs.at(-1));
  const lean=fc.ok?(fc.overall.lean.startsWith('Bull')?1:fc.overall.lean.startsWith('Bear')?-1:0):0,dir=lean&&lean===h.bias?lean:0,main=dir?(sc.pull||(dir>0?sc.up:sc.down)):null;
+ let T=null;try{T=smcTopDown(data,tfs,px)}catch{T=null}
  as.forEach(a=>a.x=extras(a));const inside=z=>z&&data[0].slice(-10).some(y=>y.low<=z.hi&&y.high>=z.lo);
  const keyHit=(h.touch&&h.fresh)||(h.x.sd?.fresh&&inside(h.x.sd))||h.x.levels.some(v=>inside({lo:v.p,hi:v.p}));
  const chk=[[h.bias!==0,'HTF bias පැහැදිලියි (EMA200 + structure)',1],[S.ew||h.x.ew.good,'Elliott count bias එකට ගැළපෙනවා'],[keyHit,'Price fresh Key/MSNR/Supply-Demand zone එකක',1],[mid.zone&&h.zone&&mid.zone.lo<=h.zone.hi&&mid.zone.hi>=h.zone.lo,'Setup OB/FVG zone එක තුළ'],[!!(mid.sweep||l.sweep),'Liquidity sweep'],[l.bos&&h.touch,'LTF CHoCH/BOS',1],[(l.engulf||l.pin)&&l.vol>=1.5,'Candle + volume confirmation',1],[main&&main.rr>=2,'R:R අවම 1:2 (ළඟම HTF level එකට)']];
@@ -135,17 +154,18 @@ async function analyse(root,quiet,fresh){const id=++S.run,box=root.querySelector
  const row=(t,x)=>`<p><b>${t}</b> ${x.d>0?'Long':'Short'} · ${x.type}<br>Entry ${f(x.e)} · SL ${f(x.sl)} · TP1 ${f(x.tp1)} · TP2 ${f(x.tp2)}</p>`;
  const eta=t=>{const m={'5m':5,'15m':15,'30m':30,'1H':60,'4H':240,'1D':1440,'1W':10080}[t]*6;return m<120?m+' min':m<2880?m/60+' h':m/1440+' days'};
  const future=`<div class="mp-card"><h3>Forecast: ${dir>0?'උඩට යන්න බර ↑':dir<0?'පහළට යන්න බර ↓':'පැහැදිලි දිශාවක් නැහැ, බලා ඉන්න'}</h3><p>දැන් price <b class=\"mp-px\">${f(px)}</b>${fc.ok?` · engine: ${fc.overall.lean}, up odds ${Math.round(fc.overall.upProb*100)}%, confidence ${fc.overall.confidence}`:' · forecast engine data මදි'}</p>${as.map((a,i)=>{const ch=channel(a),e=ch.at(ch.n+5);return`<p>${tfs[i]} channel, ඊළඟ ${eta(tfs[i])}: ${f(e+ch.lo)} – ${f(e+ch.hi)} (${ch.slope>0?'ඉහළට':'පහළට'} බෑවුම)${px>e+ch.hi?' · price channel එකට උඩින්':px<e+ch.lo?' · price channel එකට යටින්':''}</p>`}).join('')}${main?row('ප්‍රධාන plan:',main):''}${row('උඩට ගියොත්:',sc.up)}${row('පහළට ගියොත්:',sc.down)}<p>Price entry level එකට එනකම් trade නැහැ. Channel එක ඇස්තමේන්තුවක් විතරයි.</p></div>`;
- box.innerHTML=future+riskCard(sc,main)+`<p>Update වුණේ ${new Date().toLocaleTimeString()} · Entry/SL/TP ගණනය කරන්නේ <b>close වුණු candle</b> වලින් විතරයි. Candle එකක් close වුණාම auto update වෙනවා. Live candle එක චාර්ට් එකේ තත්පරෙන් තත්පරේ චලනය වෙනවා (dotted outline), ඒකෙන් plan එක වෙනස් වෙන්නේ නැහැ.</p><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
- as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role} <small class=\"mp-lv off\" data-t=\"${tfs[i]}\">○ …</small> <small class=\"mp-cd\" data-t=\"${tfs[i]}\"></small></h3>${layerRows(tfs[i],i)}${i===as.length-1?`<div class="mp-row">${[['all','All'],['long','Long'],['short','Short'],['off','Off']].map(b=>`<button data-a="pm" data-m="${b[0]}" data-c="${i}" class="${pm()===b[0]?'on':''}">${b[1]}</button>`).join('')}</div>`:''}<canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
+ box.innerHTML=future+riskCard(sc,main)+`<p>Update වුණේ ${new Date().toLocaleTimeString()} · Entry/SL/TP ගණනය කරන්නේ <b>close වුණු candle</b> වලින් විතරයි. Candle එකක් close වුණාම auto update වෙනවා. Live candle එක චාර්ට් එකේ තත්පරෙන් තත්පරේ චලනය වෙනවා (dotted outline), ඒකෙන් plan එක වෙනස් වෙන්නේ නැහැ.</p><div id="mp-tdwrap">${S.td.on?tdCard(T):''}</div><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
+ as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role} <small class=\"mp-lv off\" data-t=\"${tfs[i]}\">○ …</small> <small class=\"mp-cd\" data-t=\"${tfs[i]}\"></small></h3>${layerRows(tfs[i],i)}${i===as.length-1?`<div class="mp-row">${[['all','All'],['long','Long'],['short','Short'],['off','Off']].map(b=>`<button data-a="pm" data-m="${b[0]}" data-c="${i}" class="${pm()===b[0]?'on':''}">${b[1]}</button>`).join('')}<button data-a="td" data-c="${i}" id="mp-tdb" class="mp-td ${S.td.on?'on':''}">🎯 SMC Plan ${S.td.on?'On':'Off'}</button></div>`:''}<canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
  const cvs=box.querySelectorAll('canvas');const views=tfs.map(t=>S.views[sym+t]||=({n:80,off:0}));
- const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?planFor(sc):null,S.live[tfs[i]]?.close??px,lay(tfs[i]),S.live[tfs[i]])};
+ const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?(S.td.on?(T&&T.plan&&T.plan.valid?{up:T.d>0?T.plan:null,down:T.d<0?T.plan:null,m:'smc',tag:'SMC '}:null):planFor(sc)):null,S.live[tfs[i]]?.close??px,lay(tfs[i]),S.live[tfs[i]],S.td.on&&T?{T,role:i===0?'htf':i===as.length-1?'ltf':'mtf',two:as.length===2}:null)};
   liveStart(root,sym,tfs,paint);data.forEach((c,i)=>{if(c.forming&&(!S.live[tfs[i]]||S.live[tfs[i]].time<c.forming.time))S.live[tfs[i]]=c.forming});
  ['bal','pct'].forEach(k=>{const el=box.querySelector('#rk-'+k);el.oninput=()=>{RK()[k]=el.value;save('mp_risk',RK());box.querySelector('#rk-out').innerHTML=riskHTML(sc,main)}});
  as.forEach((_,i)=>paint(i));tickUI(root);S.last=Date.now();
  cvs.forEach((cv,i)=>{let x0=null,o0=0;cv.style.touchAction='pan-y';cv.onpointerdown=e=>{x0=e.clientX;o0=views[i].off;try{cv.setPointerCapture(e.pointerId)}catch{}};
   cv.onpointermove=e=>{if(x0==null)return;const v=views[i],len=as[i].c.length,slot=cv.clientWidth/(v.n+(v.off?0:8));v.off=Math.max(0,Math.min(o0+Math.round((e.clientX-x0)/slot),len-v.n));paint(i)};cv.onpointerup=cv.onpointercancel=()=>{x0=null}});
  box.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.dataset.c,v=views[i],len=as[i].c.length,k=b.dataset.a;
-  if(k==='pm'){S.plan={m:b.dataset.m};save('mp_plan',S.plan);box.querySelectorAll('[data-a=pm]').forEach(x=>x.classList.toggle('on',x.dataset.m===S.plan.m));paint(i);return}
+  if(k==='td'){S.td.on=!S.td.on;save('mp_td',S.td);b.classList.toggle('on',S.td.on);b.textContent='🎯 SMC Plan '+(S.td.on?'On':'Off');box.querySelector('#mp-tdwrap').innerHTML=S.td.on?tdCard(T):'';as.forEach((_,j)=>paint(j));return}
+  if(k==='pm'){if(S.td.on){S.td.on=false;save('mp_td',S.td);const tb=box.querySelector('#mp-tdb');tb.classList.remove('on');tb.textContent='🎯 SMC Plan Off';box.querySelector('#mp-tdwrap').innerHTML='';as.forEach((_,j)=>paint(j))}S.plan={m:b.dataset.m};save('mp_plan',S.plan);box.querySelectorAll('[data-a=pm]').forEach(x=>x.classList.toggle('on',x.dataset.m===S.plan.m));paint(i);return}
   if(k==='ly'){const tf=tfs[i],Ls=lay(tf),ks=keysOf(b.dataset.k),on=ks.every(q=>Ls[q]);ks.forEach(q=>Ls[q]=on?0:1);S.lay[tf]=Ls;save('mp_lay',S.lay);b.closest('.mp-card').querySelectorAll('[data-a=ly]').forEach(x=>x.className=lyState(Ls,keysOf(x.dataset.k)));paint(i);return}
   if(k==='x'){v.n=80;v.off=0}if(k==='i')v.n=Math.max(30,v.n-20);if(k==='o')v.n=Math.min(len,v.n+20);if(k==='l')v.off+=15;if(k==='r')v.off-=15;v.off=Math.max(0,Math.min(v.off,len-v.n));paint(i)};
  box.querySelector('#mp-ew').onchange=e=>{S.ew=e.target.checked;analyse(root)};
