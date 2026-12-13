@@ -81,31 +81,47 @@ async function analyse(root,quiet){const id=++S.run,box=root.querySelector('#mp-
  box.querySelector('#mp-ew').onchange=e=>{S.ew=e.target.checked;analyse(root)};
  }catch(e){if(id!==S.run)return;const m='Live data ගන්න බැරි වුණා: '+e.message+'. Analyze ඔබලා නැවත උත්සාහ කරන්න.';if(quiet){box.onclick=null;box.textContent=m+' (පරණ signal එක අයින් කළා)'}else box.textContent=m}}
 
-const logo=s=>`<img src="https://assets.coincap.io/assets/icons/${s.replace('USDT','').toLowerCase()}@2x.png" width="20" height="20" alt="">`;
-async function screen(root){const el=root.querySelector('#mp-picks');el.textContent='Screen කරනවා…';
- const top=S.tickers.slice(0,40).filter(t=>{const c=Math.abs(+t.priceChangePercent);return c>=3&&c<=15});const found=[];
- for(const t of top){try{const a=analyze(await candles(t.symbol,'4H')),d=+t.priceChangePercent>0?1:-1,e50=a.e50.at(-1),e200=a.e200.at(-1);
-  if((a.last-e50)*d>0&&(a.last-e200)*d>0&&a.vol>=1.5&&(d>0?a.rsi>=50&&a.rsi<=70:a.rsi>=30&&a.rsi<=50)&&a.st===d){const o=(await flow(t.symbol,'4H')).oi;if(o==null||o>0)found.push({s:t.symbol,d})}}catch{}
-  if(found.length>=5)break}
- S.picks=found;picks(root)}
-function picks(root){const el=root.querySelector('#mp-picks');if(S.picks)el.innerHTML=S.picks.length?S.picks.map(x=>`<button data-s="${x.s}">${logo(x.s)} ${x.s.replace('USDT','')} ${x.d>0?'↑':'↓'}</button>`).join(''):'දැන් filter එකට ගැළපෙන coin නැහැ.'}
-
-export function mountMtfPro(app,symbol){if(symbol&&symbol!==S.app){S.app=S.sym=symbol;app.querySelector('#mp')?.remove()}if(app.querySelector('#mp'))return;S.sym=S.sym||'BTCUSDT';
+const logo=b=>`<span class="mp-logo">${b[0]}<img src="https://assets.coincap.io/assets/icons/${b.toLowerCase()}@2x.png" alt=""></span>`;
+async function score(t){const c=await candles(t.symbol,'4H'),a=analyze(c),ch=+t.priceChangePercent,d=ch>=0?1:-1;
+ const n=[Math.abs(ch)>=3&&Math.abs(ch)<=15,(a.last-a.e50.at(-1))*d>0&&(a.last-a.e200.at(-1))*d>0,d>0?a.rsi>=50&&a.rsi<=70:a.rsi>=30&&a.rsi<=50,a.vol>=1.5,a.st===d].filter(Boolean).length;
+ return{s:t.symbol,d,ch,n,v:+t.quoteVolume}}
+async function screen(root){if(S.busy||!S.tickers.length)return;S.busy=true;const note=root.querySelector('#mp-note');
+ const top=S.tickers.slice(0,40).filter(t=>Math.abs(+t.priceChangePercent)<=20),found=[];
+ try{for(let i=0;i<top.length;i+=5){note.textContent=`Coin scan කරනවා ${i}/${top.length}…`;const res=await Promise.allSettled(top.slice(i,i+5).map(score));res.forEach(x=>{if(x.status==='fulfilled')found.push(x.value)})}
+  S.picks=found.sort((a,b)=>b.n-a.n||b.v-a.v).slice(0,6);S.at=Date.now()}finally{S.busy=false}
+ if(root.isConnected)picks(root)}
+function picks(root){if(!S.picks)return;root.querySelector('#mp-picks').innerHTML=S.picks.map(x=>`<button class="mp-coin ${x.s===S.sym?'on':''}" data-s="${x.s}">${logo(x.s.replace('USDT',''))}<b>${x.s.replace('USDT','')}</b><small class="${x.ch>=0?'up':'dn'}">${x.ch>0?'+':''}${x.ch.toFixed(1)}%</small><small>${x.n}/5</small></button>`).join('');
+ root.querySelector('#mp-note').textContent=S.picks.length?`Top 40 scan එකෙන් හොඳම ${S.picks.length} (ලකුණු 5න්). 3ට අඩු නම් දුර්වලයි.`:'Coin data ගන්න බැරි වුණා. Scan ආයෙ ඔබන්න.'}
+function killzones(root){const sl=S.tz!=='UTC',off=sl?5.5:0,now=new Date(),h=now.getUTCHours()+now.getUTCMinutes()/60;
+ const Z=[['Asia',0,5,'#a78bfa'],['London',7,10,'#60a5fa'],['NY',12,15,'#fb923c']];
+ const hm=x=>{const v=(x+off)%24;return String(Math.floor(v)).padStart(2,'0')+':'+(v%1?'30':'00')};
+ const act=Z.find(z=>h>=z[1]&&h<z[2]),next=Z.find(z=>z[1]>h)||Z[0],mins=Math.round(((next[1]-h+24)%24)*60);
+ root.querySelector('#mp-kz').innerHTML=`<div class="mp-head"><h3>Kill zones (${sl?'SLST +05:30':'UTC'})</h3><button id="mp-tz">${sl?'UTC':'SLST'} බලන්න</button></div>
+ <div class="mp-bar">${Z.map(z=>`<i style="left:${(z[1]+off)/24*100}%;width:${(z[2]-z[1])/24*100}%;background:${z[3]}"></i>`).join('')}<u style="left:${(h+off)%24/24*100}%"></u></div>
+ <div class="mp-grid">${Z.map(z=>`<div class="${z===act?'on':''}"><b>${z[0]}</b>${hm(z[1])}–${hm(z[2])}</div>`).join('')}</div>
+ <p>දැන්: <b>${act?act[0]+' kill zone':'Off-session (Kill zone නැත)'}</b> · ඊළඟ ${next[0]} තව ${Math.floor(mins/60)}h ${mins%60}m</p>`;
+ root.querySelector('#mp-tz').onclick=()=>{S.tz=sl?'UTC':'SLST';killzones(root)}}
+const MENU='<svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+export function mountMtfPro(app,symbol,openMenu){if(symbol&&symbol!==S.app){S.app=S.sym=symbol;app.querySelector('#mp')?.remove()}if(app.querySelector('#mp'))return;S.sym=S.sym||'BTCUSDT';
  const all={...PRESETS,...S.custom};
- app.innerHTML=`<div id="mp"><style>#mp{padding:8px}.mp-card{border:1px solid #8884;border-radius:10px;padding:10px;margin:8px 0}#mp canvas{width:100%;height:260px}.mp-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}#mp button,#mp input,#mp select{padding:8px 12px;border-radius:8px}#mp button.on{outline:2px solid #26a69a}.mp-zoom{text-align:center;opacity:.6}</style>
- <div class="mp-row"><input id="mp-q" list="mp-list" placeholder="Coin search (BTC)"><datalist id="mp-list"></datalist><button id="mp-go">Analyze</button><button id="mp-scr">Auto screen</button></div><div id="mp-picks" class="mp-row"></div>
- <div class="mp-row">${Object.entries(all).map(([n,t])=>`<button data-p="${n}" class="${t.join()===S.tfs.join()?'on':''}">${n}: ${t.join(' → ')}</button>`).join('')}</div>
- <details><summary>Custom timeframes (2–4)</summary><div class="mp-row">${TFS.map(t=>`<label><input type="checkbox" value="${t}">${t}</label>`).join('')}<input id="mp-name" placeholder="Preset නම"><button id="mp-add">Add</button><button id="mp-del">Custom presets මකන්න</button></div></details><div id="mp-out"></div></div>`;
+ app.innerHTML=`<div id="mp"><header class="mp-top"><button id="mp-menu" aria-label="Menu">${MENU}</button><h2>Multi-Timeframe</h2><button id="mp-scr">Scan</button></header>
+ <div class="mp-search"><input id="mp-q" list="mp-list" placeholder="Coin search (BTC, SOL…)"><datalist id="mp-list"></datalist><button id="mp-go" class="mp-main">Analyze</button></div>
+ <div id="mp-picks"></div><p id="mp-note">Coin list load වෙනවා…</p>
+ <div class="mp-presets">${Object.entries(all).map(([n,t])=>`<button data-p="${n}" class="${t.join()===S.tfs.join()?'on':''}"><b>${n.replace(/ \(.*/,'')}</b><small>${t.join(' › ')}</small></button>`).join('')}</div>
+ <details><summary>Custom timeframes (2–4)</summary><div class="mp-row">${TFS.map(t=>`<label><input type="checkbox" value="${t}">${t}</label>`).join('')}<input id="mp-name" placeholder="Preset නම"><button id="mp-add">Add</button><button id="mp-del">මකන්න</button></div></details>
+ <section class="mp-card" id="mp-kz"></section><div id="mp-out"></div></div>`;
  const root=app.querySelector('#mp'),q=root.querySelector('#mp-q');q.value=S.sym;
  root.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true);
- const timer=setInterval(()=>{if(!root.isConnected)clearInterval(timer);else if(!document.hidden)analyse(root,true)},60000);
- const go=s=>{s=s.toUpperCase().trim();if(!s)return;S.sym=s.endsWith('USDT')?s:s+'USDT';S.ew=false;q.value=S.sym;analyse(root)};
- const redraw=()=>{app.innerHTML='';mountMtfPro(app)};
+ const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}if(document.hidden)return;killzones(root);analyse(root,true);if(Date.now()-(S.at||0)>300000)screen(root)},60000);
+ const go=s=>{s=s.toUpperCase().trim();if(!s)return;S.sym=s.endsWith('USDT')?s:s+'USDT';S.ew=false;q.value=S.sym;picks(root);analyse(root)};
+ const redraw=()=>{app.innerHTML='';mountMtfPro(app,null,openMenu)};
+ root.querySelector('#mp-menu').onclick=()=>openMenu&&openMenu();
  root.querySelector('#mp-go').onclick=()=>go(q.value);q.onkeydown=e=>{if(e.key==='Enter')go(q.value)};
- const del=root.querySelector('#mp-del');del.hidden=!Object.keys(S.custom).length;del.onclick=()=>{S.custom={};S.tfs=PRESETS['Day (නිර්දේශිත)'];save('mp_custom',{});save('mp_tfs',S.tfs);redraw()};
  root.querySelector('#mp-scr').onclick=()=>screen(root);
  root.querySelector('#mp-picks').onclick=e=>{const b=e.target.closest('[data-s]');if(b)go(b.dataset.s)};
  root.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.tfs=all[b.dataset.p];save('mp_tfs',S.tfs);redraw()});
+ const del=root.querySelector('#mp-del');del.hidden=!Object.keys(S.custom).length;del.onclick=()=>{S.custom={};S.tfs=PRESETS['Day (නිර්දේශිත)'];save('mp_custom',{});save('mp_tfs',S.tfs);redraw()};
  root.querySelector('#mp-add').onclick=()=>{const t=[...root.querySelectorAll('details input:checked')].map(x=>x.value).reverse();if(t.length<2||t.length>4)return;const n=(root.querySelector('#mp-name').value||t.join('/')).replace(/[<>"&]/g,'');S.custom[n]=t;S.tfs=t;save('mp_custom',S.custom);save('mp_tfs',t);redraw()};
- fetch('/api/tickers').then(r=>r.json()).then(j=>{S.tickers=j.filter(t=>!/^(USDC|FDUSD|TUSD|USDP|EUR|DAI)USDT$/.test(t.symbol)).sort((a,b)=>b.quoteVolume-a.quoteVolume);root.querySelector('#mp-list').innerHTML=S.tickers.map(t=>`<option value="${t.symbol}">`).join('')}).catch(()=>{root.querySelector('#mp-picks').textContent='Coin list load වුණේ නැහැ.'});
- picks(root);analyse(root)}
+ const ready=()=>{root.querySelector('#mp-list').innerHTML=S.tickers.map(t=>`<option value="${t.symbol}">`).join('');if(S.picks)picks(root);if(Date.now()-(S.at||0)>300000)screen(root)};
+ fetch('/api/tickers').then(r=>r.json()).then(j=>{S.tickers=j.filter(t=>!/^(USDC|FDUSD|TUSD|USDP|USD1|EUR|DAI)USDT$/.test(t.symbol)).sort((a,b)=>b.quoteVolume-a.quoteVolume);ready()}).catch(()=>{root.querySelector('#mp-note').textContent='Coin list load වුණේ නැහැ.'});
+ killzones(root);analyse(root)}

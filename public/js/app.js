@@ -787,7 +787,7 @@ function renderCurrentView() {
   }
 
   if (state.route === 'mtf') {
-    mountMtfPro(appEl, state.pair);
+    mountMtfPro(appEl, state.pair, openDrawer);
     return;
   }
 

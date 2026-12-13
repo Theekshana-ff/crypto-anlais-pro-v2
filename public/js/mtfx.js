@@ -33,7 +33,7 @@ export function ahead(a,h,px){
   back=(d>0?a.L:a.H).map(x=>x.p).filter(p=>(e-p)*d>0).sort((x,y)=>(y-x)*d)[0],far=e-d*a.atr*2.5,sl=back==null?far:d>0?Math.max(back-a.atr*.2,far):Math.min(back+a.atr*.2,far);
   return mk(d,e,sl,'level එක කැඩුවොත් (breakout)')};
  const z=h.zone,edge=z&&(h.d>0?z.hi:z.lo);
- return{up:brk(1),down:brk(-1),pull:z&&(px-edge)*h.d>0?mk(h.d,edge,(h.d>0?z.lo:z.hi)-h.d*h.atr*.2,'zone එකට ආවොත් (pullback)'):null}}
+ return{up:brk(1),down:brk(-1),pull:z&&(px-edge)*h.d>0&&Math.abs(px-edge)<h.atr*5?mk(h.d,edge,(h.d>0?z.lo:z.hi)-h.d*h.atr*.2,'zone එකට ආවොත් (pullback)'):null}}
 export function channel(a,len=50){const y=a.c.slice(-len).map(x=>x.close),n=y.length,mx=(n-1)/2,my=y.reduce((s,v)=>s+v,0)/n;
  let t=0,b=0;y.forEach((v,i)=>{t+=(i-mx)*(v-my);b+=(i-mx)**2});const m=t/b,res=y.map((v,i)=>v-my-m*(i-mx));
  return{start:a.c.length-n,n,at:i=>my+m*(i-mx),hi:Math.max(...res),lo:Math.min(...res),slope:m}}
