@@ -12,7 +12,7 @@ const S={live:{},expect:{},wsMap:{},lay:load('mp_lay',{}),sym:'',tfs:load('mp_tf
 const keysOf=k=>k==='all'?ALLK:(GROUPS.find(g=>g[0]===k)?.[2]||[k]);
 const lay=tf=>({...DEF,...(S.lay[tf]||{})});
 const lyState=(L,ks)=>{const n=ks.filter(k=>L[k]).length;return n===ks.length?'on':n?'part':''};
-const layerRows=tf=>{const L=lay(tf),b=(k,t)=>`<button data-a="ly" data-k="${k}" class="${lyState(L,keysOf(k))}">${t}</button>`;
+const layerRows=(tf,i)=>{const L=lay(tf),b=(k,t)=>`<button data-a="ly" data-c="${i}" data-k="${k}" class="${lyState(L,keysOf(k))}">${t}</button>`;
  return`<div class="mp-row mp-lay">${b('all','All')}${GROUPS.map(g=>b(g[0],g[1])).join('')}</div><div class="mp-row mp-lay">${SUB.map(x=>b(x[0],x[1])).join('')}</div>`};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const pm=()=>S.plan.m||(S.plan.on===false?'off':'all');
@@ -26,10 +26,9 @@ async function candles(sym,tf,fresh){let r,c;
  delete S.expect[sym+tf];
  if(c.length<60||r.isStale||r.isLive===false||r.dataSource==='simulated'||r.dataSource==='simulated-fallback'||r.dataQuality?.valid===false)throw Error(tf+' data නැහැ');
  c.live=r.livePrice||c.at(-1).close;c.forming=r.liveCandle&&r.liveCandle.time>c.at(-1).time?r.liveCandle:null;return c}
-function fvgOf(c,atr){const n=c.length,out=[];for(let i=Math.max(1,n-120);i<n-1;i++){const a=c[i-1],b=c[i+1];
+function fvgOf(c,atr){const n=c.length,out=[];for(let i=Math.max(1,n-80);i<n-1;i++){const a=c[i-1],b=c[i+1];
  let z=null;if(b.low>a.high&&b.low-a.high>atr*.3)z={d:1,lo:a.high,hi:b.low,i:i-1};else if(b.high<a.low&&a.low-b.high>atr*.3)z={d:-1,lo:b.high,hi:a.low,i:i-1};
- if(z&&!c.slice(i+2).some(y=>z.d>0?y.close<z.lo:y.close>z.hi))out.push(z)}return out.slice(-5)}
-
+ if(z&&z.hi-z.lo<atr*6&&!c.slice(i+2).some(y=>z.d>0?y.low<=z.lo:y.high>=z.hi))out.push(z)}return out.slice(-4)}
 function analyze(c,dir){
  const n=c.length,cl=c.map(x=>x.close),e20=ema(cl,20),e50=ema(cl,50),e200=ema(cl,200),last=c[n-1];
  const atr=c.slice(-14).reduce((s,x)=>s+x.high-x.low,0)/14;
@@ -67,7 +66,7 @@ function plan(h,l){const d=h.d,z=l.zone,edge=z&&(d>0?z.hi:z.lo),limit=!!z&&(l.la
 
 export function draw(cv,a,v,p,px,L,fm){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.getContext('2d'),n=a.c.length;L=L||DEF;
  const live=fm&&fm.time>a.c[n-1].time?fm:null,all=live?a.c.concat([live]):a.c,N=all.length;
- const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p?330:130),slots=v.n+(v.off?0:8);
+ const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p?330:200),slots=v.n+(v.off?0:8);
  let lo=Math.min(...w.map(x=>x.low)),hi=Math.max(...w.map(x=>x.high));
  if(p)[p.up,p.down].filter(Boolean).forEach(x=>[x.e,x.sl,x.tp1,x.tp2].forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)}));
  const pad=(hi-lo)*.06||1;lo-=pad;hi+=pad;const Y=q=>H-(q-lo)/(hi-lo)*H;const X=i=>(i-s+.5)*pw/slots;const LB=[];g.font='20px sans-serif';g.textAlign='left';
@@ -114,8 +113,12 @@ const fmtCd=ms=>{const t=Math.max(0,Math.ceil(ms/1000)),d=Math.floor(t/86400),h=
 function liveStop(){(S.stops||[]).forEach(x=>{try{x()}catch{}});S.stops=[];S.liveKey='';S.wsMap={};clearTimeout(S.pt);S.pt=0;clearTimeout(S.rt)}
 function tickUI(root){if(!root.isConnected)return;const t=S.tfs.at(-1),k=S.live[t];
  root.querySelectorAll('.mp-cd').forEach(el=>{const q=S.live[el.dataset.t];el.textContent=q?'⏱ '+fmtCd(q.closeTime+1-Date.now()):''});
- root.querySelectorAll('.mp-lv').forEach(el=>{const ok=S.wsMap[el.dataset.t];el.textContent=ok?'● LIVE':'○ reconnecting';el.classList.toggle('off',!ok)});
+ root.querySelectorAll('.mp-lv').forEach(el=>{const ok=S.wsMap[el.dataset.t];el.textContent=ok?'● LIVE':'● LIVE (poll)';el.classList.toggle('off',!ok)});
  if(k)root.querySelectorAll('.mp-px').forEach(el=>el.textContent=f(k.close))}
+async function pollLive(root){if(S.polling||!root.isConnected)return;const miss=S.tfs.filter(t=>!S.wsMap[t]);if(!miss.length)return;S.polling=true;const sym=S.sym;
+ try{await Promise.all(miss.map(async t=>{const r=await fetchCandles(sym,t,60,{fresh:true}),k=r.liveCandle;if(!k||sym!==S.sym||!r.isLive)return;const o=S.live[t];
+  if(o&&k.time>o.time){S.expect[sym+t]=o.time;clearTimeout(S.rt);S.rt=setTimeout(()=>{if(root.isConnected)analyse(root,true,true)},500)}
+  if(!o||k.time>=o.time)S.live[t]=k}));if(S.paintFn){S.tfs.forEach((_,i)=>S.paintFn(i));tickUI(root)}}catch{}finally{S.polling=false}}
 function liveStart(root,sym,tfs,paint){S.paintFn=paint;const key=sym+'|'+tfs.join();if(S.liveKey===key)return;liveStop();S.liveKey=key;S.live={};
  S.stops=tfs.map(t=>connectLiveKlineStream(sym,t,k=>{if(!root.isConnected){liveStop();return}
   if(k.isClosed){S.live[t]=null;S.expect[sym+t]=k.time;clearTimeout(S.rt);S.rt=setTimeout(()=>{if(root.isConnected&&!root.querySelector('#mp-risk input:focus'))analyse(root,true,true)},1500);return}
@@ -133,7 +136,7 @@ async function analyse(root,quiet,fresh){const id=++S.run,box=root.querySelector
  const eta=t=>{const m={'5m':5,'15m':15,'30m':30,'1H':60,'4H':240,'1D':1440,'1W':10080}[t]*6;return m<120?m+' min':m<2880?m/60+' h':m/1440+' days'};
  const future=`<div class="mp-card"><h3>Forecast: ${dir>0?'උඩට යන්න බර ↑':dir<0?'පහළට යන්න බර ↓':'පැහැදිලි දිශාවක් නැහැ, බලා ඉන්න'}</h3><p>දැන් price <b class=\"mp-px\">${f(px)}</b>${fc.ok?` · engine: ${fc.overall.lean}, up odds ${Math.round(fc.overall.upProb*100)}%, confidence ${fc.overall.confidence}`:' · forecast engine data මදි'}</p>${as.map((a,i)=>{const ch=channel(a),e=ch.at(ch.n+5);return`<p>${tfs[i]} channel, ඊළඟ ${eta(tfs[i])}: ${f(e+ch.lo)} – ${f(e+ch.hi)} (${ch.slope>0?'ඉහළට':'පහළට'} බෑවුම)${px>e+ch.hi?' · price channel එකට උඩින්':px<e+ch.lo?' · price channel එකට යටින්':''}</p>`}).join('')}${main?row('ප්‍රධාන plan:',main):''}${row('උඩට ගියොත්:',sc.up)}${row('පහළට ගියොත්:',sc.down)}<p>Price entry level එකට එනකම් trade නැහැ. Channel එක ඇස්තමේන්තුවක් විතරයි.</p></div>`;
  box.innerHTML=future+riskCard(sc,main)+`<p>Update වුණේ ${new Date().toLocaleTimeString()} · Entry/SL/TP ගණනය කරන්නේ <b>close වුණු candle</b> වලින් විතරයි. Candle එකක් close වුණාම auto update වෙනවා. Live candle එක චාර්ට් එකේ තත්පරෙන් තත්පරේ චලනය වෙනවා (dotted outline), ඒකෙන් plan එක වෙනස් වෙන්නේ නැහැ.</p><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
- as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role} <small class=\"mp-lv off\" data-t=\"${tfs[i]}\">○ …</small> <small class=\"mp-cd\" data-t=\"${tfs[i]}\"></small></h3>${layerRows(tfs[i])}${i===as.length-1?`<div class="mp-row">${[['all','All'],['long','Long'],['short','Short'],['off','Off']].map(b=>`<button data-a="pm" data-m="${b[0]}" data-c="${i}" class="${pm()===b[0]?'on':''}">${b[1]}</button>`).join('')}</div>`:''}<canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
+ as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role} <small class=\"mp-lv off\" data-t=\"${tfs[i]}\">○ …</small> <small class=\"mp-cd\" data-t=\"${tfs[i]}\"></small></h3>${layerRows(tfs[i],i)}${i===as.length-1?`<div class="mp-row">${[['all','All'],['long','Long'],['short','Short'],['off','Off']].map(b=>`<button data-a="pm" data-m="${b[0]}" data-c="${i}" class="${pm()===b[0]?'on':''}">${b[1]}</button>`).join('')}</div>`:''}<canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
  const cvs=box.querySelectorAll('canvas');const views=tfs.map(t=>S.views[sym+t]||=({n:80,off:0}));
  const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?planFor(sc):null,S.live[tfs[i]]?.close??px,lay(tfs[i]),S.live[tfs[i]])};
   liveStart(root,sym,tfs,paint);data.forEach((c,i)=>{if(c.forming&&(!S.live[tfs[i]]||S.live[tfs[i]].time<c.forming.time))S.live[tfs[i]]=c.forming});
@@ -181,6 +184,7 @@ export function mountMtfPro(app,symbol,openMenu){if(symbol&&symbol!==S.app){S.ap
  root.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true);
  const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);liveStop();return}if(document.hidden)return;killzones(root);const ws=S.tfs.every(t=>S.wsMap[t]);if(!root.querySelector('#mp-risk input:focus')&&Date.now()-(S.last||0)>(ws?300000:55000))analyse(root,true);if(Date.now()-(S.at||0)>300000)screen(root)},30000);
  const cd=setInterval(()=>{if(!root.isConnected){clearInterval(cd);return}if(!document.hidden)tickUI(root)},1000);
+ const pl=setInterval(()=>{if(!root.isConnected){clearInterval(pl);return}if(!document.hidden)pollLive(root)},6000);
  const go=s=>{s=s.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!s)return;S.sym=s.endsWith('USDT')?s:s+'USDT';S.ew=false;q.value=S.sym;picks(root);analyse(root)};
  const redraw=()=>{app.innerHTML='';mountMtfPro(app,null,openMenu)};
  root.querySelector('#mp-menu').onclick=()=>openMenu&&openMenu();

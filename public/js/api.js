@@ -663,6 +663,7 @@ export function connectLiveKlineStream(pair, tf, onKlineTick, onStatus) {
   let timer = null;
   const endpoints = [
     `wss://stream.binance.com:9443/ws/${clean}@kline_${interval}`,
+    `wss://stream.binance.com/ws/${clean}@kline_${interval}`,
     `wss://data-stream.binance.vision/ws/${clean}@kline_${interval}`
   ];
   const open = () => {
