@@ -32,15 +32,24 @@ function analyze(c,dir){
  return{c,e20,e50,e200,H,L,atr,st,side,bias,d,zone,fvg,touch,fresh,sweep,bos,engulf,pin,vol,rsi:rsi(cl),last:last.close}
 }
 
+const RK=()=>S.risk||(S.risk=load('mp_risk',{bal:100,pct:1}));
+const m2=n=>n>=100?n.toFixed(0):n.toFixed(2);
+function riskCalc(x,bal,pct){const rk=bal*pct/100,dist=Math.abs(x.e-x.sl)||1e-12,qty=rk/dist,not=qty*x.e,slp=dist/x.e*100,lev=Math.max(1,Math.ceil(not/bal)),max=Math.max(1,Math.min(125,Math.floor(50/slp)));
+ return{rk,qty,not,slp,lev,max,fee:not*.001,margin:not/lev,p1:qty*Math.abs(x.tp1-x.e),p2:qty*Math.abs(x.tp2-x.e)}}
+function riskHTML(sc,main){const k=RK(),bal=+k.bal,pct=+k.pct;if(!(bal>0&&pct>0))return'<p>Balance සහ risk % දාන්න.</p>';
+ return[['Long',sc.up],['Short',sc.down]].map(([n,x])=>{const r=riskCalc(x,bal,pct),bad=r.lev>r.max;
+  return`<p><b>${n}${main&&main.d===x.d?' (ප්‍රධාන plan)':''}</b><br>Leverage (auto): <b>${r.lev}x</b> · max safe ${r.max}x${bad?' ⚠ risk % අඩු කරන්න':''}<br>Position: ${Number(r.qty).toPrecision(4)} coins · ${m2(r.not)} USDT · margin ${m2(r.margin)}<br>SL distance ${r.slp.toFixed(2)}% · loss -${m2(r.rk)} (+fee ~${m2(r.fee)}) · TP1 +${m2(r.p1)} · TP2 +${m2(r.p2)}${r.slp<.15?'<br>⚠ SL ගොඩක් ළඟයි, fee/slippage නිසා loss වැඩි වෙන්න පුළුවන්':''}</p>`}).join('')}
+const riskCard=(sc,main)=>`<div class="mp-card" id="mp-risk"><h3>Risk calculator</h3><div class="mp-row"><label>Balance (USDT) <input id="rk-bal" type="number" inputmode="decimal" value="${RK().bal}"></label><label>Risk % <input id="rk-pct" type="number" inputmode="decimal" step="0.1" value="${RK().pct}"></label></div><div id="rk-out">${riskHTML(sc,main)}</div><p class="mp-dim">Leverage auto: balance එකෙන් margin දාලා position එක අරින්න ඕන අවම leverage එක. Max safe = liquidation (~100/lev %) SL distance එකේ 2 ගුණයට වඩා ඈතින් තියෙන්න. Isolated margin ඇස්තමේන්තුවක් විතරයි, financial advice නෙවෙයි.</p></div>`;
+
 function plan(h,l){const d=h.d,z=l.zone,edge=z&&(d>0?z.hi:z.lo),limit=!!z&&(l.last-edge)*d>0,e=limit?edge:l.last,base=[l.sweep?.p,l.zone&&(d>0?l.zone.lo:l.zone.hi)].filter(v=>v!=null&&(e-v)*d>0);
  if(!base.length)return null;const sl=(d>0?Math.min(...base):Math.max(...base))-d*l.atr*.2,r=Math.abs(e-sl);
  const lv=(d>0?h.H:h.L).map(x=>x.p).filter(p=>(p-e)*d>0).sort((a,b)=>(a-b)*d);
  return{limit,e,sl,tp1:e+d*2*r,tp2:lv.find(p=>(p-e)*d>=2*r),rr:lv.length?Math.abs(lv[0]-e)/r:null}}
 
-function draw(cv,a,v,p){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.getContext('2d'),n=a.c.length;
- const end=n-v.off,s=Math.max(0,end-v.n),w=a.c.slice(s,end),pw=W-110,slots=v.n+(v.off?0:8);
+function draw(cv,a,v,p,px){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.getContext('2d'),n=a.c.length;
+ const end=n-v.off,s=Math.max(0,end-v.n),w=a.c.slice(s,end),pw=W-(p?290:110),slots=v.n+(v.off?0:8);
  let lo=Math.min(...w.map(x=>x.low)),hi=Math.max(...w.map(x=>x.high));
- if(p){lo=Math.min(lo,p.down.e);hi=Math.max(hi,p.up.e)}
+ if(p)[p.up,p.down].forEach(x=>[x.e,x.sl,x.tp1,x.tp2].forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)}));
  const pad=(hi-lo)*.06;lo-=pad;hi+=pad;const Y=q=>H-(q-lo)/(hi-lo)*H;const X=i=>(i-s+.5)*pw/slots;g.font='20px sans-serif';
  if(a.zone){g.fillStyle='rgba(38,166,154,.18)';const x=Math.max(0,X(a.zone.i));g.fillRect(x,Y(a.zone.hi),pw-x,Y(a.zone.lo)-Y(a.zone.hi));g.fillStyle='#26a69a';g.fillText(a.fvg?'OB+FVG':'OB',x+4,Y(a.zone.hi)-4)}
  w.forEach((k,j)=>{const x=X(s+j),col=k.close>=k.open?'#26a69a':'#ef5350';g.fillStyle=col;g.fillRect(x-1,Y(k.high),2,Y(k.low)-Y(k.high));const bw=pw/v.n*.65;g.fillRect(x-bw/2,Y(Math.max(k.open,k.close)),bw,Math.max(2,Math.abs(Y(k.open)-Y(k.close))))});
@@ -50,7 +59,16 @@ function draw(cv,a,v,p){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.g
  a.x.levels.forEach(l=>line(l.p,'#8d99ae',l.t));if(a.x.sd){g.fillStyle='rgba(255,167,38,.15)';g.fillRect(Math.max(0,X(a.x.sd.i)),Y(a.x.sd.hi),pw-Math.max(0,X(a.x.sd.i)),Y(a.x.sd.lo)-Y(a.x.sd.hi))}
  if(a.bos)line(a.bos.p,'#fdd835',a.bos.type);if(a.sweep)line(a.sweep.p,'#ff7043','Sweep');
  if(!v.off){const ch=channel(a);g.strokeStyle='#29b6f6';g.lineWidth=2;[ch.hi,0,ch.lo].forEach(o=>{g.setLineDash(o?[]:[4,6]);g.beginPath();g.moveTo(X(ch.start),Y(ch.at(0)+o));g.lineTo(X(n+5),Y(ch.at(ch.n+5)+o));g.stroke()});g.setLineDash([])}
- if(p){line(p.up.e,'#26a69a','Buy↑');line(p.down.e,'#ef5350','Sell↓');if(p.pull)line(p.pull.e,'#42a5f5','Limit')}}
+ if(p)drawPlan(g,p,px,Y,lo,hi,pw)}
+
+function drawPlan(g,p,px,Y,lo,hi,pw){const L=[];
+ const add=(q,col,t,k)=>{if(q!=null&&q>=lo&&q<=hi)L.push({q,col,t,k,y:Y(q)})};
+ [['Long',p.up],['Short',p.down]].forEach(([n,x],j)=>{const ye=Y(x.e),ys=Y(x.sl),yt=Y(x.tp2),bx=4+j*10;g.globalAlpha=.75;
+  g.fillStyle='#26a69a';g.fillRect(bx,Math.min(ye,yt),7,Math.abs(ye-yt));g.fillStyle='#ef5350';g.fillRect(bx,Math.min(ye,ys),7,Math.abs(ye-ys));g.globalAlpha=1;
+  add(x.e,'#378add',n+' entry',0);add(x.sl,'#ef5350',n+' SL',1);add(x.tp1,'#26a69a',n+' TP1',1);add(x.tp2,'#26a69a',n+' TP2',1)});
+ if(p.pull)add(p.pull.e,'#42a5f5','Limit',0);add(px,'#999','Now',2);
+ g.lineWidth=2;L.forEach(o=>{g.strokeStyle=o.col;g.setLineDash(o.k===0?[]:o.k===1?[8,6]:[3,5]);g.beginPath();g.moveTo(34,o.y);g.lineTo(pw,o.y);g.stroke()});g.setLineDash([]);
+ L.sort((a,b)=>a.y-b.y);let prev=-1e9;L.forEach(o=>{o.ly=Math.max(o.y,prev+22);prev=o.ly;g.fillStyle=o.col;g.fillText(o.t+' '+f(o.q),pw+6,o.ly+6)})}
 
 const word=d=>d>0?'Long ↑':d<0?'Short ↓':'Skip';
 function describe(a,i,N,tf){const out=[`Trend: EMA200 ට ${a.side>0?'උඩින්':'යටින්'}, structure ${a.st>0?'HH/HL':a.st<0?'LH/LL':'පැහැදිලි නැහැ'}. RSI ${a.rsi.toFixed(0)}, volume ${a.vol.toFixed(1)}x`,
@@ -71,10 +89,11 @@ async function analyse(root,quiet){const id=++S.run,box=root.querySelector('#mp-
  const row=(t,x)=>`<p><b>${t}</b> ${x.d>0?'Long':'Short'} · ${x.type}<br>Entry ${f(x.e)} · SL ${f(x.sl)} · TP1 ${f(x.tp1)} · TP2 ${f(x.tp2)}</p>`;
  const eta=t=>{const m={'5m':5,'15m':15,'30m':30,'1H':60,'4H':240,'1D':1440,'1W':10080}[t]*6;return m<120?m+' min':m<2880?m/60+' h':m/1440+' days'};
  const future=`<div class="mp-card"><h3>Forecast: ${dir>0?'උඩට යන්න බර ↑':dir<0?'පහළට යන්න බර ↓':'පැහැදිලි දිශාවක් නැහැ, බලා ඉන්න'}</h3><p>දැන් price ${f(px)}${fc.ok?` · engine: ${fc.overall.lean}, up odds ${Math.round(fc.overall.upProb*100)}%, confidence ${fc.overall.confidence}`:' · forecast engine data මදි'}</p>${as.map((a,i)=>{const ch=channel(a),e=ch.at(ch.n+5);return`<p>${tfs[i]} channel, ඊළඟ ${eta(tfs[i])}: ${f(e+ch.lo)} – ${f(e+ch.hi)} (${ch.slope>0?'ඉහළට':'පහළට'} බෑවුම)${px>e+ch.hi?' · price channel එකට උඩින්':px<e+ch.lo?' · price channel එකට යටින්':''}</p>`}).join('')}${main?row('ප්‍රධාන plan:',main):''}${row('උඩට ගියොත්:',sc.up)}${row('පහළට ගියොත්:',sc.down)}<p>Price entry level එකට එනකම් trade නැහැ. Channel එක ඇස්තමේන්තුවක් විතරයි.</p></div>`;
- box.innerHTML=future+`<p>Update වුණේ ${new Date().toLocaleTimeString()} (තත්පර 60කට වරක්)</p><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
+ box.innerHTML=future+riskCard(sc,main)+`<p>Update වුණේ ${new Date().toLocaleTimeString()} (තත්පර 60කට වරක්)</p><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
  as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role}</h3><canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
  const cvs=box.querySelectorAll('canvas');const views=tfs.map(t=>S.views[sym+t]||=({n:80,off:0}));
- const paint=i=>draw(cvs[i],as[i],views[i],i===as.length-1?sc:null);
+ const paint=i=>draw(cvs[i],as[i],views[i],i===as.length-1?sc:null,px);
+ ['bal','pct'].forEach(k=>{const el=box.querySelector('#rk-'+k);el.oninput=()=>{RK()[k]=el.value;save('mp_risk',RK());box.querySelector('#rk-out').innerHTML=riskHTML(sc,main)}});
  as.forEach((_,i)=>paint(i));
  box.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.dataset.c,v=views[i],len=as[i].c.length,k=b.dataset.a;
   if(k==='x'){v.n=80;v.off=0}if(k==='i')v.n=Math.max(30,v.n-20);if(k==='o')v.n=Math.min(len,v.n+20);if(k==='l')v.off+=15;if(k==='r')v.off-=15;v.off=Math.max(0,Math.min(v.off,len-v.n));paint(i)};
@@ -112,7 +131,7 @@ export function mountMtfPro(app,symbol,openMenu){if(symbol&&symbol!==S.app){S.ap
  <section class="mp-card" id="mp-kz"></section><div id="mp-out"></div></div>`;
  const root=app.querySelector('#mp'),q=root.querySelector('#mp-q');q.value=S.sym;
  root.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true);
- const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}if(document.hidden)return;killzones(root);analyse(root,true);if(Date.now()-(S.at||0)>300000)screen(root)},60000);
+ const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}if(document.hidden)return;killzones(root);if(!root.querySelector('#mp-risk input:focus'))analyse(root,true);if(Date.now()-(S.at||0)>300000)screen(root)},60000);
  const go=s=>{s=s.toUpperCase().trim();if(!s)return;S.sym=s.endsWith('USDT')?s:s+'USDT';S.ew=false;q.value=S.sym;picks(root);analyse(root)};
  const redraw=()=>{app.innerHTML='';mountMtfPro(app,null,openMenu)};
  root.querySelector('#mp-menu').onclick=()=>openMenu&&openMenu();
