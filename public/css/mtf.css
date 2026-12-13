@@ -252,3 +252,24 @@ body.dark .mtf-preset, body.dark .mtf-select { background-color: #1e293b; }
 .cs-list { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12.5px; line-height: 1.55; }
 .cs-list li { margin-bottom: 3px; }
 .st-contest { margin-top: 6px; padding: 6px 10px; border-radius: 10px; background: var(--amber-soft); color: var(--amber); font-size: 12.5px; font-weight: 700; }
+
+/* v2.35: MTF chart upgrades (quick views, countdown, full screen, copy plan) */
+.mtf-presets { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.mtf-presets .mtf-dim { font-size: 11px; margin-right: 2px; }
+.mtf-chart-card .card-title-row { flex-wrap: wrap; justify-content: flex-start; }
+.mtf-chart-card .card-title-row .card-title { margin-right: auto; }
+.mtf-cd { font-size: 11.5px; font-weight: 700; color: var(--text-sec); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mtf-cd:empty { display: none; }
+.mtf-fs-btn { white-space: nowrap; }
+.mtf-chart-card .chart-canvas-wrap { touch-action: pan-y; }
+.mtf-chart-card.mtf-fs {
+  position: fixed; inset: 0; z-index: 1000; margin: 0; border-radius: 0; overflow-y: auto;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+}
+body.mtf-fs-lock { overflow: hidden; }
+.plan-copy {
+  margin-top: 8px; width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--card-soft); color: var(--text-sec); font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit;
+}
+.plan-copy:hover { border-color: var(--blue-border); color: var(--blue); }
