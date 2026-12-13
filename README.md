@@ -1,4 +1,24 @@
-# CryptoAnlais Pro v2.34.0
+# CryptoAnlais Pro v2.35.0
+
+## v2.35.0: Multi-Timeframe chart and Entry cards, 10+ upgrades
+Chart (Market Chart on the Multi-Timeframe page):
+1. **Price scale**: 5 grid prices are written on the chart, so levels can be read without guessing.
+2. **Live price line**: dashed line across the chart, green when the newest candle is up and red when it is down (the price tag follows the same colour).
+3. **Candle countdown**: `⏱ mm:ss` in the chart header shows the time left until the newest candle closes (days / hours for 1D and 1W).
+4. **Drag to move, pinch to zoom**: drag left / right to move, two fingers to zoom, Ctrl + wheel on a computer. Only the chart is redrawn (the page does not reload), up / down still scrolls the page. The old ◀ + − ▶ Reset buttons still work.
+5. **Crosshair**: tap (or hover with a mouse) to see the price and time under your finger, and that candle in the OHLC bar. Tap again to hide it.
+6. **Volume bars** layer (on by default, bottom of the chart).
+7. **EMA 20 / 50** layer (off by default).
+8. **% and Risk : Reward on every level**: SL shows the loss % (-), each TP shows the gain % (+) and `1:RR`, also for the Forecast plan and for levels that sit outside the view (listed in the corner).
+9. **Quick view** buttons: Clean, SMC, ICT, Fib, All. One tap sets a clean set of layers (Volume and EMA are not touched).
+10. **Full screen** chart (button in the chart header, `Esc` or Close to leave). Taller chart, same gestures.
+OHLC bar now also shows the candle change % and volume.
+
+Entry · SL · TP cards:
+- Every TP row shows the gain % next to its Risk : Reward.
+- New **📋 Copy plan** button on each plan card (pair, timeframe, direction, Entry, SL, TP1-3 with % and RR). Ready to paste into notes or chat.
+
+Technical: new file `public/js/mtfview.js` (presets, % maths, countdown, EMA, copy text, gestures), `renderMTFChart` now returns its geometry and takes an options object (`{ height }`), service worker cache `cryptoanlais-v2.35.0-mc1`. New `tests/mtf-chart-test.mjs` (in `npm test`): 90 chart renders with every layer on / off, all zoom / pan limits, drag, pinch, wheel, tap and hover gestures on a fake DOM.
 
 ## v2.34.0: no more contradictions on the Multi-Timeframe page
 Problem: the page had four engines that each answered "which way?" alone (Final MTF bias, SMC / ICT / Fibonacci plans, Smart Entry, Forecast). So it could show "Bullish, Risk Low, Counter trend None" next to "Methods disagree on 5M", a LONG plan agreed by only 1 method (4 theories against), and a Forecast saying WAIT 50% / 50%.
