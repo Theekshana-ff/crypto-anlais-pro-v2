@@ -2,6 +2,30 @@
 
 > Re-issue note: the first v2.36.0 zip had a bug (layer buttons crashed the click handler, so On/Off did nothing). Fixed here and tested in a real browser (Chromium): All / SMC / OB / FVG / LQ / BOS toggles change the chart. Also added: auto-refresh fallback when the WebSocket is blocked (`● LIVE (poll)`), a port-443 WebSocket endpoint (and the CSP entry for it), stricter FVG filter (only unfilled gaps).
 
+## v2.40.0: full scan, Multi-Timeframe fixes
+
+- Scan: syntax check of every file, full test suite, and a new edge-case stress test (`tests/mtf-edge-test.mjs`: flat, tiny / huge prices, zero volume, straight trends, spikes, short history, 2 and 3 timeframes) across the SMC, MSNR and Fibonacci engines, entry / TP / SL plans, channel, forecast and the chart drawing. No crashes and no NaN / Infinity found.
+- Fix: with a custom preset of 4 timeframes, the SMC / MSNR / Fib overlays of the middle timeframe were drawn on BOTH middle charts (zone positions are only valid for one timeframe). Now only the right chart gets them, the other middle chart gets price-only lines.
+- `package.json` test script runs the new stress test; service worker cache name changed.
+
+## v2.39.0: Fibonacci Plan (Multi-Timeframe page)
+
+- New **🎯 Fib Plan On/Off** button next to SMC Plan and MSNR Plan on the entry chart. One plan mode at a time.
+- Engine `js/fibtd.js` follows the multi-timeframe Fibonacci retracement method: HTF trend (HH/HL or LH/LL), HTF swing Fib (low→high in uptrend, high→low in downtrend) with 38.2 / 50 / 61.8 / 78.6 (golden zone 50–61.8), lower-TF swing Fib overlapping the golden zone (confluence), LTF trigger (engulfing, pin bar or minor structure break), SL beyond HTF 78.6%, TP1 prior swing, TP2 127.2%, TP3 161.8% (TP2 needs at least 1:2).
+- Chart overlay: golden zone box, Fib levels and extension levels on the HTF chart, lower-TF Fib levels on the middle chart, confluence box + ★ Fib entry + trigger markers + Entry/SL/TP1/TP2/TP3 on the entry chart.
+- A card under the charts lists each step (✅/❌), the plan, leverage from the risk calculator, and all Fib prices.
+- New test `tests/fibtd-test.mjs`.
+
+## v2.38.1: full project scan and fixes
+
+- `api/news.js`: a failed news request (502) was sent with `s-maxage=180`, so the CDN could keep serving the failure for 3 minutes. Only successful responses are cached now.
+- `api/news.js`: HTML entities are decoded in one pass (no `&amp;lt;` becoming `<`) and numeric entities such as `&#8217;` are decoded.
+- `api/telegram.js`: a request using the server (env) Telegram credentials was counted twice by the rate limiter, so only 10 alerts per minute got through instead of 20.
+- `public/js/app.js`: a slow, older response could overwrite a newer pair / timeframe / route (switching coins quickly showed the wrong candles). Every load now has a sequence guard.
+- `public/js/app.js`: the 45 s background refresh no longer runs while the tab is hidden and no longer re-renders while you are typing in any input.
+- `public/sw.js`: `consensus.js` and `staged.js` are pre-cached, so the app starts fully offline.
+- New test `tests/scan-v2-fixes-test.mjs`; fuzz-checked the Multi-Timeframe pipeline (11 timeframes, flat / crash / zero-volume / 1e-8 price data): no exception, no NaN.
+
 ## v2.36.0: Multi-Timeframe charts: live candle, per-method on/off, closed-candle entry
 - **Live candle** on every timeframe chart (Binance WebSocket per timeframe). The forming candle moves tick by tick (dotted outline), a `Live <price>` line follows it and each card shows `● LIVE` and a `⏱` countdown to the candle close.
 - **Entry / SL / TP use CLOSED candles only.** The live candle is drawn but never fed into the analysis, the plan or the forecast, so the entry no longer jumps while a candle is forming. When a candle closes the page re-analyses itself (fresh klines, with retry if the exchange is a few seconds late).
