@@ -60,6 +60,7 @@ module.exports = async function handler(req, res) {
     text = text.replace(/&[a-zA-Z0-9#]{0,8}$/, '').replace(/<[^>]*$/, '').trim();
   }
 
+  let rateCounted = false;
   if (!token && !chatId) {
     const env = envCreds();
     if (!env) {
@@ -68,6 +69,7 @@ module.exports = async function handler(req, res) {
     if (foreignOrigin(req)) return res.status(403).json({ ok: false, error: 'Origin not allowed' });
     // Env credentials need the owner's secret. Wrong guesses count against the per-minute limit.
     if (limited(req)) return res.status(429).json({ ok: false, error: 'Too many alerts, try again in a minute' });
+    rateCounted = true;
     const secret = String(process.env.TELEGRAM_ALERT_KEY || '').trim();
     if (!secret) return res.status(403).json({ ok: false, error: 'Set TELEGRAM_ALERT_KEY on the server to use its Telegram credentials' });
     if (!crypto.timingSafeEqual(sha(String(body.key || '').trim()), sha(secret))) return res.status(403).json({ ok: false, error: 'Wrong or missing Alert Key' });
@@ -80,7 +82,8 @@ module.exports = async function handler(req, res) {
   if (!TOKEN_RE.test(token) || !CHAT_RE.test(chatId) || !text) {
     return res.status(400).json({ ok: false, error: 'Invalid Telegram token, chatId, or text' });
   }
-  if (limited(req)) {
+  // The env-credentials branch above already counted this request; do not count it twice.
+  if (!rateCounted && limited(req)) {
     return res.status(429).json({ ok: false, error: 'Too many alerts, try again in a minute' });
   }
 

@@ -12,11 +12,18 @@ function stripTags(str) {
   return String(str || '')
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    // Decode entities in ONE pass so "&amp;lt;" becomes "&lt;" (not "<"), and handle numeric entities like &#8217;
+    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (m, e) => {
+      const k = e.toLowerCase();
+      if (k === 'amp') return '&';
+      if (k === 'lt') return '<';
+      if (k === 'gt') return '>';
+      if (k === 'quot') return '"';
+      if (k === 'apos') return "'";
+      if (k === 'nbsp') return ' ';
+      const cp = k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -188,7 +195,8 @@ async function fetchCryptoCurrencyCv() {
 }
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Cache-Control', 's-maxage=180, stale-while-revalidate=120');
+  // Failures must never be cached by the CDN: only the success path below sets a shared-cache lifetime.
+  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -206,6 +214,7 @@ module.exports = async function handler(req, res) {
       fetchRss('CoinDesk', 'https://www.coindesk.com/arc/outboundfeeds/rss/'),
       fetchRss('Google News', 'https://news.google.com/rss/search?q=cryptocurrency+OR+bitcoin+when:1d&hl=en-US&gl=US&ceid=US:en')
     ]);
+    res.setHeader('Cache-Control', 's-maxage=180, stale-while-revalidate=120');
     return res.status(200).json({ ok: true, source: result.source, fetchedAt: Date.now(), news: result.news });
   } catch (_) {
     return res.status(502).json({ ok: false, source: 'none', error: 'Live crypto news unavailable', news: [] });
