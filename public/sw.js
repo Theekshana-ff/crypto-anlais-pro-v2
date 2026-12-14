@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.42.0-smc';
+const CACHE_NAME = 'cryptoanlais-v2.43.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -20,6 +20,7 @@ const STATIC_ASSETS = [
   '/js/smctrend.js',
   '/js/msnrtd.js',
   '/js/fibtd.js',
+  '/js/verdict.js',
   '/js/mtfx.js',
   '/js/consensus.js',
   '/js/staged.js',
