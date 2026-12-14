@@ -14,6 +14,7 @@ import {
   analyzeSMC, analyzeMA, analyzeIchimoku, analyzeRSI, analyzeMACD,
   analyzeBollinger, analyzeVolumeProfile, analyzeFibonacci, findPivots
 } from './indicators.js';
+import { smcTrendTf, aggregateSmcTrend } from './smctrend.js';
 import { TF_MS } from './api.js';
 
 export const MTF_TIMEFRAMES = ['1D', '4H', '1H', '15m', '5m'];   // classic five (kept for the SMC page and the audit tests)
@@ -94,17 +95,12 @@ const fmt = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : '—');
 // Per-method bias on ONE timeframe. `ctx.smc()` is memoised so SMC and ICT share one run.
 // ---------------------------------------------------------------------------
 const METHOD_FNS = {
+  // v2.42.0: the SMC row is now a real trend read (structure + swing sequence + EMA stack + premium/discount, up to 300 candles)
+  // instead of "last BOS/CHoCH inside the last 80 candles", which showed Neutral on every quiet timeframe.
   smc(candles, ctx) {
-    const d = ctx.smc();
-    if (d.insufficientData) return unavailable('Needs at least 40 closed candles');
-    const ev = d.latestStructureEvent;
-    if (!ev || d.structureTrend === 'Ranging') return mk('Neutral', 0, `No confirmed BOS/CHoCH · ${d.zoneBadge}`);
-    const windowLen = Math.min(candles.length, 80);
-    const age = windowLen - 1 - ev.index;
-    const sign = ev.dir === 'Bullish' ? 1 : -1;
-    let strength = ev.type === 'BOS' ? 1 : 0.6;   // CHoCH is an earlier, less confirmed signal
-    if (age > 50) strength *= 0.6;                // old break: weaker
-    return mk(ev.dir, sign * strength, `${ev.type} ${ev.dir} (${age} bars ago) · ${d.zoneBadge}`);
+    const t = ctx.trend();
+    if (!t.valid) return unavailable(t.reason);
+    return mk(t.dir, t.score, t.note);
   },
 
   ict(candles, ctx) {
@@ -224,6 +220,7 @@ export function tfUsability(entry) {
 export function buildMTFMatrix(tfData, nowMs = Date.now(), tfs = MTF_TIMEFRAMES) {
   const tfStatus = {};
   const cells = {};
+  const trendRows = [];
   for (const id of [...MTF_METHOD_IDS, ...MTF_THEORY_IDS]) cells[id] = {};
 
   for (const tf of tfs) {
@@ -242,8 +239,11 @@ export function buildMTFMatrix(tfData, nowMs = Date.now(), tfs = MTF_TIMEFRAMES)
       source: entry?.dataSource || 'none'
     };
 
-    let smcMemo = null;
-    const ctx = { smc: () => (smcMemo ||= analyzeSMC(entry.candles, {}, GOOD_QUALITY)) };
+    let smcMemo = null, trendMemo = null;
+    const ctx = {
+      smc: () => (smcMemo ||= analyzeSMC(entry.candles, {}, GOOD_QUALITY)),
+      trend: () => (trendMemo ||= smcTrendTf(entry.candles))
+    };
 
     for (const id of [...MTF_METHOD_IDS, ...MTF_THEORY_IDS]) {
       if (!gate.usable) { cells[id][tf] = unavailable(gate.reason); continue; }
@@ -253,8 +253,9 @@ export function buildMTFMatrix(tfData, nowMs = Date.now(), tfs = MTF_TIMEFRAMES)
         cells[id][tf] = unavailable('Calculation error');
       }
     }
+    trendRows.push({ tf, minutes: TF_MINUTES[tf] || 0, weight: weightOf(tf), res: (() => { if (!gate.usable) return null; try { return ctx.trend(); } catch (_) { return null; } })() });
   }
-  return { tfStatus, cells, tfs: [...tfs] };
+  return { tfStatus, cells, tfs: [...tfs], smcTrend: aggregateSmcTrend(trendRows) };
 }
 
 // ---------------------------------------------------------------------------
@@ -378,7 +379,7 @@ export function summarizeMTF(matrix, methodId = 'all') {
   const tfs = matrixTfs(matrix);
   const excluded = tfs.filter(tf => !matrix.tfStatus[tf].usable).map(tf => ({ tf, reason: matrix.tfStatus[tf].reason }));
   const warnings = tfs.filter(tf => matrix.tfStatus[tf].warning).map(tf => ({ tf, warning: matrix.tfStatus[tf].warning }));
-  return { method: id, rows, ...align, excluded, warnings, tfStatus: matrix.tfStatus, tfs };
+  return { method: id, rows, ...align, excluded, warnings, tfStatus: matrix.tfStatus, tfs, smcTrend: matrix.smcTrend || null };
 }
 
 // ---------------------------------------------------------------------------

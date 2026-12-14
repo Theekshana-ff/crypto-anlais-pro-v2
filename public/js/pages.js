@@ -1900,6 +1900,34 @@ function renderMTFTradePlans(sets, method, focusTf, coin) {
     </section>`;
 }
 
+// v2.42.0: SMC trend card. One row per timeframe (bar = trend strength), then the top-down reading.
+function renderSmcTrendCard(st) {
+  if (!st || !st.reliable) {
+    return `<section class="card"><div class="card-title">🧭 SMC Trend (multi-timeframe)</div><div class="mtf-dim" style="font-size:12.5px;margin-top:6px;">Not enough usable timeframes for a trend read (needs 2 or more with live, closed candles).</div></section>`;
+  }
+  const cls = (d) => (d === 'Bullish' ? 'up' : (d === 'Bearish' ? 'down' : ''));
+  const rows = st.rows.slice().sort((a, b) => tfMinutesOf(b.tf) - tfMinutesOf(a.tf)).map(r => {
+    if (!r.valid) return `<div class="smct-row smct-off"><span class="smct-tf">${escapeHtml(r.tf)}</span><span class="smct-bar"></span><span class="smct-txt">Unavailable</span></div>`;
+    const w = Math.round(Math.min(1, Math.abs(r.score)) * 100);
+    const side = r.score >= 0 ? 'smct-up' : 'smct-dn';
+    const inv = Number.isFinite(r.invalidation) ? ` · breaks if ${r.score >= 0 ? 'below' : 'above'} ${formatPrice(r.invalidation)}` : '';
+    return `<div class="smct-row"><span class="smct-tf">${escapeHtml(r.tf)}</span><span class="smct-bar"><i class="${side}" style="width:${w}%"></i></span><span class="smct-txt"><b class="${cls(r.dir)}">${r.dir === 'Neutral' ? 'Range' : escapeHtml(r.dir)}</b> · ${escapeHtml(r.phase)}${r.zone ? ' · ' + escapeHtml(r.zone) : ''}${escapeHtml(inv)}</span></div>`;
+  }).join('');
+  return `
+    <section class="card">
+      <div class="card-title">🧭 SMC Trend (multi-timeframe)</div>
+      <div class="kv-list" style="margin-top:8px;">
+        <div class="kv-row"><span>Main trend (top-down)</span><b class="${cls(st.trend)}">${st.trend === 'Neutral' ? 'Range' : escapeHtml(st.trend)}</b></div>
+        <div class="kv-row"><span>Higher TFs (${escapeHtml(st.htfTfs.join(' / '))})</span><b>${(st.htfNet * 100).toFixed(0)}</b></div>
+        <div class="kv-row"><span>Lower TFs (${escapeHtml(st.ltfTfs.join(' / '))})</span><b>${(st.ltfNet * 100).toFixed(0)}</b></div>
+        ${st.confidence != null ? `<div class="kv-row"><span>Agreement</span><b>${st.confidence}%</b></div>` : ''}
+      </div>
+      <div class="smct-list">${rows}</div>
+      <div class="mtf-sugg mtf-sugg-${st.conflict ? 'amber' : (st.trend === 'Bullish' ? 'green' : (st.trend === 'Bearish' ? 'red' : 'amber'))}" style="margin-top:8px;"><div class="mtf-sugg-sub">${escapeHtml(st.scenario)}</div></div>
+      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Scores run from -100 (strong bearish) to +100 (strong bullish). Agreement = share of timeframe weight on the same side. It is not a win probability. Educational analysis only.</div>
+    </section>`;
+}
+
 function renderMTFSummaryAndSuggestion(summary, report, focusTf, cons = null) {
   const ms = buildMarketSummary(summary, cons);
   const riskCls = ms.risk === 'Low' ? 'up' : (ms.risk === 'High' ? 'down' : 'mtf-amber');
@@ -1911,6 +1939,7 @@ function renderMTFSummaryAndSuggestion(summary, report, focusTf, cons = null) {
   const lv = sg ? sg.levels : null;
   const fp = (n) => (Number.isFinite(n) ? formatPrice(n) : '—');
   return `
+    ${renderSmcTrendCard(summary && summary.smcTrend)}
     <section class="card">
       <div class="card-title">Market Summary</div>
       <div class="kv-list" style="margin-top:8px;">

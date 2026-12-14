@@ -32,6 +32,19 @@ export const TF_MS = {
 
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
 const klineCache = new Map();
+const klineInflight = new Map();
+// v2.42.0 (scale): cache time depends on the timeframe, and a cached list is dropped the moment a new candle has closed.
+// Many parallel callers asking for the same pair + timeframe share ONE request (in-flight dedupe).
+function klineTtlMs(tf) {
+  const ms = TF_MS[tf] || 0;
+  return ms <= 5 * 60 * 1000 ? 15000 : (ms <= 60 * 60 * 1000 ? 30000 : 60000);
+}
+function klineCacheFresh(entry, tf, now = Date.now()) {
+  if (!entry || now - entry.ts >= klineTtlMs(tf)) return false;
+  const ms = TF_MS[tf] || 0;
+  if (ms > 0 && ms <= 12 * 60 * 60 * 1000 && Math.floor(entry.ts / ms) !== Math.floor(now / ms)) return false;   // a candle closed since
+  return true;
+}
 // Keep the candle cache small: drop expired entries first, then the oldest ones (the MTF scan touches many pairs x timeframes).
 function pruneKlineCache(now = Date.now(), max = 120) {
   if (klineCache.size <= max) return;
@@ -241,7 +254,15 @@ function generateSimulatedCandles(pair, tf, count = 250) {
 }
 
 // Fetch CLOSED candles (drops the currently forming last live candle for Closed Candle Rule)
-export async function fetchCandles(pair, tf = '4H', limit = 250, opts = null) {
+export function fetchCandles(pair, tf = '4H', limit = 250, opts = null) {
+  const key = `${String(pair || '').toUpperCase()}|${tf}|${limit}`;
+  if (!(opts && opts.fresh) && klineInflight.has(key)) return klineInflight.get(key);
+  const p = fetchCandlesImpl(pair, tf, limit, opts).finally(() => { if (klineInflight.get(key) === p) klineInflight.delete(key); });
+  if (!(opts && opts.fresh)) klineInflight.set(key, p);
+  return p;
+}
+
+async function fetchCandlesImpl(pair, tf = '4H', limit = 250, opts = null) {
   const cleanPair = String(pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!SYMBOL_REGEX.test(cleanPair)) {
     return {
@@ -272,7 +293,7 @@ export async function fetchCandles(pair, tf = '4H', limit = 250, opts = null) {
   const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 250, 50), 1000);
   const cacheKey = `${cleanPair}_${interval}_${safeLimit}`;
   const cached = klineCache.get(cacheKey);
-  if (!(opts && opts.fresh) && cached && Date.now() - cached.ts < 20000) {
+  if (!(opts && opts.fresh) && klineCacheFresh(cached, tf)) {
     return cached;
   }
 

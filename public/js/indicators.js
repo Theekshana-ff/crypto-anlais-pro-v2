@@ -268,9 +268,12 @@ export function evaluateTimeframeBias(tfCandles) {
   const lh = highs.length >= 2 && highs[highs.length - 1].price < highs[highs.length - 2].price;
   const ll = lows.length >= 2 && lows[lows.length - 1].price < lows[lows.length - 2].price;
 
+  // v2.42.0: mixed swings (HH with LL = expanding range, LH with HL = contracting range) are Ranging.
+  // Before, any single HH or HL was enough for Bullish even when the other swing pointed down.
   let structureDir = 'Ranging';
   if (hh && hl) structureDir = 'Bullish';
   else if (lh && ll) structureDir = 'Bearish';
+  else if ((hh && ll) || (lh && hl)) structureDir = 'Ranging';
   else if (hh || hl) structureDir = 'Bullish';
   else if (lh || ll) structureDir = 'Bearish';
 
@@ -522,10 +525,14 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
         const swept = isHigh ? (c.high > p.price && c.close < p.price) : (c.low < p.price && c.close > p.price);
         if (!swept) continue;
         if (!best || i > best.index) {
-          const after = recent.slice(i);
+          // v2.42.0: the stop anchor is the extreme of the sweep move up to the structure break (like the Top-Down engine).
+          // Before it was the extreme up to NOW, so a later drop below the sweep wick dragged the stop down with price
+          // and the INVALIDATED state could never fire.
+          const endIdx = (latestStructureEvent && latestStructureEvent.index >= i) ? latestStructureEvent.index : recent.length - 1;
+          const seg = recent.slice(i, endIdx + 1);
           best = isHigh
-            ? { level: p.price, sweepHigh: c.high, extreme: Math.max(...after.map(x => x.high)), index: i }
-            : { level: p.price, sweepLow: c.low, extreme: Math.min(...after.map(x => x.low)), index: i };
+            ? { level: p.price, sweepHigh: c.high, extreme: Math.max(...seg.map(x => x.high)), index: i }
+            : { level: p.price, sweepLow: c.low, extreme: Math.min(...seg.map(x => x.low)), index: i };
         }
         break;
       }
@@ -744,7 +751,15 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
 
     // ---- 10. Invalidation uses the WICK (an exchange stop triggers on a wick, not on a close) ----
     const setupExisted = validStructure && validZone;
-    const invalidated = setupExisted && (isLong ? last.low < stopLoss : last.high > stopLoss);
+    // v2.42.0: any candle after the structure break that traded beyond the structural stop kills the setup, not only the last candle.
+    const structuralStop = isLong
+      ? Math.min(entryLow, sweepExtreme ?? entryLow) - atrBuffer
+      : Math.max(entryHigh, sweepExtreme ?? entryHigh) + atrBuffer;
+    const sinceBreak = latestStructureEvent ? recent.slice(latestStructureEvent.index + 1) : [];
+    const invalidated = setupExisted && (
+      (isLong ? last.low < stopLoss : last.high > stopLoss)
+      || sinceBreak.some(cd => isLong ? cd.low < structuralStop : cd.high > structuralStop)
+    );
 
     const checks = [
       { label: `HTF Trend Aligned (${htfLabel0}: ${d1Bias.status}${sH4.tf || !ctxIn ? ` · ${htfLabel1}: ${h4Bias.status}` : ''})`, ok: trendOk },
