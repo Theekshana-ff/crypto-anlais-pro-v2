@@ -71,11 +71,14 @@ export function draw(cv,a,v,p,px,L,fm,td,mn,fb){const W=cv.width=cv.clientWidth*
  const live=fm&&fm.time>a.c[n-1].time?fm:null,all=live?a.c.concat([live]):a.c,N=all.length;
  const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p?330:200),slots=v.n+(v.off?0:8);
  let lo=Math.min(...w.map(x=>x.low)),hi=Math.max(...w.map(x=>x.high));
- if(p)[p.up,p.down].filter(Boolean).forEach(x=>[x.e,x.sl,x.tp1,x.tp2,x.tp3].filter(Number.isFinite).forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)}));
+ const rw=w.slice(-Math.max(20,Math.ceil(w.length/2))),rlo=Math.min(...rw.map(x=>x.low)),rhi=Math.max(...rw.map(x=>x.high));
+ if(w.length>=30&&hi-lo>4*(rhi-rlo)){lo=rlo;hi=rhi}
+ if(p){const xs=[p.up,p.down].filter(Boolean);xs.forEach(x=>[x.e,x.sl].forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)}));
+  const sp=hi-lo||1;xs.forEach(x=>[x.tp1,x.tp2,x.tp3].filter(Number.isFinite).forEach(q=>{if(q<hi+sp*1.5&&q>lo-sp*1.5){lo=Math.min(lo,q);hi=Math.max(hi,q)}}))}
 const FB=fb&&fb.F,fr=fb&&fb.role,fh=FB&&FB.htf;
  if(fh&&fr==='htf'){[fh.leg.lo,fh.leg.hi].forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)})}
  const pad=(hi-lo)*.06||1;lo-=pad;hi+=pad;const Y=q=>H-(q-lo)/(hi-lo)*H;const X=i=>(i-s+.5)*pw/slots;const LB=[];g.font='20px sans-serif';g.textAlign='left';
- const hl=(q,col,t,dash=[8,6],lw=2,x0=0)=>{if(q==null||!isFinite(q)||q<lo||q>hi)return;g.strokeStyle=col;g.lineWidth=lw;g.setLineDash(dash);g.beginPath();g.moveTo(x0,Y(q));g.lineTo(pw,Y(q));g.stroke();g.setLineDash([]);if(t)LB.push({y:Y(q),col,t})};
+ const hl=(q,col,t,dash=[8,6],lw=2,x0=0,off)=>{if(q==null||!isFinite(q))return;if(q<lo||q>hi){if(off&&t)LB.push({y:q>hi?8:H-8,col,t:(q>hi?'▲ ':'▼ ')+t});return}g.strokeStyle=col;g.lineWidth=lw;g.setLineDash(dash);g.beginPath();g.moveTo(x0,Y(q));g.lineTo(pw,Y(q));g.stroke();g.setLineDash([]);if(t)LB.push({y:Y(q),col,t})};
  const box=(x0,q1,q2,col)=>{const x=Math.max(0,x0),y=Math.min(Y(q1),Y(q2));g.fillStyle=col;g.fillRect(x,y,pw-x,Math.abs(Y(q1)-Y(q2)))};
  g.save();g.beginPath();g.rect(0,0,pw,H);g.clip();
  const T=td&&td.T,tr=td&&td.role,tl=T&&T.ltf,tpoi=T&&T.mtf&&T.mtf.poi,rg=T&&T.htf&&T.htf.range;
@@ -127,7 +130,7 @@ function drawPlan(g,p,Y,lo,hi,pw,hl,box){const one=p.m!=='all',pct=(x,y)=>Math.a
   g.globalAlpha=.11;g.fillStyle='#26a69a';g.fillRect(34,Math.min(ye,yt),pw-34,Math.abs(ye-yt));g.fillStyle='#ef5350';g.fillRect(34,Math.min(ye,ys),pw-34,Math.abs(ye-ys));
   g.globalAlpha=.75;g.fillStyle='#26a69a';g.fillRect(bx,Math.min(ye,yt),7,Math.abs(ye-yt));g.fillStyle='#ef5350';g.fillRect(bx,Math.min(ye,ys),7,Math.abs(ye-ys));g.globalAlpha=1;
   hl(x.e,'#378add',pre+'Entry '+f(x.e),[],4,34);hl(x.sl,'#ef5350',pre+'SL · -'+pct(x.sl,x.e).toFixed(2)+'% '+f(x.sl),[8,6],2,34);
-  hl(x.tp1,'#26a69a',pre+'TP1'+rr(x.tp1)+(x.be?' → BE':'')+' '+f(x.tp1),[8,6],2,34);hl(x.tp2,'#26a69a',pre+'TP2'+rr(x.tp2)+' '+f(x.tp2),[8,6],2,34);if(x.tp3!=null)hl(x.tp3,'#00bfa5',pre+'TP3'+rr(x.tp3)+' '+f(x.tp3),[8,6],2,34)});
+  hl(x.tp1,'#26a69a',pre+'TP1'+rr(x.tp1)+(x.be?' → BE':'')+' '+f(x.tp1),[8,6],2,34,1);hl(x.tp2,'#26a69a',pre+'TP2'+rr(x.tp2)+' '+f(x.tp2),[8,6],2,34,1);if(x.tp3!=null)hl(x.tp3,'#00bfa5',pre+'TP3'+rr(x.tp3)+' '+f(x.tp3),[8,6],2,34,1)});
  if(p.pull)hl(p.pull.e,'#42a5f5','Limit '+f(p.pull.e),[],2,34)}
 
 export const analyzeForTest=analyze,DEF_LAYERS=DEF;
@@ -142,11 +145,11 @@ function describe(a,i,N,tf){const out=[`Trend: EMA200 ට ${a.side>0?'උඩි�
 const fmtCd=ms=>{const t=Math.max(0,Math.ceil(ms/1000)),d=Math.floor(t/86400),h=Math.floor(t%86400/3600),m=Math.floor(t%3600/60),q=t%60,z=x=>String(x).padStart(2,'0');return d?d+'d '+h+'h':h?h+'h '+z(m)+'m':z(m)+':'+z(q)};
 const pc=(x,y)=>(Math.abs(x-y)/y*100).toFixed(2);
 function tdCard(T){if(!T)return'<div class="mp-card"><h3>🎯 SMC Top-Down</h3><p>Data මදි.</p></div>';
- const p=T.plan,tag=T.ok?(p.limit?'LIMIT ENTRY':'ENTER ZONE'):T.status==='NO TRADE'?'NO TRADE':'WAIT';
+ const p=T.plan,tag=T.ok?(p.limit?'LIMIT ENTRY':'ENTER ZONE'):T.status==='NO TRADE'||T.status==='LOW QUALITY'?T.status:'WAIT';
  const row=(n,q,e)=>`<br>${n}: <b>${f(q)}</b> · ${e}`,k=RK(),bal=+k.bal,pr=+k.pct;
  let plan='';if(p){plan=`<p><b>${p.d>0?'Long ↑':'Short ↓'}</b>${p.valid?'':' (RR මදි, trade නොකරන්න)'}${row('Entry'+(p.limit?' (limit)':''),p.e,'OB/FVG edge')}${row('SL',p.sl,'-'+pc(p.sl,p.e)+'% · sweep එකෙන් පිටත')}${row('TP1',p.tp1,'+'+pc(p.tp1,p.e)+'% · 1:'+p.rr1.toFixed(1)+' · '+p.tp1t)}${p.tp2==null?'':row('TP2',p.tp2,'+'+pc(p.tp2,p.e)+'% · 1:'+p.rr2.toFixed(1)+' · '+p.tp2t)}</p>`;
   if(p.valid&&bal>0&&pr>0&&p.tp2!=null){const r=riskCalc(p,bal,pr);plan+=`<p>Leverage (auto) <b>${r.lev}x</b> · position ${m2(r.not)} USDT · loss -${m2(r.rk)} · TP2 +${m2(r.p2)}</p>`}}
- return`<div class="mp-card" id="mp-tdc"><h3>🎯 SMC Top-Down · <span class="${T.ok?'up':'mp-dim'}">${tag}</span></h3>${T.steps.map((x,i)=>`<div>${x.ok?'✅':'❌'} ${i+1}. ${x.t}${x.why?' <small class="mp-dim">· '+x.why+'</small>':''}</div>`).join('')}<p><b>${T.reason}</b></p>${plan}<p class="mp-dim">HTF bias (BOS/CHoCH) → Discount/Premium 50% → MTF OB/FVG POI → LTF sweep → CHoCH → OB/FVG limit. SL sweep එකට පිටින්, TP2 අවම 1:${MIN_RR}. Close වුණු candle වලින් විතරයි. Financial advice නෙවෙයි.</p></div>`}
+ return`<div class="mp-card" id="mp-tdc"><h3>🎯 SMC Top-Down · <span class="${T.ok?'up':'mp-dim'}">${tag}</span></h3>${T.steps.map((x,i)=>`<div>${x.ok?'✅':'❌'} ${i+1}. ${x.t}${x.why?' <small class="mp-dim">· '+x.why+'</small>':''}</div>`).join('')}<p><b>${T.reason}</b></p>${T.quality?`<p>Quality: <b>${T.quality.grade}</b> (${T.quality.score}/100)<br>${T.quality.items.join('<br>')}</p>`:''}${plan}<p class="mp-dim">HTF bias (BOS/CHoCH) → Discount/Premium 50% → MTF OB/FVG POI → LTF sweep → CHoCH → OB/FVG limit. SL sweep එකට පිටින්, TP2 අවම 1:${MIN_RR}. Close වුණු candle වලින් විතරයි. Financial advice නෙවෙයි.</p></div>`}
 function mnCard(T){if(!T)return'<div class="mp-card"><h3>🎯 MSNR</h3><p>Data මදි.</p></div>';
  const p=T.plan,tag=T.ok?(p.limit?'LIMIT ENTRY':'ENTER ZONE'):T.status==='NO TRADE'?'NO TRADE':'WAIT',row=(n,q,e)=>`<br>${n}: <b>${f(q)}</b> · ${e}`,k=RK(),bal=+k.bal,pr=+k.pct;
  let plan='';if(p){plan=`<p><b>${p.d>0?'Buy ↑':'Sell ↓'}</b>${p.valid?'':' (RR මදි, trade නොකරන්න)'}${row('Entry'+(p.limit?' (limit)':''),p.e,T.ltf&&T.ltf.triggers.some(x=>x.t==='CHoCH/BOS')?'break & retest':'confirmation close')}${row('SL',p.sl,'-'+pc(p.sl,p.e)+'% · level/wick එකට පිටින්')}${row('TP1',p.tp1,'+'+pc(p.tp1,p.e)+'% · 1:2 · hit වුණාම SL → breakeven')}${row('TP2',p.tp2,'+'+pc(p.tp2,p.e)+'% · 1:'+p.rr2.toFixed(1)+' · '+p.tp2t)}</p>`;
@@ -158,7 +161,7 @@ function fibCard(T){if(!T)return'<div class="mp-card"><h3>🎯 Fibonacci</h3><p>
   if(p.valid&&bal>0&&pr>0){const r=riskCalc(p,bal,pr);plan+=`<p>Leverage (auto) <b>${r.lev}x</b> · position ${m2(r.not)} USDT · loss -${m2(r.rk)} · TP2 +${m2(r.p2)}</p>`}}
  const lvls=h?`<p class="mp-dim">HTF swing ${f(h.leg.a.p)} → ${f(h.leg.b.p)} · retrace දැන් ${pc2(Math.max(0,h.retr))}<br>${FIB_RET.map(r=>pc2(r)+' '+f(h.levels[r])).join(' · ')}<br>Golden zone ${f(h.golden.lo)} – ${f(h.golden.hi)} · Ext ${FIB_EXT.map(e=>pc2(e)+' '+f(h.ext[e])).join(' · ')}</p>`:'';
  return`<div class="mp-card" id="mp-fbc"><h3>🎯 Fibonacci · <span class="${T.ok?'up':'mp-dim'}">${tag}</span></h3>${T.steps.map((x,i)=>`<div>${x.ok?'✅':'❌'} ${i+1}. ${x.t}${x.why?' <small class="mp-dim">· '+x.why+'</small>':''}</div>`).join('')}<p><b>${T.reason}</b></p>${plan}${lvls}<p class="mp-dim">HTF trend → swing ${'low→high (Up) / high→low (Down)'} Fib → 38.2 / 50 / 61.8 (golden 50–61.8) → lower TF swing Fib overlap = confluence → engulfing / pin bar / structure break → SL HTF 78.6% ට පිටින් → TP: prior swing, 127.2%, 161.8%. TP2 අවම 1:${FIB_RR}. Close වුණු candle වලින් විතරයි. Financial advice නෙවෙයි.</p></div>`}
-const planOf=(X,tag)=>X&&X.plan&&X.plan.valid?{up:X.d>0?X.plan:null,down:X.d<0?X.plan:null,m:'smc',tag}:null;
+const planOf=(X,tag)=>X&&X.plan&&X.plan.valid?{up:X.d>0?X.plan:null,down:X.d<0?X.plan:null,m:'smc',tag:tag+(X.quality?X.quality.grade+' ':'')}:null;
 function liveStop(){(S.stops||[]).forEach(x=>{try{x()}catch{}});S.stops=[];S.liveKey='';S.wsMap={};clearTimeout(S.pt);S.pt=0;clearTimeout(S.rt)}
 function tickUI(root){if(!root.isConnected)return;const t=S.tfs.at(-1),k=S.live[t];
  root.querySelectorAll('.mp-cd').forEach(el=>{const q=S.live[el.dataset.t];el.textContent=q?'⏱ '+fmtCd(q.closeTime+1-Date.now()):''});

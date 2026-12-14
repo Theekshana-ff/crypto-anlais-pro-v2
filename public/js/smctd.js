@@ -3,6 +3,7 @@
 // OB/FVG POI, liquidity sweep, LTF CHoCH, limit at OB/FVG, SL beyond the sweep, TP1 near liquidity,
 // TP2 HTF liquidity, trade only when TP2 gives at least 1:3.
 export const MIN_RR = 3;
+const FAR_RR = 12, CAP_RR = 6, MAX_AGE = 60;
 const DAY = 86400000;
 
 const atrOf = (c, n = 14) => { const s = c.slice(-n); return s.reduce((t, x) => t + x.high - x.low, 0) / (s.length || 1) || 1e-9; };
@@ -161,9 +162,6 @@ export function smcTopDown(data, tfs, live) {
     const hit = d > 0 ? L[i].low < p.p && L[i].close > p.p : L[i].high > p.p && L[i].close < p.p;
     if (hit) sweep = { i, level: p.p, p: d > 0 ? L[i].low : L[i].high, from: p.i };
   }
-  if (sweep) { // keep the true extreme of the move after the sweep (until CHoCH)
-    const rest = L.slice(sweep.i); sweep.p = d > 0 ? Math.min(...rest.map(x => x.low)) : Math.max(...rest.map(x => x.high));
-  }
   step(sweep, 'Liquidity sweep', sweep ? `${sweep.level.toPrecision(5)} sweep වුණා` : 'sweep එකක් තවම නැහැ');
   res.ltf.sweep = sweep;
   if (!sweep) { res.reason = 'POI එකේ liquidity sweep එකක් එනකම් බලා ඉන්න.'; return res; }
@@ -172,13 +170,26 @@ export function smcTopDown(data, tfs, live) {
   const opp = d > 0 ? lH : lL, before = opp.filter(q => q.i < sweep.i).pop();
   let choch = null;
   if (before) for (let i = sweep.i + 1; i < L.length; i++) if ((L[i].close - before.p) * d > 0) { choch = { i, p: before.p, from: before.i }; break; }
-  step(choch, 'LTF CHoCH', choch ? `${choch.p.toPrecision(5)} break වුණා` : `CHoCH ${before ? before.p.toPrecision(5) : ''} තවම නැහැ`);
+  // SL anchor = true extreme of the sweep move up to the CHoCH (candles after the CHoCH must not take it out)
+  const seg = L.slice(sweep.i, (choch ? choch.i : L.length - 1) + 1);
+  sweep.p = d > 0 ? Math.min(...seg.map(x => x.low)) : Math.max(...seg.map(x => x.high));
+  const swept = !!choch && L.slice(choch.i + 1).some(y => d > 0 ? y.low < sweep.p : y.high > sweep.p);
+  step(choch && !swept, 'LTF CHoCH', choch ? (swept ? 'CHoCH එකෙන් පස්සේ sweep extreme එක කැඩුණා (structure invalid)' : `${choch.p.toPrecision(5)} break වුණා`) : `CHoCH ${before ? before.p.toPrecision(5) : ''} තවම නැහැ`);
   res.ltf.choch = choch;
   if (!choch) { res.reason = 'LTF CHoCH එකක් එනකම් බලා ඉන්න.'; return res; }
+  if (swept) { res.status = 'NO TRADE'; res.reason = 'CHoCH එකෙන් පස්සේ sweep එකේ extreme එක කැඩුණා. Setup අවලංගුයි.'; return res; }
 
-  // 7. entry zone from the CHoCH leg: OB (last opposite candle) or FVG
-  const leg = L.slice(sweep.i, choch.i + 1); let ob = null, fz = null;
-  for (let i = choch.i - 1; i >= sweep.i; i--) if ((L[i].close - L[i].open) * d < 0) { ob = { kind: 'OB', i, lo: L[i].low, hi: L[i].high }; break; }
+  // 6b. the CHoCH must be a real impulse (displacement): imbalance (FVG) or a strong body
+  const leg = L.slice(sweep.i, choch.i + 1), bodyMax = Math.max(...leg.map(x => Math.abs(x.close - x.open)));
+  let legFvg = false;
+  for (let i = Math.max(sweep.i, 1); i < choch.i; i++) { const a = L[i - 1], b = L[i + 1]; if (d > 0 ? b.low > a.high : b.high < a.low) legFvg = true; }
+  const disp = legFvg || bodyMax >= aL * 1.2;
+  step(disp, 'Displacement (ශක්තිමත් impulse)', disp ? `${legFvg ? 'FVG' : ''}${legFvg && bodyMax >= aL * 1.2 ? ' + ' : ''}${bodyMax >= aL * 1.2 ? 'ලොකු body ' + (bodyMax / aL).toFixed(1) + ' ATR' : ''}` : 'CHoCH එක දුර්වලයි (FVG / ලොකු body නැහැ)');
+  if (!disp) { res.reason = 'CHoCH එකේ displacement නැහැ, දුර්වල break එකක්.'; return res; }
+
+  // 7. entry zone from the CHoCH leg: OB = ORIGIN opposite candle of the leg (most extreme), or FVG
+  let ob = null, fz = null;
+  for (let i = sweep.i; i < choch.i; i++) if ((L[i].close - L[i].open) * d < 0 && (!ob || (d > 0 ? L[i].low < ob.lo : L[i].high > ob.hi))) ob = { kind: 'OB', i, lo: L[i].low, hi: L[i].high };
   for (let i = Math.max(sweep.i, 1); i < choch.i; i++) { const a = L[i - 1], b = L[i + 1]; if (!b) continue;
     if (d > 0 && b.low > a.high) fz = { kind: 'FVG', i: i - 1, lo: a.high, hi: b.low };
     if (d < 0 && b.high < a.low) fz = { kind: 'FVG', i: i - 1, lo: b.high, hi: a.low }; }
@@ -189,6 +200,11 @@ export function smcTopDown(data, tfs, live) {
   const zone = both || ob || fz, edge = d > 0 ? zone.hi : zone.lo;
   const e = d > 0 ? Math.min(edge, price) : Math.max(edge, price), limit = (price - edge) * d > 0;
   res.ltf.zone = zone; res.ltf.ob = ob; res.ltf.fvg = fz;
+
+  // 7b. freshness: the zone must not have been tapped already (entry would be gone) and the setup must be recent
+  const tapIdx = L.findIndex((y, i) => i > choch.i && (d > 0 ? y.low <= edge : y.high >= edge));
+  const triggered = tapIdx >= 0 && limit, age = L.length - 1 - choch.i, stale = age > MAX_AGE, fresh = !triggered && !stale;
+  step(fresh, 'Setup fresh (zone එක තවම touch වෙලා නැහැ)', triggered ? 'Zone එක දැනටමත් touch වෙලා, entry එක යන්න ඇති' : stale ? `CHoCH වෙලා candle ${age}ක් ගතවෙලා (පරණයි)` : `CHoCH වෙලා candle ${age}ක්`);
 
   // 8. SL beyond the sweep (+ buffer, not tighter than 0.6 ATR), TP1 near liquidity, TP2 HTF liquidity, RR >= 1:3
   let sl = sweep.p - d * Math.max(aL * .25, e * .0004);
@@ -201,13 +217,35 @@ export function smcTopDown(data, tfs, live) {
   if (rg) major.push({ p: d > 0 ? rg.hi : rg.lo, t: 'HTF range ' + (d > 0 ? 'High' : 'Low') });
   (d > 0 ? st.H : st.L).forEach(s => { if (!H.slice(s.i + 1).some(y => d > 0 ? y.high > s.p : y.low < s.p)) major.push({ p: s.p, t: 'HTF ' + (d > 0 ? 'High' : 'Low') }); });
   const tp2c = major.filter(q => (q.p - tp1) * d > 0).sort((a, b) => (a.p - b.p) * d);
-  const tp2p = tp2c.find(q => Math.abs(q.p - e) / risk >= MIN_RR) || tp2c.at(-1), tp2 = tp2p ? tp2p.p : null;
-  const rr1 = Math.abs(tp1 - e) / risk, rr2 = tp2 == null ? 0 : Math.abs(tp2 - e) / risk;
-  const dead = (price - sl) * d <= 0;
+  const tp2p = tp2c.find(q => Math.abs(q.p - e) / risk >= MIN_RR) || tp2c.at(-1); let tp2 = tp2p ? tp2p.p : null;
+  const rr1 = Math.abs(tp1 - e) / risk; let rr2 = tp2 == null ? 0 : Math.abs(tp2 - e) / risk, far = null;
+  // HTF target absurdly far (e.g. 1:50): price will hit the SL long before it. Use a reachable TP2 and keep the far level as info.
+  if (tp2 != null && rr2 > FAR_RR) { far = { p: tp2, rr: rr2, t: tp2p.t }; const cr = Math.max(CAP_RR, rr1 + 1); tp2 = e + d * cr * risk; rr2 = cr; }
+  const dead = (price - sl) * d <= 0 || (price - tp1) * d >= 0;
   const rrOk = tp2 != null && rr2 >= MIN_RR && !dead;
-  step(rrOk, `R:R අවම 1:${MIN_RR}`, dead ? 'Price SL එක පහු කළා (setup අවලංගුයි)' : tp2 == null ? 'HTF liquidity target නැහැ' : `TP2 = 1:${rr2.toFixed(1)}${rr2 < MIN_RR ? ' (මදි)' : ''}`);
-  res.plan = { d, e, sl, tp1, tp2, rr1, rr2, limit, tp1t: tp1p ? tp1p.t : '2R', tp2t: tp2p ? tp2p.t : '', valid: rrOk };
-  res.ok = rrOk; res.status = rrOk ? (limit ? 'LIMIT' : 'ENTER') : 'NO TRADE';
-  res.reason = rrOk ? (limit ? 'Limit order එක OB/FVG edge එකට දාන්න.' : 'Price දැනටමත් zone එක ඇතුළේ.') : dead ? 'Setup අවලංගුයි.' : `R:R 1:${MIN_RR} වඩා අඩුයි, trade එක නැහැ.`;
+  step(rrOk, `R:R අවම 1:${MIN_RR}`, dead ? 'Price SL / TP1 පහු කළා (setup අවලංගුයි)' : tp2 == null ? 'HTF liquidity target නැහැ' : `TP2 = 1:${rr2.toFixed(1)}${rr2 < MIN_RR ? ' (මදි)' : ''}`);
+
+  // 9. quality score (A / B / C). A trade needs grade B or better.
+  const items = []; let score = 30;
+  const add = (pts, ok, t) => { if (ok) { score += pts; items.push('✓ ' + t); } else items.push('✗ ' + t); };
+  const cut = L[sweep.i].time, preL = liquidity(L.slice(0, sweep.i), aL), preM = liquidity(M.filter(x => x.time < cut), aM), tol = Math.max(aL * .35, aM * .2);
+  const strongT = d > 0 ? ['EQL', 'PDL'] : ['EQH', 'PDH'];
+  const near = q => Math.abs(q.p - sweep.level) <= tol;
+  const strong = [...preL, ...preM].some(q => strongT.includes(q.t) && near(q)), swing = [...preL, ...preM].some(q => (q.t === 'SwL' || q.t === 'SwH') && near(q));
+  if (strong) { score += 15; items.push('✓ Sweep එක EQH/EQL / PDH/PDL liquidity එකක්'); } else if (swing) { score += 8; items.push('✓ Sweep එක swing liquidity එකක්'); } else items.push('✗ Sweep එක දුර්වල liquidity එකක්');
+  add(10, !!poi.conf, 'MTF POI: OB + FVG confluence');
+  add(10, legFvg || bodyMax >= aL * 1.5, 'ශක්තිමත් displacement');
+  add(5, !!both, 'Entry zone: OB + FVG overlap');
+  const hr = new Date(L[L.length - 1].time).getUTCHours(), kz = (hr >= 7 && hr < 10) || (hr >= 12 && hr < 15);
+  add(10, kz, 'London / NY kill zone');
+  add(10, structure(M, 3).trend === d, `${N > 2 ? 'MTF' : 'HTF'} structure bias එකට ගැළපෙනවා`);
+  add(10, rr2 >= 5, 'TP2 R:R 1:5+');
+  score = Math.min(100, score);
+  const grade = score >= 75 ? 'A' : score >= 60 ? 'B' : 'C';
+  res.quality = { score, grade, items };
+  const valid = rrOk && fresh;
+  res.plan = { d, e, sl, tp1, tp2, rr1, rr2, limit, tp1t: tp1p ? tp1p.t : '2R', tp2t: far ? `${far.rr.toFixed(0)}R ${far.t} ගොඩක් ඈතයි, TP2 = ${rr2.toFixed(1)}R` : tp2p ? tp2p.t : '', far, valid };
+  res.ok = valid && grade !== 'C'; res.status = res.ok ? (limit ? 'LIMIT' : 'ENTER') : valid ? 'LOW QUALITY' : 'NO TRADE';
+  res.reason = res.ok ? (limit ? 'Limit order එක OB/FVG edge එකට දාන්න.' : 'Price දැනටමත් zone එක ඇතුළේ.') : valid ? `Quality ${grade} (${score}/100), trade නොකරන්න. Confluence වැඩි setup එකක් බලන්න.` : dead ? 'Setup අවලංගුයි.' : !fresh ? 'Setup එක පරණයි / zone එක දැනටමත් touch වෙලා.' : `R:R 1:${MIN_RR} වඩා අඩුයි, trade එක නැහැ.`;
   return res;
 }
