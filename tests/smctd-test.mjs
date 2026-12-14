@@ -29,7 +29,7 @@ for (let k = 0; k < 400; k++) {
     ok((p.e - p.sl) * d > 0, 'SL on the loss side of entry');
     ok((p.tp1 - p.e) * d > 0, 'TP1 beyond entry');
     if (p.tp2 != null) ok((p.tp2 - p.tp1) * d > 0, 'TP2 beyond TP1');
-    if (p.valid) { valid++; ok(p.rr2 >= MIN_RR - 1e-9, 'valid plan has RR >= 1:3'); ok(T.ok, 'ok flag'); }
+    if (p.valid) { valid++; ok(p.rr2 >= MIN_RR - 1e-9, 'valid plan has RR >= 1:3'); ok(T.quality && T.quality.grade, 'quality present'); ok(T.ok === (T.quality.grade !== 'C'), 'ok = valid plan + grade A/B'); ok(T.quality.score >= 0 && T.quality.score <= 100, 'score 0..100'); if (T.ok) { ok(T.ltf.choch && T.ltf.sweep, 'ok has sweep + CHoCH'); const sw = T.ltf.sweep.p, d = p.d; ok((p.sl - sw) * d < 0, 'SL beyond the sweep extreme'); } }
     else ok(!T.ok, 'invalid plan is not ok');
     ok(Math.abs(p.e - p.sl) > 0, 'risk > 0');
   }
