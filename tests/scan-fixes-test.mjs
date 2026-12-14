@@ -12,7 +12,7 @@ assert.ok(calls.length >= 2, 'app.js should call makeLogEntry');
 for (const c of calls) assert.match(c, /tfMs:/, 'makeLogEntry call without tfMs: ' + c);
 
 // 2) the 45 s background refresh must not rebuild the Chart Analysis page
-const m = app.match(/setInterval\(async \(\) => \{\s*await loadAllTickers\(\);[\s\S]*?\}, 45000\);/);
+const m = app.match(/setInterval\(async \(\) => \{[\s\S]*?await loadAllTickers\(\);[\s\S]*?\}, 45000\);/);
 assert.ok(m, '45 s refresh block not found');
 assert.match(m[0], /state\.route !== 'chart-analysis'/, 'refresh must skip chart-analysis');
 
