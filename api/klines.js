@@ -22,6 +22,14 @@ function validateKlineRow(k) {
 const TOTAL_BUDGET_MS = 8500;
 const GEO_BLOCKED = new Set([403, 451]);
 
+// v2.42.0 (scale): the CDN answers repeated requests for the same pair + interval, so thousands of users cost one upstream call.
+// Short intervals get short cache times, long intervals longer ones. Always shorter than the candle itself.
+const EDGE_TTL = { '1m': 8, '5m': 15, '15m': 20, '30m': 30, '1h': 30 };
+function edgeCache(interval) {
+  const s = EDGE_TTL[interval] || 45;
+  return `public, s-maxage=${s}, stale-while-revalidate=${s * 2}`;
+}
+
 async function fetchWithTimeout(url, timeoutMs = 7500) {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -86,7 +94,7 @@ module.exports = async function handler(req, res) {
         if (Array.isArray(data) && data.length >= 40) {
           const valid = data.filter(validateKlineRow);
           if (valid.length >= 40) {
-            res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20');
+            res.setHeader('Cache-Control', edgeCache(interval));
             res.setHeader('X-Kline-Source', 'binance');
             return res.status(200).json(valid);
           }
@@ -116,7 +124,7 @@ module.exports = async function handler(req, res) {
       const list = bData && bData.result && Array.isArray(bData.result.list) ? bData.result.list : [];
       if (list.length >= 40) {
         const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
-        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); res.setHeader('X-Kline-Source', 'bybit'); return res.status(200).json(norm); }
+        if (norm.length >= 40) { res.setHeader('Cache-Control', edgeCache(interval)); res.setHeader('X-Kline-Source', 'bybit'); return res.status(200).json(norm); }
       }
     } catch (_) {}
   }
@@ -129,7 +137,7 @@ module.exports = async function handler(req, res) {
       const list = oData && Array.isArray(oData.data) ? oData.data : [];
       if (list.length >= 40) {
         const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
-        if (norm.length >= 40) { res.setHeader('Cache-Control', 's-maxage=15, stale-while-revalidate=20'); res.setHeader('X-Kline-Source', 'okx'); return res.status(200).json(norm); }
+        if (norm.length >= 40) { res.setHeader('Cache-Control', edgeCache(interval)); res.setHeader('X-Kline-Source', 'okx'); return res.status(200).json(norm); }
       }
     } catch (_) {}
   }
