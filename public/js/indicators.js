@@ -1,3 +1,4 @@
+import { killZoneList, kzLabel } from './datetime.js';
 // =========================================================================
 // MATH & HELPER FUNCTIONS (Closed Candles Only — Zero Look-Ahead)
 // =========================================================================
@@ -597,11 +598,10 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
   // --- Kill Zones (UTC) ---
   const nowUtc = new Date();
   const utcHours = nowUtc.getUTCHours() + nowUtc.getUTCMinutes() / 60;
-  let activeKZ = 'Off-session (Kill zone නැත)';
-  let kzActive = false;
-  if (utcHours >= 0 && utcHours < 5) { activeKZ = 'Asia kill zone (00:00 – 05:00 UTC)'; kzActive = true; }
-  else if (utcHours >= 7 && utcHours < 10) { activeKZ = 'London kill zone (07:00 – 10:00 UTC)'; kzActive = true; }
-  else if (utcHours >= 12 && utcHours < 15) { activeKZ = 'New York kill zone (12:00 – 15:00 UTC)'; kzActive = true; }
+  const kzHit = killZoneList(nowUtc).find(([, from, to]) => utcHours >= from && utcHours < to);
+  const kzName = { Asia: 'Asia', London: 'London', NY: 'New York' };
+  const kzActive = !!kzHit;
+  const activeKZ = kzHit ? `${kzName[kzHit[0]]} kill zone (${kzLabel(kzHit[1], kzHit[2])} UTC)` : 'Off-session (Kill zone නැත)';
 
   // =========================================================================
   // INDEPENDENT LONG & SHORT SETUP + ENTRY TRIGGER + ATR SL/TP ENGINE

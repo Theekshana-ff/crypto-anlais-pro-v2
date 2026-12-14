@@ -1,3 +1,4 @@
+import { killZoneList, kzLabel } from './datetime.js';
 import { onlineBadgeHtml } from './online.js';
 import { formatHeaderDateTime } from './datetime.js';
 export { formatHeaderDateTime };
@@ -729,15 +730,15 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         <button type="button" class="tz-toggle-btn" data-action="toggle-kz-tz">Switch to ${kzTz === 'SLST' ? 'UTC' : 'SLST (+05:30)'}</button>
       </div>
       <div class="kz-bar">
-        <div class="kz-seg kz-asia"></div>
-        <div class="kz-seg kz-london"></div>
-        <div class="kz-seg kz-ny"></div>
+        <div class="kz-seg kz-asia" style="left:${killZoneList()[0][1] / 24 * 100}%"></div>
+        <div class="kz-seg kz-london" style="left:${killZoneList()[1][1] / 24 * 100}%"></div>
+        <div class="kz-seg kz-ny" style="left:${killZoneList()[2][1] / 24 * 100}%"></div>
         <div class="kz-now" style="left:${kzPos}%"></div>
       </div>
       <div class="pd-labels">
-        <span>Asia ${kzTz === 'SLST' ? '(05:30–10:30)' : '(00:00–05:00)'}</span>
-        <span>London ${kzTz === 'SLST' ? '(12:30–15:30)' : '(07:00–10:00)'}</span>
-        <span>NY ${kzTz === 'SLST' ? '(17:30–20:30)' : '(12:00–15:00)'}</span>
+        <span>Asia (${kzLabel(killZoneList()[0][1], killZoneList()[0][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
+        <span>London (${kzLabel(killZoneList()[1][1], killZoneList()[1][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
+        <span>NY (${kzLabel(killZoneList()[2][1], killZoneList()[2][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
       </div>
       <div class="stat-sub">දැන්: <b>${data.activeKZ}</b></div>
     </section>

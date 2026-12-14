@@ -1,3 +1,4 @@
+import { killZoneList } from './datetime.js';
 // SMC Top-Down (HTF bias -> MTF POI -> LTF entry). Pure functions, closed candles only.
 // Rules follow the written method: BOS/CHoCH bias, 50% dealing range (discount/premium),
 // OB/FVG POI, liquidity sweep, LTF CHoCH, limit at OB/FVG, SL beyond the sweep, TP1 near liquidity,
@@ -236,7 +237,7 @@ export function smcTopDown(data, tfs, live) {
   add(10, !!poi.conf, 'MTF POI: OB + FVG confluence');
   add(10, legFvg || bodyMax >= aL * 1.5, 'ශක්තිමත් displacement');
   add(5, !!both, 'Entry zone: OB + FVG overlap');
-  const hr = new Date(L[L.length - 1].time).getUTCHours(), kz = (hr >= 7 && hr < 10) || (hr >= 12 && hr < 15);
+  const hr = new Date(L[L.length - 1].time).getUTCHours(), kz = killZoneList(new Date(L[L.length - 1].time)).slice(1).some(([, a, b]) => hr >= a && hr < b);
   add(10, kz, 'London / NY kill zone');
   add(10, structure(M, 3).trend === d, `${N > 2 ? 'MTF' : 'HTF'} structure bias එකට ගැළපෙනවා`);
   add(10, rr2 >= 5, 'TP2 R:R 1:5+');
