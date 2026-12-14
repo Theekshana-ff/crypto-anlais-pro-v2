@@ -2,6 +2,20 @@
 
 > Re-issue note: the first v2.36.0 zip had a bug (layer buttons crashed the click handler, so On/Off did nothing). Fixed here and tested in a real browser (Chromium): All / SMC / OB / FVG / LQ / BOS toggles change the chart. Also added: auto-refresh fallback when the WebSocket is blocked (`● LIVE (poll)`), a port-443 WebSocket endpoint (and the CSP entry for it), stricter FVG filter (only unfilled gaps).
 
+## v2.41.0: SMC engine validation + quality grade
+
+- Fix: the SL anchor (sweep extreme) used candles up to the end, not up to the CHoCH. Now it is the real extreme of the sweep move up to the CHoCH, and if price takes that extreme out AFTER the CHoCH the setup is dead (NO TRADE).
+- New check: CHoCH must be a real impulse (displacement): an FVG in the leg or a body of at least 1.2 ATR.
+- Entry OB is now the ORIGIN candle of the CHoCH leg (most extreme opposite candle), not just the last opposite candle.
+- New check: setup must be fresh. If the entry zone was already touched after the CHoCH and price moved away, or the CHoCH is older than 60 candles, it is not a new entry. Price already past TP1 also kills the setup.
+- New quality score 0-100 (grade A / B / C): sweep of EQH/EQL or previous-day high/low, OB+FVG POI, strong displacement, OB+FVG entry zone, London/NY kill zone, MTF structure agreement, TP2 at 1:5+. Only grade A or B counts as an entry; grade C shows LOW QUALITY. The chart plan label shows the grade.
+- Tests updated (`tests/smctd-test.mjs`).
+
+## v2.40.1: chart auto-fit + realistic SMC TP2
+
+- Fix: one old giant candle or a very far TP (e.g. 1:51) squashed the whole entry chart flat. The price axis now ignores outlier old candles and only stretches to TP levels that are reasonably close; far targets show as a ▲ label at the top edge.
+- Fix: SMC TP2 was sometimes the far HTF high (1:50+), so the SL was always hit first. If the HTF target is beyond 12R, TP2 becomes a reachable 6R (at least TP1 + 1R) and the far level is kept as a note.
+
 ## v2.40.0: full scan, Multi-Timeframe fixes
 
 - Scan: syntax check of every file, full test suite, and a new edge-case stress test (`tests/mtf-edge-test.mjs`: flat, tiny / huge prices, zero volume, straight trends, spikes, short history, 2 and 3 timeframes) across the SMC, MSNR and Fibonacci engines, entry / TP / SL plans, channel, forecast and the chart drawing. No crashes and no NaN / Infinity found.
