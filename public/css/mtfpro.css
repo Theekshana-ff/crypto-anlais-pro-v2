@@ -26,3 +26,4 @@
 #mp{overflow-x:hidden}#mp canvas{max-width:100%;display:block}
 
 #mp .mp-row button.mp-td{border-color:#ab47bc;font-weight:600}#mp .mp-row button.mp-td.on{background:#ab47bc;border-color:#ab47bc;color:#fff}.mp-dim{color:var(--text-muted);font-size:12px}
+#mp .mp-row button.mp-fb{border-color:#ffc107}#mp .mp-row button.mp-fb.on{background:#ffc107;border-color:#ffc107;color:#1a1a1a}
