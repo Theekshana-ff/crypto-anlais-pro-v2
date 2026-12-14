@@ -591,7 +591,10 @@ async function loadMTF({ record = false } = {}) {
   runAlignScan();   // background: does not block the page
 }
 
+// Each call gets a sequence number; a slower, older response must never overwrite a newer pair/timeframe/route.
+let loadSeq = 0;
 async function loadAndRender() {
+  const seq = ++loadSeq;
   if (state.route === 'mtf') {
     renderCurrentView();
     return;
@@ -607,7 +610,9 @@ async function loadAndRender() {
 
   const coin = getCoinByPair(state.pair);
   const activeTf = state.route === 'chart-analysis' ? state.caTf : state.tf;
+  const reqPair = state.pair;
   const klineRes = await fetchCandles(state.pair, activeTf, state.route === 'backtest' ? 1000 : (state.route === 'chart-analysis' ? 300 : 250));
+  if (seq !== loadSeq || reqPair !== state.pair) return;
   state.candles = klineRes.candles;
   state.isLive = klineRes.isLive;
   state.isStale = !!klineRes.isStale;
@@ -617,6 +622,7 @@ async function loadAndRender() {
 
   if (state.route === 'home' && !state.newsState.loaded) {
     const res = await fetchCryptoNews();
+    if (seq !== loadSeq) return;
     state.newsState = { ...res, loaded: true };
   }
 
@@ -627,6 +633,7 @@ async function loadAndRender() {
       fetchFuturesMetrics(state.pair),
       state.pair !== 'BTCUSDT' ? fetchCandles('BTCUSDT', state.tf, 60) : Promise.resolve(null)
     ]);
+    if (seq !== loadSeq || reqPair !== state.pair) return;
     state.mtf = {
       '1D': results[0].isLive && !results[0].isStale ? results[0].candles : null,
       '4H': results[1].isLive && !results[1].isStale ? results[1].candles : null,
@@ -643,6 +650,7 @@ async function loadAndRender() {
       fetchCandles(state.pair, '1D', 300),
       fetchCandles(state.pair, '4H', 500)
     ]);
+    if (seq !== loadSeq || reqPair !== state.pair) return;
     state.btHtf = {
       '1D': d1Res.isLive && !d1Res.isStale ? d1Res.candles : null,
       '4H': h4Res.isLive && !h4Res.isStale ? h4Res.candles : null
@@ -1542,8 +1550,9 @@ async function init() {
     renderCurrentView();
   }
   setInterval(async () => {
+    if (document.hidden) return;   // no background polling / re-render while the tab is hidden
     await loadAllTickers();
-    if (document.activeElement?.matches('[data-coin-search="1"]')) return;
+    if (document.activeElement?.matches('[data-coin-search="1"], input, textarea, select')) return;   // do not wipe what the user is typing
     if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis') await loadAndRender();
   }, 45000);
 }
