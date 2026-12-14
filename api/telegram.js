@@ -11,7 +11,8 @@ const CHAT_RE = /^-?[0-9]{4,20}$/;
 // Best-effort limiter (per warm instance) so the env-backed route can't be used to spam your chat.
 const hits = new Map();
 function limited(req) {
-  const fwd = String((req.headers && (req.headers['x-forwarded-for'] || '')) || '').split(',')[0].trim();
+  const trusted = process.env.VERCEL || process.env.TRUST_PROXY;
+  const fwd = String((trusted && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
   const ip = fwd || (req.socket && req.socket.remoteAddress) || 'unknown';
   const now = Date.now();
   const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
