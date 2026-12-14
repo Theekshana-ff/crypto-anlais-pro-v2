@@ -2,6 +2,13 @@
 
 > Re-issue note: the first v2.36.0 zip had a bug (layer buttons crashed the click handler, so On/Off did nothing). Fixed here and tested in a real browser (Chromium): All / SMC / OB / FVG / LQ / BOS toggles change the chart. Also added: auto-refresh fallback when the WebSocket is blocked (`● LIVE (poll)`), a port-443 WebSocket endpoint (and the CSP entry for it), stricter FVG filter (only unfilled gaps).
 
+## v2.42.0: SMC trend engine, scan fixes, scale
+
+- **New SMC trend engine** (`public/js/smctrend.js`): each timeframe gets a real trend read (close-based BOS/CHoCH over up to 300 candles, swing sequence HH+HL / LH+LL, EMA stack, premium/discount, protected swing). The Multi-Timeframe page has a new "SMC Trend" card: per-timeframe strength bars plus a top-down reading (aligned continuation, pullback inside a higher-timeframe trend, range). The SMC row of the matrix uses the same engine, so it no longer shows Neutral on quiet timeframes.
+- **Fix**: `evaluateTimeframeBias` called mixed swings (HH with LL, LH with HL) Bullish / Bearish. They are Ranging now.
+- **Fix**: the SMC stop anchor followed price down after a sweep, so a setup could never become INVALIDATED. The anchor is now the sweep-to-break extreme and any candle after the break that trades beyond the stop invalidates the setup.
+- **Scale**: candle cache time per timeframe and dropped when a candle closes, in-flight request sharing, CDN cache time per interval on `/api/klines`, gzip + ETag/304 on the local server (180 KB script -> 42 KB).
+
 ## v2.41.0: SMC engine validation + quality grade
 
 - Fix: the SL anchor (sweep extreme) used candles up to the end, not up to the CHoCH. Now it is the real extreme of the sweep move up to the CHoCH, and if price takes that extreme out AFTER the CHoCH the setup is dead (NO TRADE).

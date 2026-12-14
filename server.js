@@ -4,6 +4,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+const crypto = require('crypto');
 
 const PKG_VERSION = (() => { try { return require('./package.json').version; } catch (_) { return ''; } })();
 const PORT = Number(process.env.PORT) || 3000;
@@ -120,7 +122,9 @@ function readJsonBody(req, limit = 8 * 1024) {
   });
 }
 
-function sendStatic(pathname, res) {
+const gzCache = new Map();
+
+function sendStatic(req, pathname, res) {
   let decodedPath;
   try {
     decodedPath = decodeURIComponent(pathname);
@@ -156,7 +160,21 @@ function sendStatic(pathname, res) {
         res.end('Server Error');
         return;
       }
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300' });
+      // v2.42.0 (scale): ETag + gzip. Repeat visits get a tiny 304, first visits download ~4x less (app code is ~1.2 MB of text).
+      const etag = '"' + crypto.createHash('md5').update(content).digest('hex') + '"';
+      const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300', 'ETag': etag, 'Vary': 'Accept-Encoding' };
+      if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
+      const textual = ['.html', '.css', '.js', '.json', '.svg'].includes(ext);
+      if (textual && content.length > 1024 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
+        let gz = gzCache.get(etag);
+        if (!gz) { gz = zlib.gzipSync(content, { level: 6 }); gzCache.set(etag, gz); if (gzCache.size > 200) gzCache.delete(gzCache.keys().next().value); }
+        headers['Content-Encoding'] = 'gzip';
+        headers['Content-Length'] = gz.length;
+        res.writeHead(200, headers);
+        res.end(gz);
+        return;
+      }
+      res.writeHead(200, headers);
       res.end(content);
     });
   });
@@ -209,7 +227,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  sendStatic(pathname, res);
+  sendStatic(req, pathname, res);
 });
 
 server.on('error', (err) => {
