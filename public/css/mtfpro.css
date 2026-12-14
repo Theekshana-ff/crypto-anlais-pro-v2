@@ -29,3 +29,5 @@
 #mp .mp-row button.mp-fb{border-color:#ffc107}#mp .mp-row button.mp-fb.on{background:#ffc107;border-color:#ffc107;color:#1a1a1a}
 
 .mp-warn{color:#f59e0b;font-weight:700;margin:8px 0}
+#mp details.mp-card ol{margin:10px 0 0;padding-left:1.5em;list-style-position:outside}
+#mp details.mp-card li{margin-bottom:6px}
