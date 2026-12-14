@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.38.0-msnr';
+const CACHE_NAME = 'cryptoanlais-v2.40.0-scan';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -18,7 +18,10 @@ const STATIC_ASSETS = [
   '/js/mtfpro.js',
   '/js/smctd.js',
   '/js/msnrtd.js',
+  '/js/fibtd.js',
   '/js/mtfx.js',
+  '/js/consensus.js',
+  '/js/staged.js',
   '/js/mtfview.js',
   '/js/intelligence.js',
   '/js/backtest.js',
