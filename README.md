@@ -2,6 +2,11 @@
 
 > Re-issue note: the first v2.36.0 zip had a bug (layer buttons crashed the click handler, so On/Off did nothing). Fixed here and tested in a real browser (Chromium): All / SMC / OB / FVG / LQ / BOS toggles change the chart. Also added: auto-refresh fallback when the WebSocket is blocked (`● LIVE (poll)`), a port-443 WebSocket endpoint (and the CSP entry for it), stricter FVG filter (only unfilled gaps).
 
+## v2.43.0: readable plan charts, one trade decision
+- Fix: Fib / SMC / MSNR plan levels far from price no longer squash the candles; they show as edge arrows with % distance.
+- Clean chart while a plan is On (tap a layer button to bring layers back). Duplicate Fib entry labels removed. Taller chart.
+- New: `public/js/verdict.js` decision card (LONG / SHORT / WAIT, grade, distance, R:R after costs, reduced risk for weaker grades).
+
 ## v2.42.0: SMC trend engine, scan fixes, scale
 
 - **New SMC trend engine** (`public/js/smctrend.js`): each timeframe gets a real trend read (close-based BOS/CHoCH over up to 300 candles, swing sequence HH+HL / LH+LL, EMA stack, premium/discount, protected swing). The Multi-Timeframe page has a new "SMC Trend" card: per-timeframe strength bars plus a top-down reading (aligned continuation, pullback inside a higher-timeframe trend, range). The SMC row of the matrix uses the same engine, so it no longer shows Neutral on quiet timeframes.
