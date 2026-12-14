@@ -3,6 +3,7 @@ import { extras, flow, ahead, channel } from './mtfx.js';
 import { buildMTFForecast } from './forecast.js';
 import { smcTopDown, MIN_RR } from './smctd.js';
 import { msnrTD, MSNR_RR } from './msnrtd.js';
+import { verdict } from './verdict.js';
 import { fibTD, FIB_RR, FIB_RET, FIB_EXT } from './fibtd.js';
 const TFS=['5m','15m','30m','1H','4H','1D','1W'];
 const PRESETS={'Scalp':['1H','15m','5m'],'Day (නිර්දේශිත)':['4H','1H','15m'],'Swing':['1D','4H','1H']};
@@ -11,7 +12,7 @@ const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const DEF={ob:1,fvg:1,lq:1,bos:1,msnr:1,sd:1,ma:1,ch:1},ALLK=Object.keys(DEF);
 const GROUPS=[['smc','SMC',['ob','fvg','lq','bos']],['msnr','MSNR',['msnr']],['sd','S/D',['sd']],['ma','EMA',['ma']],['ch','Channel',['ch']]];
 const SUB=[['ob','OB'],['fvg','FVG'],['lq','LQ'],['bos','BOS/CHoCH']];
-const S={live:{},expect:{},wsMap:{},lay:load('mp_lay',{}),sym:'',tfs:load('mp_tfs',['4H','1H','15m']),custom:load('mp_custom',{}),tickers:[],picks:null,ew:false,run:0,views:{},app:'',plan:load('mp_plan',{m:'all'}),td:load('mp_td',{on:false}),mn:load('mp_mn',{on:false}),fb:load('mp_fb',{on:false})}
+const S={live:{},expect:{},wsMap:{},lay:load('mp_lay',{}),sym:'',tfs:load('mp_tfs',['4H','1H','15m']),custom:load('mp_custom',{}),tickers:[],picks:null,ew:false,run:0,views:{},app:'',plan:load('mp_plan',{m:'all'}),td:load('mp_td',{on:false}),mn:load('mp_mn',{on:false}),fb:load('mp_fb',{on:false}),clean:true}
 const keysOf=k=>k==='all'?ALLK:(GROUPS.find(g=>g[0]===k)?.[2]||[k]);
 const lay=tf=>({...DEF,...(S.lay[tf]||{})});
 const lyState=(L,ks)=>{const n=ks.filter(k=>L[k]).length;return n===ks.length?'on':n?'part':''};
@@ -67,18 +68,17 @@ function plan(h,l){const d=h.d,z=l.zone,edge=z&&(d>0?z.hi:z.lo),limit=!!z&&(l.la
  const lv=(d>0?h.H:h.L).map(x=>x.p).filter(p=>(p-e)*d>0).sort((a,b)=>(a-b)*d);
  return{limit,e,sl,tp1:e+d*2*r,tp2:lv.find(p=>(p-e)*d>=2*r),rr:lv.length?Math.abs(lv[0]-e)/r:null}}
 
-export function draw(cv,a,v,p,px,L,fm,td,mn,fb){const W=cv.width=cv.clientWidth*2,H=cv.height=520,g=cv.getContext('2d'),n=a.c.length;L=L||DEF;
+export function draw(cv,a,v,p,px,L,fm,td,mn,fb){const W=cv.width=cv.clientWidth*2,H=cv.height=cv.clientHeight*2||520,g=cv.getContext('2d'),n=a.c.length;L=L||DEF;
  const live=fm&&fm.time>a.c[n-1].time?fm:null,all=live?a.c.concat([live]):a.c,N=all.length;
- const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p?330:200),slots=v.n+(v.off?0:8);
+ const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p||fb||mn||td?270:200),slots=v.n+(v.off?0:8);
  let lo=Math.min(...w.map(x=>x.low)),hi=Math.max(...w.map(x=>x.high));
  const rw=w.slice(-Math.max(20,Math.ceil(w.length/2))),rlo=Math.min(...rw.map(x=>x.low)),rhi=Math.max(...rw.map(x=>x.high));
  if(w.length>=30&&hi-lo>4*(rhi-rlo)){lo=rlo;hi=rhi}
- if(p){const xs=[p.up,p.down].filter(Boolean);xs.forEach(x=>[x.e,x.sl].forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)}));
-  const sp=hi-lo||1;xs.forEach(x=>[x.tp1,x.tp2,x.tp3].filter(Number.isFinite).forEach(q=>{if(q<hi+sp*1.5&&q>lo-sp*1.5){lo=Math.min(lo,q);hi=Math.max(hi,q)}}))}
+ if(p){const sp=hi-lo||1,top=hi+sp*.5,bot=lo-sp*.5;[p.up,p.down].filter(Boolean).forEach(x=>[x.e,x.sl,x.tp1,x.tp2,x.tp3].filter(Number.isFinite).forEach(q=>{if(q<=top&&q>=bot){lo=Math.min(lo,q);hi=Math.max(hi,q)}}))}
 const FB=fb&&fb.F,fr=fb&&fb.role,fh=FB&&FB.htf;
  if(fh&&fr==='htf'){[fh.leg.lo,fh.leg.hi].forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)})}
  const pad=(hi-lo)*.06||1;lo-=pad;hi+=pad;const Y=q=>H-(q-lo)/(hi-lo)*H;const X=i=>(i-s+.5)*pw/slots;const LB=[];g.font='20px sans-serif';g.textAlign='left';
- const hl=(q,col,t,dash=[8,6],lw=2,x0=0,off)=>{if(q==null||!isFinite(q))return;if(q<lo||q>hi){if(off&&t)LB.push({y:q>hi?8:H-8,col,t:(q>hi?'▲ ':'▼ ')+t});return}g.strokeStyle=col;g.lineWidth=lw;g.setLineDash(dash);g.beginPath();g.moveTo(x0,Y(q));g.lineTo(pw,Y(q));g.stroke();g.setLineDash([]);if(t)LB.push({y:Y(q),col,t})};
+ const hl=(q,col,t,dash=[8,6],lw=2,x0=0,off)=>{if(q==null||!isFinite(q))return;if(q<lo||q>hi){const ref=px??a.last;if(off&&t)LB.push({y:q>hi?8:H-8,col,t:(q>hi?'▲ ':'▼ ')+t+' ('+(q>ref?'+':'')+((q-ref)/ref*100).toFixed(1)+'%)'});return}g.strokeStyle=col;g.lineWidth=lw;g.setLineDash(dash);g.beginPath();g.moveTo(x0,Y(q));g.lineTo(pw,Y(q));g.stroke();g.setLineDash([]);if(t)LB.push({y:Y(q),col,t})};
  const box=(x0,q1,q2,col)=>{const x=Math.max(0,x0),y=Math.min(Y(q1),Y(q2));g.fillStyle=col;g.fillRect(x,y,pw-x,Math.abs(Y(q1)-Y(q2)))};
  g.save();g.beginPath();g.rect(0,0,pw,H);g.clip();
  const T=td&&td.T,tr=td&&td.role,tl=T&&T.ltf,tpoi=T&&T.mtf&&T.mtf.poi,rg=T&&T.htf&&T.htf.range;
@@ -114,9 +114,9 @@ const FB=fb&&fb.F,fr=fb&&fb.role,fh=FB&&FB.htf;
    FIB_EXT.forEach(e=>hl(fh.ext[e],'#00bfa5','Ext '+fp(e,fh.ext[e]),[3,5],1.5));dg(gl.a.i,gl.a.p,'#ffc107');dg(gl.b.i,gl.b.p,'#ffc107')}
   if(fr==='mtf'&&FB.mtf){const ml=FB.mtf;[.5,.618,.786].forEach(r=>hl(ml.levels[r],r===.786?'#bdbdbd':'#26c6da','MTF Fib '+fp(r,ml.levels[r]),[6,5],1.5));dg(ml.leg.a.i,ml.leg.a.p,'#26c6da');dg(ml.leg.b.i,ml.leg.b.p,'#26c6da');
    [.5,.618].forEach(r=>hl(fh.levels[r],'#ffc107','HTF '+fp(r,fh.levels[r]),[2,6],1.2))}
-  if(fr==='ltf'){[.382,.5,.618,.786].forEach(r=>hl(fh.levels[r],r===.5||r===.618?'#ffc107':'#ffb74d','HTF '+fp(r,fh.levels[r]),[2,6],r===.5||r===.618?1.8:1.2));
+  if(fr==='ltf'){[.382,.5,.618,.786].forEach(r=>p&&Math.abs(fh.levels[r]/FB.entryLevel-1)<5e-4||hl(fh.levels[r],r===.5||r===.618?'#ffc107':'#ffb74d','HTF '+fp(r,fh.levels[r]),[2,6],r===.5||r===.618?1.8:1.2));
    if(FB.mtf)[.5,.618,.786].forEach(r=>hl(FB.mtf.levels[r],'#26c6da','MTF '+fp(r,FB.mtf.levels[r]),[2,6],1.2));
-   hl(FB.entryLevel,'#00c853','★ Fib entry '+f(FB.entryLevel),[],2.5);
+   if(!p)hl(FB.entryLevel,'#00c853','★ Fib entry '+f(FB.entryLevel),[],2.5);
    (FB.ltf&&FB.ltf.triggers||[]).forEach(t=>{if(Number.isFinite(t.i)&&t.i>=s&&t.i<end&&Number.isFinite(t.p)&&t.p>=lo&&t.p<=hi){g.fillStyle='#00c853';g.beginPath();g.arc(X(t.i),Y(t.p),7,0,6.2832);g.fill();g.fillText(t.t==='Engulfing'?'Eng':t.t==='Pin bar'?'Pin':'BOS',Math.min(pw-60,X(t.i)+10),Y(t.p)+(FB.d>0?22:-10))}})}}
  if(p)drawPlan(g,p,Y,lo,hi,pw,hl,box);
  const lp=live?live.close:px;if(lp!=null)hl(lp,live&&live.close<live.open?'#ef5350':'#26a69a','Live '+f(lp),[2,4],1.5);
@@ -129,7 +129,7 @@ function drawPlan(g,p,Y,lo,hi,pw,hl,box){const one=p.m!=='all',pct=(x,y)=>Math.a
   const rr=t=>' · 1:'+(Math.abs(t-x.e)/r).toFixed(1);
   g.globalAlpha=.11;g.fillStyle='#26a69a';g.fillRect(34,Math.min(ye,yt),pw-34,Math.abs(ye-yt));g.fillStyle='#ef5350';g.fillRect(34,Math.min(ye,ys),pw-34,Math.abs(ye-ys));
   g.globalAlpha=.75;g.fillStyle='#26a69a';g.fillRect(bx,Math.min(ye,yt),7,Math.abs(ye-yt));g.fillStyle='#ef5350';g.fillRect(bx,Math.min(ye,ys),7,Math.abs(ye-ys));g.globalAlpha=1;
-  hl(x.e,'#378add',pre+'Entry '+f(x.e),[],4,34);hl(x.sl,'#ef5350',pre+'SL · -'+pct(x.sl,x.e).toFixed(2)+'% '+f(x.sl),[8,6],2,34);
+  hl(x.e,'#378add',pre+'Entry '+f(x.e),[],4,34,1);hl(x.sl,'#ef5350',pre+'SL · -'+pct(x.sl,x.e).toFixed(2)+'% '+f(x.sl),[8,6],2,34,1);
   hl(x.tp1,'#26a69a',pre+'TP1'+rr(x.tp1)+(x.be?' → BE':'')+' '+f(x.tp1),[8,6],2,34,1);hl(x.tp2,'#26a69a',pre+'TP2'+rr(x.tp2)+' '+f(x.tp2),[8,6],2,34,1);if(x.tp3!=null)hl(x.tp3,'#00bfa5',pre+'TP3'+rr(x.tp3)+' '+f(x.tp3),[8,6],2,34,1)});
  if(p.pull)hl(p.pull.e,'#42a5f5','Limit '+f(p.pull.e),[],2,34)}
 
@@ -161,6 +161,11 @@ function fibCard(T){if(!T)return'<div class="mp-card"><h3>🎯 Fibonacci</h3><p>
   if(p.valid&&bal>0&&pr>0){const r=riskCalc(p,bal,pr);plan+=`<p>Leverage (auto) <b>${r.lev}x</b> · position ${m2(r.not)} USDT · loss -${m2(r.rk)} · TP2 +${m2(r.p2)}</p>`}}
  const lvls=h?`<p class="mp-dim">HTF swing ${f(h.leg.a.p)} → ${f(h.leg.b.p)} · retrace දැන් ${pc2(Math.max(0,h.retr))}<br>${FIB_RET.map(r=>pc2(r)+' '+f(h.levels[r])).join(' · ')}<br>Golden zone ${f(h.golden.lo)} – ${f(h.golden.hi)} · Ext ${FIB_EXT.map(e=>pc2(e)+' '+f(h.ext[e])).join(' · ')}</p>`:'';
  return`<div class="mp-card" id="mp-fbc"><h3>🎯 Fibonacci · <span class="${T.ok?'up':'mp-dim'}">${tag}</span></h3>${T.steps.map((x,i)=>`<div>${x.ok?'✅':'❌'} ${i+1}. ${x.t}${x.why?' <small class="mp-dim">· '+x.why+'</small>':''}</div>`).join('')}<p><b>${T.reason}</b></p>${plan}${lvls}<p class="mp-dim">HTF trend → swing ${'low→high (Up) / high→low (Down)'} Fib → 38.2 / 50 / 61.8 (golden 50–61.8) → lower TF swing Fib overlap = confluence → engulfing / pin bar / structure break → SL HTF 78.6% ට පිටින් → TP: prior swing, 127.2%, 161.8%. TP2 අවම 1:${FIB_RR}. Close වුණු candle වලින් විතරයි. Financial advice නෙවෙයි.</p></div>`}
+function vdCard(V){const p=V.plan,k=RK(),bal=+k.bal,pr=+k.pct*V.riskFactor,go=V.action!=='WAIT';
+ let h=`<div class="mp-card" id="mp-vd"><h3>🧭 Trade තීරණය: <span class="${V.action==='LONG'?'up':V.action==='SHORT'?'dn':'mp-dim'}">${go?V.action+' · Grade '+V.grade:'WAIT (trade එපා)'}</span></h3><p>${V.why}</p>`;
+ if(p){h+=`<p>${go?'':'<small class="mp-dim">බලා ඉන්න level (තවම order දාන්න එපා)</small><br>'}<b>${V.by} ${p.d>0?'Long ↑':'Short ↓'}</b> · Entry <b>${f(p.e)}</b>${p.limit?' (limit)':''} · price එකෙන් ${V.dist.toFixed(1)}%<br>SL <b>${f(p.sl)}</b> · TP1 ${f(p.tp1)}${p.tp2==null?'':' · TP2 '+f(p.tp2)}<br>Fee/slippage පස්සේ R:R 1:${V.netRR.toFixed(1)}</p>`;
+  if(go&&bal>0&&pr>0&&p.tp2!=null){const r=riskCalc(p,bal,pr);h+=`<p>Risk ${pr.toFixed(2)}% · position ${m2(r.not)} USDT · leverage ${Math.min(r.lev,r.max)}x · loss -${m2(r.rk)}${r.lev>r.max?' ⚠ risk % අඩු කරන්න':''}</p>`}}
+ return h+'<p class="mp-dim">A = SMC + Fib දෙකම · B = එකක් confirm + තව එකක් දිශාව · C = තනි method (risk භාගයයි). Win වෙන බවට සහතිකයක් නැහැ. Financial advice නෙවෙයි.</p></div>'}
 const planOf=(X,tag)=>X&&X.plan&&X.plan.valid?{up:X.d>0?X.plan:null,down:X.d<0?X.plan:null,m:'smc',tag:tag+(X.quality?X.quality.grade+' ':'')}:null;
 function liveStop(){(S.stops||[]).forEach(x=>{try{x()}catch{}});S.stops=[];S.liveKey='';S.wsMap={};clearTimeout(S.pt);S.pt=0;clearTimeout(S.rt)}
 function tickUI(root){if(!root.isConnected)return;const t=S.tfs.at(-1),k=S.live[t];
@@ -189,11 +194,11 @@ async function analyse(root,quiet,fresh){const id=++S.run,box=root.querySelector
  const row=(t,x)=>`<p><b>${t}</b> ${x.d>0?'Long':'Short'} · ${x.type}<br>Entry ${f(x.e)} · SL ${f(x.sl)} · TP1 ${f(x.tp1)} · TP2 ${f(x.tp2)}</p>`;
  const eta=t=>{const m={'5m':5,'15m':15,'30m':30,'1H':60,'4H':240,'1D':1440,'1W':10080}[t]*6;return m<120?m+' min':m<2880?m/60+' h':m/1440+' days'};
  const future=`<div class="mp-card"><h3>Forecast: ${dir>0?'උඩට යන්න බර ↑':dir<0?'පහළට යන්න බර ↓':'පැහැදිලි දිශාවක් නැහැ, බලා ඉන්න'}</h3><p>දැන් price <b class=\"mp-px\">${f(px)}</b>${fc.ok?` · engine: ${fc.overall.lean}, up odds ${Math.round(fc.overall.upProb*100)}%, confidence ${fc.overall.confidence}`:' · forecast engine data මදි'}</p>${as.map((a,i)=>{const ch=channel(a),e=ch.at(ch.n+5);return`<p>${tfs[i]} channel, ඊළඟ ${eta(tfs[i])}: ${f(e+ch.lo)} – ${f(e+ch.hi)} (${ch.slope>0?'ඉහළට':'පහළට'} බෑවුම)${px>e+ch.hi?' · price channel එකට උඩින්':px<e+ch.lo?' · price channel එකට යටින්':''}</p>`}).join('')}${main?row('ප්‍රධාන plan:',main):''}${row('උඩට ගියොත්:',sc.up)}${row('පහළට ගියොත්:',sc.down)}<p>Price entry level එකට එනකම් trade නැහැ. Channel එක ඇස්තමේන්තුවක් විතරයි.</p></div>`;
- box.innerHTML=future+riskCard(sc,main)+`<p>Update වුණේ ${new Date().toLocaleTimeString()} · Entry/SL/TP ගණනය කරන්නේ <b>close වුණු candle</b> වලින් විතරයි. Candle එකක් close වුණාම auto update වෙනවා. Live candle එක චාර්ට් එකේ තත්පරෙන් තත්පරේ චලනය වෙනවා (dotted outline), ඒකෙන් plan එක වෙනස් වෙන්නේ නැහැ.</p><div id="mp-tdwrap">${S.td.on?tdCard(T):''}</div><div id="mp-mnwrap">${S.mn.on?mnCard(MN):''}</div><div id="mp-fbwrap">${S.fb.on?fibCard(FB):''}</div><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
+ box.innerHTML=vdCard(verdict(T,FB,MN,px))+future+riskCard(sc,main)+`<p>Update වුණේ ${new Date().toLocaleTimeString()} · Entry/SL/TP ගණනය කරන්නේ <b>close වුණු candle</b> වලින් විතරයි. Candle එකක් close වුණාම auto update වෙනවා. Live candle එක චාර්ට් එකේ තත්පරෙන් තත්පරේ චලනය වෙනවා (dotted outline), ඒකෙන් plan එක වෙනස් වෙන්නේ නැහැ.</p><div id="mp-tdwrap">${S.td.on?tdCard(T):''}</div><div id="mp-mnwrap">${S.mn.on?mnCard(MN):''}</div><div id="mp-fbwrap">${S.fb.on?fibCard(FB):''}</div><div class="mp-card"><h3>${sym}: ${go?word(d)+' setup ready':'Setup තවම ready නැහැ'} (${score}/8)</h3>${chk.map((x,i)=>`<div>${x[0]?'✅':'❌'} ${i+1}. ${x[1]}${x[2]?' *':''}</div>`).join('')}<label><input type="checkbox" id="mp-ew" ${S.ew?'checked':''}> Elliott මම බලලා හරි (manual)</label><p>Open Interest: ${fl.oi==null?'data නැහැ':fl.oi.toFixed(1)+'% '+(fl.oi>0?'(වැඩි වෙනවා)':'(අඩු වෙනවා)')} · Delta: ${fl.delta==null?'data නැහැ':fl.delta.toFixed(0)+'% '+(fl.delta*d>0?'(bias එකට සහාය)':'(bias එකට විරුද්ධ)')}</p></div>`+
  as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role} <small class=\"mp-lv off\" data-t=\"${tfs[i]}\">○ …</small> <small class=\"mp-cd\" data-t=\"${tfs[i]}\"></small></h3>${layerRows(tfs[i],i)}${i===as.length-1?`<div class="mp-row">${[['all','All'],['long','Long'],['short','Short'],['off','Off']].map(b=>`<button data-a="pm" data-m="${b[0]}" data-c="${i}" class="${pm()===b[0]?'on':''}">${b[1]}</button>`).join('')}<button data-a="td" data-c="${i}" id="mp-tdb" class="mp-td ${S.td.on?'on':''}">🎯 SMC Plan ${S.td.on?'On':'Off'}</button><button data-a="mn" data-c="${i}" id="mp-mnb" class="mp-td mp-mn ${S.mn.on?'on':''}">🎯 MSNR Plan ${S.mn.on?'On':'Off'}</button><button data-a="fb" data-c="${i}" id="mp-fbb" class="mp-td mp-fb ${S.fb.on?'on':''}">🎯 Fib Plan ${S.fb.on?'On':'Off'}</button></div>`:''}<canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
  const cvs=box.querySelectorAll('canvas');const views=tfs.map(t=>S.views[sym+t]||=({n:80,off:0}));
  const rl=(X,i)=>i===0?'htf':i===as.length-1?'ltf':X&&X.role&&X.role.mtf===i?'mtf':'mid';
- const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?(S.td.on?planOf(T,'SMC '):S.mn.on?planOf(MN,'MSNR '):S.fb.on?planOf(FB,'Fib '):planFor(sc)):null,S.live[tfs[i]]?.close??px,lay(tfs[i]),S.live[tfs[i]],S.td.on&&T?{T,role:rl(T,i),two:as.length===2}:null,S.mn.on&&MN?{M:MN,role:rl(MN,i)}:null,S.fb.on&&FB?{F:FB,role:rl(FB,i)}:null)};
+ const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?(S.td.on?planOf(T,'SMC '):S.mn.on?planOf(MN,'MSNR '):S.fb.on?planOf(FB,'Fib '):planFor(sc)):null,S.live[tfs[i]]?.close??px,(S.clean&&(S.td.on||S.mn.on||S.fb.on)?{ma:lay(tfs[i]).ma}:lay(tfs[i])),S.live[tfs[i]],S.td.on&&T?{T,role:rl(T,i),two:as.length===2}:null,S.mn.on&&MN?{M:MN,role:rl(MN,i)}:null,S.fb.on&&FB?{F:FB,role:rl(FB,i)}:null)};
   liveStart(root,sym,tfs,paint);data.forEach((c,i)=>{if(c.forming&&(!S.live[tfs[i]]||S.live[tfs[i]].time<c.forming.time))S.live[tfs[i]]=c.forming});
  ['bal','pct'].forEach(k=>{const el=box.querySelector('#rk-'+k);el.oninput=()=>{RK()[k]=el.value;save('mp_risk',RK());box.querySelector('#rk-out').innerHTML=riskHTML(sc,main)}});
  as.forEach((_,i)=>paint(i));tickUI(root);S.last=Date.now();
@@ -201,9 +206,9 @@ async function analyse(root,quiet,fresh){const id=++S.run,box=root.querySelector
   cv.onpointermove=e=>{if(x0==null)return;const v=views[i],len=as[i].c.length,slot=cv.clientWidth/(v.n+(v.off?0:8));v.off=Math.max(0,Math.min(o0+Math.round((e.clientX-x0)/slot),len-v.n));paint(i)};cv.onpointerup=cv.onpointercancel=()=>{x0=null}});
  box.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.dataset.c,v=views[i],len=as[i].c.length,k=b.dataset.a;
   const modes=()=>{save('mp_td',S.td);save('mp_mn',S.mn);save('mp_fb',S.fb);const t1=box.querySelector('#mp-tdb'),t2=box.querySelector('#mp-mnb'),t3=box.querySelector('#mp-fbb');t1.classList.toggle('on',S.td.on);t2.classList.toggle('on',S.mn.on);t3.classList.toggle('on',S.fb.on);t3.textContent='🎯 Fib Plan '+(S.fb.on?'On':'Off');t1.textContent='🎯 SMC Plan '+(S.td.on?'On':'Off');t2.textContent='🎯 MSNR Plan '+(S.mn.on?'On':'Off');box.querySelector('#mp-tdwrap').innerHTML=S.td.on?tdCard(T):'';box.querySelector('#mp-mnwrap').innerHTML=S.mn.on?mnCard(MN):'';box.querySelector('#mp-fbwrap').innerHTML=S.fb.on?fibCard(FB):'';as.forEach((_,j)=>paint(j))};
-  if(k==='td'||k==='mn'||k==='fb'){const was=S[k].on;S.td.on=false;S.mn.on=false;S.fb.on=false;S[k].on=!was;modes();return}
+  if(k==='td'||k==='mn'||k==='fb'){const was=S[k].on;S.td.on=false;S.mn.on=false;S.fb.on=false;S[k].on=!was;S.clean=true;modes();return}
   if(k==='pm'){if(S.td.on||S.mn.on||S.fb.on){S.td.on=false;S.mn.on=false;S.fb.on=false;modes()}S.plan={m:b.dataset.m};save('mp_plan',S.plan);box.querySelectorAll('[data-a=pm]').forEach(x=>x.classList.toggle('on',x.dataset.m===S.plan.m));paint(i);return}
-  if(k==='ly'){const tf=tfs[i],Ls=lay(tf),ks=keysOf(b.dataset.k),on=ks.every(q=>Ls[q]);ks.forEach(q=>Ls[q]=on?0:1);S.lay[tf]=Ls;save('mp_lay',S.lay);b.closest('.mp-card').querySelectorAll('[data-a=ly]').forEach(x=>x.className=lyState(Ls,keysOf(x.dataset.k)));paint(i);return}
+  if(k==='ly'){if(S.clean){S.clean=false;as.forEach((_,j)=>paint(j))}const tf=tfs[i],Ls=lay(tf),ks=keysOf(b.dataset.k),on=ks.every(q=>Ls[q]);ks.forEach(q=>Ls[q]=on?0:1);S.lay[tf]=Ls;save('mp_lay',S.lay);b.closest('.mp-card').querySelectorAll('[data-a=ly]').forEach(x=>x.className=lyState(Ls,keysOf(x.dataset.k)));paint(i);return}
   if(k==='x'){v.n=80;v.off=0}if(k==='i')v.n=Math.max(30,v.n-20);if(k==='o')v.n=Math.min(len,v.n+20);if(k==='l')v.off+=15;if(k==='r')v.off-=15;v.off=Math.max(0,Math.min(v.off,len-v.n));paint(i)};
  box.querySelector('#mp-ew').onchange=e=>{S.ew=e.target.checked;analyse(root)};
  }catch(e){if(id!==S.run)return;const m='Live data ගන්න බැරි වුණා: '+e.message+'. Analyze ඔබලා නැවත උත්සාහ කරන්න.';if(quiet){box.onclick=null;box.textContent=m+' (පරණ signal එක අයින් කළා)'}else box.textContent=m}}
