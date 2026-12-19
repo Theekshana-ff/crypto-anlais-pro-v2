@@ -1,4 +1,62 @@
-# CryptoAnlais Pro v2.36.0
+# CryptoAnlais Pro v2.48.0
+
+## v2.48.0: full scan, security and stability fixes
+- **Local / Termux server crash fixed**: a request such as `/%00` (NUL byte in the URL) crashed the whole Node process. It now answers 400, and every request is wrapped in a safety net so one bad request can never stop the server.
+- **AI access code could be guessed**: wrong `AI_ACCESS_CODE` attempts were not counted by the rate limit. They are now (10 tries per minute per IP).
+- **Double model call removed**: when LangChain failed late without an HTTP status, the plain engine called the model a second time and could run past Vercel's 60 s limit (a 504 with no message). A slow LangChain failure now ends cleanly with a timeout message.
+- **News outage lasted 3 minutes**: an empty news answer was cached. Only real news is cached now.
+- **AI page**: futures text is escaped exactly once (no more "already escaped" guess).
+- Checked with the whole test suite (27 files) and a real Chromium run over all 27 menu pages (no JavaScript errors, no sideways scrolling on a 412 px phone), plus the Service Worker and Journal page.
+- **Deploy**: replace the files, push to GitHub, Vercel redeploys. No new environment variables.
+
+
+## v2.47.0: the AI writes its own Entry / SL / TP (LangChain), plus fixes
+**Menu: ✨ AI Analyst → 🎯 AI Trade plan**
+- The plan no longer comes from the SMC / Fib / MSNR engines. The **AI itself** builds Entry, Stop loss and TP1 / TP2 / TP3 from live market data that the server collects (`lib/ai-market.js`):
+  - **Candles**: 3 timeframes per style (Scalp 1H/15m/5m, Day 4H/1H/15m, Swing 1D/4H/1H) + daily, closed candles only.
+  - **Key levels**: PDH/PDL, PWH/PWL, PMH/PML, day / week / month open, Asia and London session high/low, day and week VWAP, volume profile (POC / VAH / VAL), round numbers, unfilled imbalances.
+  - **Liquidity**: equal highs/lows, unswept swing highs/lows, recent sweeps, order-book walls.
+  - **Order flow**: taker buy/sell delta, CVD trend and divergence, volume spikes, absorption.
+  - **Futures**: funding, open interest change (new longs / new shorts / short covering), long/short ratios, taker ratio.
+  - **News**: latest headlines (+ Crawl4AI pages when `CRAWL4AI_KEY` is set), read as untrusted text.
+- **LangChain** drives the model call (prompt template, chat model, output parser). `@langchain/*` are now in `package.json` `dependencies`, so Vercel installs them on deploy (before, they were only installed by an optional command, so LangChain stayed off).
+- **Safety net**: a model can slip, so every plan is checked on the server: price order (SL < Entry < TP1 < TP2 < TP3 for a long), entry within 2.5 ATR of the price, stop 0.25 to 3.5 ATR, R:R after fees at least 1:1.5 (TP1 at least 1:0.8). A bad plan gets one repair round (the model sees the exact errors); still bad means **WAIT**, never a bad order. The grade is capped by how many independent evidence groups agree (levels, liquidity, order flow, futures, news, structure). The order type (market / limit / stop) is derived from the numbers.
+- The card shows the plan, the reasons per evidence group, risks, what cancels it, the levels it was built on, and a "Data the AI used" panel. Copy plan button included.
+
+**Bug fixes in this version**
+- A slow plan or chat answer for one coin could appear on the page of another coin after you switched. Late answers are now dropped.
+- LangChain JSON handling: a model that wrapped its JSON in text made LangChain fail and the app then called the model a second time on the plain engine. JSON is now read once with a tolerant reader.
+- `maxDuration` of `/api/ai` raised from 30 to 60 s (market data + model + repair round).
+- Node 20+ is required now (LangChain 1.x). `start.sh` installs LangChain on first run.
+
+**Deploy**: commit `package.json` (and the `package-lock.json` that `npm install` creates), push, Vercel redeploys. Keys stay server side (`AI_API_KEY` or `AI_KEY_*`). The Futures / order-book data comes from Binance; if Binance blocks your Vercel region, the plan still works and says which data was unavailable.
+
+Files: `lib/ai-market.js`, `lib/ai-tradeplan.js`, `lib/ai-engine.js`, `api/ai.js`, `public/js/ai.js`, `public/js/aiplan.js`, `tests/ai-test.mjs`.
+
+# (v2.46.0 notes, the plan below came from the rule-based engines)
+
+## v2.46.0: AI Analyst, Entry / SL / TP, LangChain, multi-provider
+**Menu: ✨ AI Analyst**
+- **🎯 Trade plan (Entry / SL / TP1-3, R:R)**: calculated by the app's own SMC + Fib + MSNR engines on closed candles (the same engines and rules as the Multi-Timeframe page). **The AI never invents price levels.** It reviews the plan (strengths, risks, what cancels it). A `WAIT` plan is a watch level only. Copy plan button included.
+- Explain the current analysis, news summary, and Q&A. Tick "Use the latest news" to answer with news excerpts (RAG).
+- Sinhala / English.
+
+**AI keys (server side only, never in the browser, never committed)**
+- One key of any provider: `AI_API_KEY`, or one key per provider: `AI_KEY_OPENAI`, `AI_KEY_ANTHROPIC`, `AI_KEY_GEMINI`, `AI_KEY_DEEPSEEK`, `AI_KEY_GROQ`, `AI_KEY_OPENROUTER` (+ Moonshot, SambaNova, Fireworks, xAI, Mistral, or any OpenAI-compatible API). See `.env.example`.
+- **Provider switcher** on the page (the CC-Switch idea): pick the active provider, press Test, and with 2+ providers a failing one is skipped automatically.
+- Provider base URLs for the extra providers were taken from the CC Switch presets. Set `AI_MODEL` / `AI_MODEL_<NAME>` if a default model name is rejected.
+
+**LangChain (optional, one command)**
+- `npm run setup:langchain` installs `@langchain/core`, `@langchain/openai`, `@langchain/anthropic`, `@langchain/textsplitters`. Commit `package.json` and `package-lock.json`. Without it the app uses its own plain-fetch engine, so nothing breaks.
+- With it: LangChain prompt templates + chat models + JSON output parser (plan review), and the LangChain text splitter for news RAG. If LangChain ever has a problem, the plain engine takes over for that request.
+
+**Crawl4AI (optional)**: `CRAWL4AI_KEY` (Crawl4AI Cloud). Top article pages are read as Markdown, split, and only the chunks relevant to the question go to the AI. Pages are cached 15 minutes to save free credits.
+
+**Protection**: set `AI_ACCESS_CODE` on a public site. Also rate limited per IP and per day (`AI_DAILY_LIMIT`).
+
+Files: `api/ai.js`, `lib/ai-*.js`, `public/js/ai.js`, `public/js/aiplan.js`, `tests/ai-test.mjs`, `.env.example`.
+
+# (older notes)
 
 > Re-issue note: the first v2.36.0 zip had a bug (layer buttons crashed the click handler, so On/Off did nothing). Fixed here and tested in a real browser (Chromium): All / SMC / OB / FVG / LQ / BOS toggles change the chart. Also added: auto-refresh fallback when the WebSocket is blocked (`● LIVE (poll)`), a port-443 WebSocket endpoint (and the CSP entry for it), stricter FVG filter (only unfilled gaps).
 

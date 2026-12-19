@@ -7,6 +7,22 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
+
+// Tiny .env loader (no dependency): lets a local / Termux run read AI_API_KEY, CRAWL4AI_KEY ... from a .env file.
+// Real environment variables always win. The .env file is git-ignored; never commit it.
+(function loadDotEnv() {
+  try {
+    const raw = require('fs').readFileSync(require('path').join(__dirname, '.env'), 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/i);
+      if (!m || m[1].startsWith('#')) continue;
+      let v = m[2];
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      if (process.env[m[1]] === undefined) process.env[m[1]] = v;
+    }
+  } catch (_) { /* no .env file: fine */ }
+})();
+
 const PKG_VERSION = (() => { try { return require('./package.json').version; } catch (_) { return ''; } })();
 const PORT = Number(process.env.PORT) || 3000;
 // Safer default: only this device. Use HOST=0.0.0.0 to open it to your Wi-Fi network.
@@ -21,7 +37,8 @@ const API_HANDLERS = {
   '/api/klines': require('./api/klines.js'),
   '/api/futures': require('./api/futures.js'),
   '/api/telegram': require('./api/telegram.js'),
-  '/api/online': require('./api/online.js')
+  '/api/online': require('./api/online.js'),
+  '/api/ai': require('./api/ai.js')
 };
 
 const MIME = {
@@ -134,6 +151,11 @@ function sendStatic(req, pathname, res) {
     return;
   }
 
+  if (decodedPath.includes('\0')) {   // a NUL byte makes fs.stat throw synchronously and would crash the server
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
   const relPath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
   const filePath = path.resolve(PUBLIC_DIR, relPath);
   if (filePath !== PUBLIC_DIR && !filePath.startsWith(PUBLIC_DIR + path.sep)) {
@@ -181,6 +203,18 @@ function sendStatic(req, pathname, res) {
 }
 
 const server = http.createServer(async (req, res) => {
+  try {
+    await handleRequest(req, res);
+  } catch (_) {
+    // Last safety net: one bad request must never stop the whole server.
+    try {
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Server Error');
+    } catch (__) { /* connection already gone */ }
+  }
+});
+
+async function handleRequest(req, res) {
   setSecurityHeaders(res);
 
   let urlObj;
@@ -201,7 +235,7 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: false, error: 'Unknown API route' }));
       return;
     }
-    const allowPost = pathname === '/api/telegram';
+    const allowPost = pathname === '/api/telegram' || pathname === '/api/ai';
     const methodOk = allowPost ? (req.method === 'POST' || req.method === 'GET') : (req.method === 'GET' || req.method === 'HEAD');
     if (!methodOk) {
       res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Allow': allowPost ? 'GET, POST' : 'GET, HEAD' });
@@ -212,7 +246,7 @@ const server = http.createServer(async (req, res) => {
     adaptForHandler(req, res, urlObj);
     if (allowPost && req.method === 'POST') {
       try {
-        req.body = await readJsonBody(req);
+        req.body = await readJsonBody(req, pathname === '/api/ai' ? 24 * 1024 : undefined);
       } catch (e) {
         res.status(e.statusCode || 400).json({ ok: false, error: e.message || 'Bad request body' });
         return;
@@ -228,7 +262,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   sendStatic(req, pathname, res);
-});
+}
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Stop the other server or run: PORT=${PORT + 1} node server.js`);
