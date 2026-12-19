@@ -13,6 +13,7 @@ import {
   renderBollingerChart, renderVPVRChart, renderFibChart, renderMTFChart, MTF_CHART_LAYERS, attachChartInspector, chartWindow
 } from './charts.js';
 import { runMarketIntelligence } from './intelligence.js';
+import { createAIState, buildAIContext, renderAIPage, mountAI } from './ai.js';
 import { startOnlineCounter } from './online.js';
 import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
@@ -30,7 +31,7 @@ import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
   renderHomePage, renderZonesPage, renderSMCPage, renderPatternsPage,
   renderMAPage, renderIchimokuPage, renderRSIPage, renderMACDPage,
-  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage, renderMTFPage
+  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage, renderMTFPage, renderAIFrame
 } from './pages.js';
 
 // Storage can throw (blocked cookies, some private modes). Never let that blank the app.
@@ -90,6 +91,7 @@ const state = {
   isStale: false,
   dataSource: 'loading',
   newsState: { ok: false, items: [], error: null, loaded: false },
+  ai: createAIState(),   // v2.45.0: AI Analyst page state (answers survive a re-render)
   scannerState: { loading: false, rows: [], tf: null },
   signalMemo: {},      // per coin + timeframes: last shown signal (keeps WAIT / WATCH from flickering)
   alignScan: null,    // { loading, rows, done, total, key, loadedAt } coins where every selected timeframe agrees
@@ -191,7 +193,7 @@ function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;
-    if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis') return;
+    if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai') return;
     loadAndRender();
   });
 }
@@ -626,7 +628,7 @@ async function loadAndRender() {
     state.newsState = { ...res, loaded: true };
   }
 
-  if (state.route === 'smc' || state.route === 'home') {
+  if (state.route === 'smc' || state.route === 'home' || state.route === 'ai') {
     const tfs = ['1D', '4H', '1H', '15m', '5m'];
     const [results, futRes, btcRes] = await Promise.all([
       Promise.all(tfs.map(tf => (tf === state.tf ? Promise.resolve(klineRes) : fetchCandles(state.pair, tf, 90)))),
@@ -905,6 +907,26 @@ function renderCurrentView() {
     saveTrust(state.pair, state.tf, summarizeReliability(rel, { candles: candles.length }));
     appEl.innerHTML = renderBacktestPage({ coin, tf: state.tf, bt, smcBt, rel, ...meta });
     bindViewEvents();
+    return;
+  }
+
+  if (state.route === 'ai') {
+    const key = `${state.pair}|${state.tf}`;
+    if (state.aiKey !== key) {   // another coin / timeframe: earlier answers no longer describe what is on screen
+      state.aiKey = key;
+      const fresh = createAIState();
+      state.ai.explain = fresh.explain; state.ai.news = fresh.news; state.ai.plan = fresh.plan; state.ai.chat = []; state.ai.asking = false;
+    }
+    appEl.innerHTML = renderAIFrame({ tf: state.tf, isLive: state.isLive, isStale: state.isStale, bodyHtml: renderAIPage({ coin, tf: state.tf, ai: state.ai }) });
+    bindViewEvents();
+    mountAI(appEl.querySelector('#ai-root'), state.ai, () => {
+      const c = state.candles || [];
+      const enough = c.length >= 60;
+      const price = c.length ? c[c.length - 1].close : null;
+      const confluence = enough ? analyzeConfluence(c, state.mtf, state.dataQuality) : null;
+      const intelligence = enough ? runMarketIntelligence(c, state.mtf, state.dataQuality, state.newsState) : null;
+      return { pair: state.pair, tf: state.tf, context: buildAIContext({ pair: state.pair, tf: state.tf, price, isLive: state.isLive, confluence, intelligence }) };
+    });
     return;
   }
 
@@ -1553,7 +1575,7 @@ async function init() {
     if (document.hidden) return;   // no background polling / re-render while the tab is hidden
     await loadAllTickers();
     if (document.activeElement?.matches('[data-coin-search="1"], input, textarea, select')) return;   // do not wipe what the user is typing
-    if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis') await loadAndRender();
+    if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis' && state.route !== 'ai') await loadAndRender();
   }, 45000);
 }
 

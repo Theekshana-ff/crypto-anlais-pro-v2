@@ -67,7 +67,8 @@ export const MENU_ITEMS = [
   { id: 'fibonacci', num: '10', title: 'Fibonacci', short: 'Retracement (Golden Pocket) & Extension', cat: 'Math Levels' },
   ...THEORY_METHODS,
   { id: 'scanner', num: '⚡', title: 'Market Scanner', short: 'Live Top Coins Scanner (RSI / Squeeze / Trend)', cat: 'Pro Tools' },
-  { id: 'backtest', num: '📊', title: 'Backtester', short: 'Zero-Look-Ahead Backtest & Walk-Forward', cat: 'Pro Tools' }
+  { id: 'backtest', num: '📊', title: 'Backtester', short: 'Zero-Look-Ahead Backtest & Walk-Forward', cat: 'Pro Tools' },
+  { id: 'ai', num: '✨', title: 'AI Analyst', short: 'AI Analyst (explain, news summary, Q&A)', cat: 'AI' }
 ];
 
 const HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>`;
@@ -1359,6 +1360,16 @@ export function renderFibPage({ coin, tf, data, isLive, isStale }) {
 // =========================================================================
 // PRO TOOL: MARKET SCANNER (Top 12 USDT Coins — Real Closed Candles)
 // =========================================================================
+// v2.45.0: shell for the AI Analyst page (header, data banner, timeframe buttons) around the body built in ai.js.
+export function renderAIFrame({ tf, isLive, isStale, bodyHtml }) {
+  return `
+    ${renderAnalysisHeader('AI Analyst', 'LIVE')}
+    ${renderDataStatusBanner(isLive, isStale)}
+    ${renderTimeframes(tf, false)}
+    ${bodyHtml}
+  `;
+}
+
 export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
   const rows = scannerState.rows || [];
   return `
