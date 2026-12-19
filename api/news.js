@@ -194,6 +194,18 @@ async function fetchCryptoCurrencyCv() {
   return { source: 'Live Aggregator', news: items };
 }
 
+function fetchLiveNews() {
+  return Promise.any([
+    fetchCryptoCurrencyCv(),
+    fetchCoinMarketCap(),
+    fetchCryptoCompare(),
+    fetchRss('Cointelegraph', 'https://cointelegraph.com/rss'),
+    fetchRss('Decrypt', 'https://decrypt.co/feed'),
+    fetchRss('CoinDesk', 'https://www.coindesk.com/arc/outboundfeeds/rss/'),
+    fetchRss('Google News', 'https://news.google.com/rss/search?q=cryptocurrency+OR+bitcoin+when:1d&hl=en-US&gl=US&ceid=US:en')
+  ]);
+}
+
 module.exports = async function handler(req, res) {
   // Failures must never be cached by the CDN: only the success path below sets a shared-cache lifetime.
   res.setHeader('Cache-Control', 'no-store');
@@ -203,17 +215,9 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
   }
 
-  // Race all authentic live news sources in parallel — fastest valid feed wins in <1.5s!
+  // Race all authentic live news sources in parallel: the fastest valid feed wins.
   try {
-    const result = await Promise.any([
-      fetchCryptoCurrencyCv(),
-      fetchCoinMarketCap(),
-      fetchCryptoCompare(),
-      fetchRss('Cointelegraph', 'https://cointelegraph.com/rss'),
-      fetchRss('Decrypt', 'https://decrypt.co/feed'),
-      fetchRss('CoinDesk', 'https://www.coindesk.com/arc/outboundfeeds/rss/'),
-      fetchRss('Google News', 'https://news.google.com/rss/search?q=cryptocurrency+OR+bitcoin+when:1d&hl=en-US&gl=US&ceid=US:en')
-    ]);
+    const result = await fetchLiveNews();
     res.setHeader('Cache-Control', 's-maxage=180, stale-while-revalidate=120');
     return res.status(200).json({ ok: true, source: result.source, fetchedAt: Date.now(), news: result.news });
   } catch (_) {
@@ -223,3 +227,4 @@ module.exports = async function handler(req, res) {
 
 module.exports.detectCoinTag = detectCoinTag;
 module.exports.parseRssItems = parseRssItems;
+module.exports.fetchLiveNews = fetchLiveNews;
