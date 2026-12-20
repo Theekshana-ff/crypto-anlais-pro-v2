@@ -3,9 +3,10 @@ import { formatPrice, escapeHtml, coinLogoHtml } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
   OF_TFS, ofTfMs, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
-  liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats
+  liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics
 } from './orderflow-engine.js';
-import { mountRiskCalc } from './risk.js';
+import { mountFootprint, createFpState } from './footprint.js';
+import { prep, VP_MODES, drawProfile, drawDepth, drawObi, drawZ } from './of-charts.js';
 import { eventNear } from './events.js';
 
 const WS_PERP = 'wss://stream.bybit.com/v5/public/linear';
@@ -134,7 +135,7 @@ function createSession(pair, tf, seedCandles) {
     key: `${pair}|${tf}`, pair, tf, store, candles: seedCandles, root: null, dom: {}, last: {},
     perp: 'connecting', spot: 'connecting', perpMissing: false, recvAt: 0, bookAt: 0, startedAt: Date.now(), lastRes: null,
     bids: new Map(), asks: new Map(), feeds: [], timer: null,
-    tracker: createSignalTracker({ history: loadTrack(), onClose: (rec, hist) => saveTrack(hist) }), evalT: 0, lockId: null, view: null, risk: null,
+    tracker: createSignalTracker({ history: loadTrack(), onClose: (rec, hist) => saveTrack(hist) }), evalT: 0, lockId: null, view: null, fpState: createFpState(), fp: null, vpMode: 'total', obiHist: [], obiAt: 0,
     alert: (() => { try { return localStorage.getItem(LS_ALERT) === '1'; } catch (_) { return false; } })()
   };
 
@@ -169,33 +170,39 @@ function createSession(pair, tf, seedCandles) {
     root.innerHTML = `
       <div id="of-status"></div>
       <section class="card" id="of-signal"></section>
-      <section class="card of-new" id="of-dir"></section>
-      <section class="card of-new" id="of-guide"></section>
-      <section class="chart-card of-card">
-        <div class="card-title-row"><div class="card-title">Footprint (Bid × Ask)</div><span class="stat-sub" id="of-fp-sub"></span></div>
-        <div class="of-canvas-wrap"><canvas id="of-fp" class="of-canvas"></canvas></div>
-        <div class="chart-legend">
-          <span class="legend-item"><span class="legend-line" style="background:#2563eb"></span> Entry</span>
-          <span class="legend-item"><span class="legend-line" style="background:#dc2626"></span> SL</span>
-          <span class="legend-item"><span class="legend-line" style="background:#16a34a"></span> TP1 / TP2</span>
-          <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> POC / VAH / VAL</span>
-          <span class="legend-item">◯ Absorption</span><span class="legend-item">◆ Iceberg</span>
-        </div>
-      </section>
+      <section class="chart-card of-card" id="of-fp-card"></section>
       <section class="chart-card of-card">
         <div class="card-title-row"><div class="card-title">Delta + CVD (15s buckets, 10 min)</div></div>
         <div class="of-canvas-wrap"><canvas id="of-cvd" class="of-canvas"></canvas></div>
         <div class="chart-legend"><span class="legend-item"><span class="legend-line" style="background:#3b82f6"></span> CVD Perp</span><span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> CVD Spot</span><span class="legend-item"><span class="legend-line" style="background:#94a3b8"></span> Price</span></div>
       </section>
-      <section class="card" id="of-risk"></section>
+      <section class="card of-new" id="of-dir"></section>
+      <section class="card of-new" id="of-guide"></section>
+      <section class="chart-card of-card">
+        <div class="card-title-row"><div class="card-title">Volume Profile (session)</div><div class="fp-bar fp-bar-inline">${VP_MODES.map(([k, l]) => `<button class="fp-btn ${S.vpMode === k ? 'on' : ''}" data-of-act="vp" data-v="${k}">${l}</button>`).join('')}</div></div>
+        <div class="of-canvas-wrap"><canvas id="of-vp" class="of-canvas"></canvas></div>
+        <div class="stat-sub">Total = Buy (කොළ) + Sell (රතු) · Delta = Buy − Sell · කහ කොටුව = POC (වැඩිම volume)</div>
+      </section>
+      <section class="chart-card of-card">
+        <div class="card-title-row"><div class="card-title">Depth of Market</div><span class="stat-sub" id="of-depth-sub"></span></div>
+        <div class="of-canvas-wrap"><canvas id="of-depth" class="of-canvas"></canvas></div>
+        <div class="stat-sub">Price වටේ cumulative Bid (කොළ) vs Ask (රතු). එක පැත්තක් ඉහළ නම් ඒ පැත්තේ liquidity වැඩියි.</div>
+      </section>
+      <section class="chart-card of-card">
+        <div class="card-title-row"><div class="card-title">Order Book Imbalance (OBI)</div><span class="stat-sub" id="of-obi-sub"></span></div>
+        <div class="of-canvas-wrap"><canvas id="of-obi" class="of-canvas"></canvas></div>
+        <div class="card-title-row" style="margin-top:8px;"><div class="card-title">Volume Z-score (5s)</div></div>
+        <div class="of-canvas-wrap"><canvas id="of-z" class="of-canvas"></canvas></div>
+        <div class="stat-sub">OBI +1 = Bids බර, −1 = Asks බර. Z-score: පසුගිය විනාඩි 2 සාමාන්‍යයට වඩා volume කොච්චර අසාමාන්‍යද (z≥2 = අසාමාන්‍ය spike).</div>
+      </section>
       <section class="card" id="of-track"></section>
       <section class="card" id="of-metrics"></section>
       <section class="card" id="of-book"></section>
       <section class="card" id="of-tape"></section>
       <section class="card" id="of-checks"></section>
       <section class="card of-new" id="of-steps"></section>`;
-    S.dom = { status: root.querySelector('#of-status'), signal: root.querySelector('#of-signal'), fp: root.querySelector('#of-fp'), cvd: root.querySelector('#of-cvd'), fpSub: root.querySelector('#of-fp-sub'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
-    try { S.risk = mountRiskCalc(root.querySelector('#of-risk'), () => { const v = S.view; return v && v.lock ? v.lock.plan : null; }); } catch (_) { S.risk = null; }
+    S.dom = { status: root.querySelector('#of-status'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
+    try { S.fp = mountFootprint(S.dom.fpCard, S.fpState); } catch (e) { S.fp = null; if (typeof console !== 'undefined') console.warn('footprint mount', e); }
     if (!root.__ofBound && typeof root.addEventListener === 'function') {
       root.__ofBound = true;
       root.addEventListener('click', (e) => {
@@ -206,6 +213,10 @@ function createSession(pair, tf, seedCandles) {
           try { localStorage.setItem(LS_ALERT, S.alert ? '1' : '0'); } catch (_) { /* ignore */ }
           if (S.alert) beep(S);
           S.last = {}; S.tick();
+        } else if (b.dataset.ofAct === 'vp') {
+          S.vpMode = b.dataset.v || 'total';
+          root.querySelectorAll('[data-of-act="vp"]').forEach((x) => x.classList.toggle('on', x.dataset.v === S.vpMode));
+          S.tick();
         } else if (b.dataset.ofAct === 'clear-track') {
           S.tracker.history.length = 0; saveTrack([]); S.last = {}; S.tick();
         }
@@ -233,7 +244,6 @@ function createSession(pair, tf, seedCandles) {
       set(S.dom.status, statusHtml(S, res), 'status');
       set(S.dom.signal, signalHtml(S, res, view0, price, nowMs), 'signal');
       set(S.dom.track, trackHtml(S, view0), 'track');
-      if (S.risk) S.risk.refresh();
       const view = liveCandleView(store, price, 9);
       const md = marketDirection(store, res, view);
       set(S.dom.dir, directionHtml(S, res, view, md), 'dir');
@@ -243,10 +253,17 @@ function createSession(pair, tf, seedCandles) {
       set(S.dom.tape, tapeHtml(store), 'tape');
       set(S.dom.checks, checksHtml(res), 'checks');
       set(S.dom.steps, stepsHtml(flowSteps(store, res, view, price, md), md), 'steps');
-      if (S.dom.fpSub) S.dom.fpSub.textContent = `tick ${formatPrice(store.tick)} · ${S.tf}`;
       const dark = document.body.classList.contains('dark');
-      drawFootprint(S.dom.fp, { store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
+      if (S.fp) S.fp.draw({ store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
       drawCvd(S.dom.cvd, { store, price, dark });
+      const bm = bookMetrics(store.book, price);
+      if (bm.ok && nowMs - S.obiAt >= 1000) { S.obiAt = nowMs; S.obiHist.push({ t: nowMs, obi: bm.obi }); if (S.obiHist.length > 300) S.obiHist.shift(); }
+      drawProfile(S.dom.vp, { store, mode: S.vpMode, price, dark });
+      const ds = drawDepth(S.dom.depth, { store, price, dark });
+      if (S.dom.depthSub) S.dom.depthSub.textContent = ds ? `spread ${bm.ok ? bm.spreadPct.toFixed(3) + '%' : '-'}` : '';
+      drawObi(S.dom.obi, { hist: S.obiHist, dark });
+      if (S.dom.obiSub) S.dom.obiSub.textContent = bm.ok ? `OBI ${(bm.obi >= 0 ? '+' : '') + bm.obi.toFixed(2)} · ${bm.obi > 0.1 ? 'Bids බර' : (bm.obi < -0.1 ? 'Asks බර' : 'සමතුලිතයි')}` : '';
+      drawZ(S.dom.z, { store, dark });
     } catch (e) { if (typeof console !== 'undefined') console.warn('order flow tick', e); }
   };
   S.timer = setInterval(S.tick, 500);
@@ -453,163 +470,6 @@ function stepsHtml(g, md) {
     <div class="stat-sub" style="margin-top:8px;border-top:1px solid rgba(148,163,184,.25);padding-top:8px;">Educational analysis only · financial advice නොවෙයි</div>`;
 }
 
-// ---------------------------------------------------------------- canvas: footprint
-function prep(canvas, h) {
-  if (!canvas || !canvas.parentElement) return null;
-  const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
-  const w = Math.max(280, Math.floor(canvas.parentElement.getBoundingClientRect().width || 320));
-  if (canvas.__w !== w || canvas.__h !== h || canvas.__dpr !== dpr) {
-    canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-    canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr);
-    canvas.__w = w; canvas.__h = h; canvas.__dpr = dpr;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  return { ctx, w, h };
-}
-
-export function drawFootprint(canvas, { store, candles, res, price, dark, plan: planOverride }) {
-  const g = prep(canvas, 380);
-  if (!g) return null;
-  const { ctx, w, h } = g;
-  const padL = 52, padR = 84, padT = 8, padB = 20;
-  const plotW = w - padL - padR, plotH = h - padT - padB, right = padL + plotW;
-  const cols = w < 420 ? 4 : (w < 700 ? 6 : 9);
-  const colW = plotW / cols;
-  const tfMs = store.tfMs, tick = store.tick;
-  const refT = store.lastTradeAt || (candles.length ? candles[candles.length - 1].time : Date.now());
-  const lastOpen = Math.floor(refT / tfMs) * tfMs;
-  const slots = [];
-  for (let k = cols - 1; k >= 0; k--) {
-    const t = lastOpen - k * tfMs;
-    slots.push({ t, bar: store.bars.get(t) || null, candle: candles.find((c) => c.time === t) || null });
-  }
-  const fg = dark ? '#e2e8f0' : '#0f172a', muted = '#6b7280', grid = dark ? '#263348' : '#e5e7eb';
-  const plan = planOverride !== undefined ? planOverride : (res && res.plan && res.plan.signal !== 'WAIT' ? res.plan : null);
-  let lo = Infinity, hi = -Infinity;
-  for (const s of slots) {
-    const b = s.bar || s.candle;
-    if (b) { lo = Math.min(lo, b.low); hi = Math.max(hi, b.high); }
-  }
-  if (!Number.isFinite(lo)) { lo = price * 0.998; hi = price * 1.002; }
-  const span0 = Math.max(hi - lo, tick * 6);
-  const room = (v) => Number.isFinite(v) && v > lo - span0 * 0.8 && v < hi + span0 * 0.8;
-  const lvls = plan ? [plan.entry, plan.sl, plan.tp1, plan.tp2].filter(room) : [];
-  const pr = res && res.profile;
-  const extra = [...lvls, price, ...(pr ? [pr.poc].filter(room) : [])];
-  for (const v of extra) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-  lo -= tick * 2; hi += tick * 2;
-  let loI = Math.floor(lo / tick), hiI = Math.ceil(hi / tick);
-  const maxRows = Math.max(10, Math.floor(plotH / 13));
-  const m = Math.max(1, Math.ceil((hiI - loI + 1) / maxRows));      // ticks per displayed row
-  loI = Math.floor(loI / m) * m;
-  const nRows = Math.ceil((hiI - loI + 1) / m);
-  const rowH = plotH / nRows;
-  const yOfIdx = (i) => padT + plotH - (((i - loI) / m) + 1) * rowH;          // top of row containing tick index i
-  const yOfPrice = (p) => padT + plotH - ((p / tick - loI) / m) * rowH;
-  if (!Number.isFinite(rowH) || rowH <= 0) return null;
-
-  ctx.font = '500 9.5px Inter, sans-serif'; ctx.textBaseline = 'middle';
-  ctx.strokeStyle = grid; ctx.lineWidth = 1;
-  const labelEvery = Math.max(1, Math.round(16 / rowH));
-  for (let r = 0; r < nRows; r++) {
-    const y = padT + plotH - (r + 1) * rowH;
-    if (r % labelEvery === 0) { ctx.fillStyle = muted; ctx.textAlign = 'right'; ctx.fillText(formatPrice((loI + r * m) * tick), padL - 4, y + rowH / 2); }
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(right, y); ctx.stroke();
-  }
-
-  // cells
-  const grouped = slots.map((s) => {
-    if (!s.bar) return null;
-    const rows = new Map();
-    for (const [idx, lv] of s.bar.levels) {
-      const r = Math.floor((idx - loI) / m);
-      if (r < 0 || r >= nRows) continue;
-      const cur = rows.get(r) || [0, 0];
-      cur[0] += lv[0]; cur[1] += lv[1]; rows.set(r, cur);
-    }
-    return rows;
-  });
-  let maxCell = 1e-12;
-  for (const rows of grouped) if (rows) for (const lv of rows.values()) maxCell = Math.max(maxCell, lv[0], lv[1]);
-  const showText = colW >= 56 && rowH >= 11;
-  ctx.font = `500 ${rowH >= 13 ? 9.5 : 8.5}px Inter, sans-serif`;
-  slots.forEach((s, ci) => {
-    const x0 = padL + ci * colW, cx = x0 + colW / 2, rows = grouped[ci];
-    const b = s.bar || s.candle;
-    if (b) {                                                      // candle body + wick on the left edge of the column
-      const up = b.close >= b.open;
-      ctx.strokeStyle = up ? '#16a34a' : '#dc2626'; ctx.lineWidth = 1;
-      const wx = x0 + 3.5;
-      ctx.beginPath(); ctx.moveTo(wx, yOfPrice(b.high)); ctx.lineTo(wx, yOfPrice(b.low)); ctx.stroke();
-      ctx.fillStyle = up ? '#16a34a' : '#dc2626';
-      const yo = yOfPrice(b.open), yc = yOfPrice(b.close);
-      ctx.fillRect(wx - 2, Math.min(yo, yc), 4, Math.max(1, Math.abs(yo - yc)));
-    }
-    if (!rows) {
-      if (s.candle) { ctx.fillStyle = muted; ctx.textAlign = 'center'; ctx.fillText('no footprint', cx + 2, padT + plotH / 2 + ci * 0); }
-      return;
-    }
-    let pocR = -1, pocV = -1; const imb = new Array(nRows).fill(null);
-    for (const [r, lv] of rows) {
-      if (lv[0] + lv[1] > pocV) { pocV = lv[0] + lv[1]; pocR = r; }
-      const big = Math.max(lv[0], lv[1]) >= maxCell * 0.08;
-      imb[r] = big ? imbalanceOf(lv, 3) : null;
-    }
-    for (const [r, lv] of rows) {
-      const y = padT + plotH - (r + 1) * rowH;
-      const bw = (colW - 9) / 2, bx = x0 + 8;
-      ctx.fillStyle = `rgba(220,38,38,${(0.12 + 0.6 * (lv[0] / maxCell)).toFixed(2)})`; ctx.fillRect(bx, y + 0.5, bw - 0.5, rowH - 1);
-      ctx.fillStyle = `rgba(22,163,74,${(0.12 + 0.6 * (lv[1] / maxCell)).toFixed(2)})`; ctx.fillRect(bx + bw + 0.5, y + 0.5, bw - 0.5, rowH - 1);
-      if (imb[r]) { ctx.strokeStyle = imb[r] === 'buy' ? '#16a34a' : '#dc2626'; ctx.lineWidth = 1.2; ctx.strokeRect(imb[r] === 'buy' ? bx + bw + 0.5 : bx, y + 0.5, bw - 0.5, rowH - 1); }
-      if (showText) {
-        ctx.fillStyle = fg; ctx.textAlign = 'right'; ctx.fillText(fmtVol(lv[0]), bx + bw - 2, y + rowH / 2);
-        ctx.textAlign = 'left'; ctx.fillText(fmtVol(lv[1]), bx + bw + 3, y + rowH / 2);
-      }
-    }
-    // stacked imbalances (3+ levels in a row) get a bar on the right edge of the column
-    let run = 0, dir = null;
-    for (let r = 0; r <= nRows; r++) {
-      const d = r < nRows ? imb[r] : null;
-      if (d && d === dir) run++; else { if (dir && run >= 3) { ctx.fillStyle = dir === 'buy' ? '#16a34a' : '#dc2626'; ctx.fillRect(x0 + colW - 3, padT + plotH - r * rowH, 2, run * rowH); } dir = d; run = d ? 1 : 0; }
-    }
-    if (pocR >= 0) { ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.5; ctx.strokeRect(x0 + 8, padT + plotH - (pocR + 1) * rowH + 0.5, colW - 9, rowH - 1); }
-    ctx.fillStyle = s.bar.buy - s.bar.sell >= 0 ? '#16a34a' : '#dc2626'; ctx.textAlign = 'center'; ctx.font = '600 9.5px Inter, sans-serif';
-    ctx.fillText(`Δ ${(s.bar.buy - s.bar.sell >= 0 ? '+' : '-') + fmtVol(Math.abs(s.bar.buy - s.bar.sell))}`, cx + 2, h - 8);
-    ctx.font = `500 ${rowH >= 13 ? 9.5 : 8.5}px Inter, sans-serif`;
-  });
-
-  // absorption / iceberg markers
-  for (const e of store.events) {
-    const ci = slots.findIndex((s) => s.t === Math.floor(e.t / tfMs) * tfMs);
-    if (ci < 0) continue;
-    const y = yOfPrice(e.price) - rowH / 2, x = padL + ci * colW + colW - 10;
-    ctx.lineWidth = 1.6; ctx.strokeStyle = e.kind === 'absorption' ? '#f59e0b' : '#8b5cf6';
-    ctx.beginPath();
-    if (e.kind === 'absorption') ctx.arc(x, y, 4.5, 0, Math.PI * 2); else { ctx.moveTo(x, y - 5); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 5, y); ctx.closePath(); }
-    ctx.stroke();
-  }
-
-  // level lines + right-hand labels
-  const hline = (p, col, label, dash, lw = 1.2) => {
-    if (!Number.isFinite(p)) return;
-    const y = yOfPrice(p);
-    if (y < padT - 2 || y > padT + plotH + 2) return;
-    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash || []);
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(right, y); ctx.stroke(); ctx.restore();
-    ctx.fillStyle = col; ctx.font = '600 9.5px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(`${label} ${formatPrice(p)}`, right + 4, y);
-  };
-  if (pr) { hline(pr.poc, '#f59e0b', 'POC', [], 1.3); hline(pr.vah, '#f59e0b', 'VAH', [2, 3], 1); hline(pr.val, '#f59e0b', 'VAL', [2, 3], 1); }
-  if (res && res.vwap) hline(res.vwap, '#0ea5e9', 'VWAP', [1, 3], 1);
-  if (plan) { hline(plan.tp2, '#16a34a', 'TP2', [5, 3]); hline(plan.tp1, '#16a34a', 'TP1', [5, 3]); hline(plan.entry, '#2563eb', 'Entry', [], 1.4); hline(plan.sl, '#dc2626', 'SL', [5, 3], 1.4); }
-  hline(price, dark ? '#e2e8f0' : '#0f172a', 'Last', [3, 3], 1);
-  ctx.textBaseline = 'alphabetic';
-  return { rows: nRows, m };
-}
-
 // ---------------------------------------------------------------- canvas: delta bars + CVD (perp / spot) + price, 15s buckets over 10 minutes
 export function bucketSeries(store, bucketMs = 15000, n = 40) {
   const end = Math.floor((store.lastTradeAt || Date.now()) / bucketMs) * bucketMs;
@@ -648,6 +508,7 @@ export function drawCvd(canvas, { store, price, dark }) {
   ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(right, midY); ctx.stroke();
   const maxD = Math.max(...ser.map((b) => Math.abs(b.delta)), 1e-12);
   ser.forEach((b, i) => {
+    if (b.delta === 0) return;
     const bh = (Math.abs(b.delta) / maxD) * (barsH / 2 - 2);
     ctx.fillStyle = b.delta >= 0 ? 'rgba(22,163,74,0.65)' : 'rgba(220,38,38,0.65)';
     ctx.fillRect(padL + i * step + 1, b.delta >= 0 ? midY - bh : midY, Math.max(1.5, step - 2), Math.max(1, bh));

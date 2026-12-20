@@ -513,7 +513,7 @@ export function flowGuide(store, res, view, price, md) {
   const ab = lastOf('absorption');
   rows.push({ id: 'absorption', name: 'Absorption', meaning: 'කවුද Orders අවශෝෂණය කරන්නේ?', reading: ab ? `${ab.side === 'bid' ? 'Bid' : 'Offer'} එක ${formatPrice(ab.price)} හි අල්ලගත්තා` : 'තවම නෑ', cls: ab ? (ab.side === 'bid' ? 'up' : 'down') : '' });
   const ic = lastOf('iceberg');
-  rows.push({ id: 'iceberg', name: 'Iceberg', meaning: 'සැඟවුණු විශාල Orders තිබෙනවාද?', reading: ic ? `${ic.side === 'bid' ? 'Bid' : 'Offer'} iceberg ${formatPrice(ic.price)} හි` : 'දැන්: නෑ', cls: ic ? (ic.side === 'bid' ? 'up' : 'down') : '' });
+  rows.push({ id: 'iceberg', name: 'Iceberg', meaning: 'සැඟවුණු විශාල Orders තිබෙනවාද?', reading: ic ? `${ic.side === 'bid' ? 'Bid' : 'Offer'} iceberg ${formatPrice(ic.price)} හි` : 'තවම නෑ', cls: ic ? (ic.side === 'bid' ? 'up' : 'down') : '' });
   if (res.profile) {
     const poc = res.profile.poc, near = Math.abs(price - poc) <= store.tick * 2;
     rows.push({ id: 'poc', name: 'POC', meaning: 'වැඩිම Volume එක සිදුවූ Price එක', reading: `Session ${formatPrice(poc)} (${near ? 'price ළඟයි' : (price > poc ? 'price ට පහළින් · support' : 'price ට ඉහළින් · resistance')})${view ? ` · candle ${formatPrice(view.pocPrice)}` : ''}`, cls: near ? '' : (price > poc ? 'up' : 'down') });
