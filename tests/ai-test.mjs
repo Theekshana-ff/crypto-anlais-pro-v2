@@ -273,6 +273,7 @@ const dataFetch = (url) => {
     return reply(rowsFor(tf, lim, tf.length * 11 + 5, Date.now(), 100, tf === '4H' ? 0.0005 : 0));
   }
   if (/ticker\/price/.test(url)) return reply({ price: '100' });
+  if (/api\.bybit\.com/.test(url)) return market.bybit === false ? { ok: false, status: 451, json: async () => ({}) } : reply({ result: { list: Array.from({ length: 200 }, (_, i) => ({ time: String(Date.now() - i * 400), price: String(100 + i * 0.001), size: i % 40 === 0 ? '9' : '0.4', side: i % 3 ? 'Buy' : 'Sell' })) } });
   if (/\/depth\?/.test(url)) return market.depth ? reply({ bids: Array.from({ length: 60 }, (_, i) => [String(99.95 - i * 0.02), String(1 + (i === 9 ? 300 : 0))]), asks: Array.from({ length: 60 }, (_, i) => [String(100.05 + i * 0.02), '1']) }) : { ok: false, status: 451, json: async () => ({}) };
   if (/fapi\.binance\.com/.test(url)) {
     if (!market.futures) return { ok: false, status: 451, json: async () => ({}) };
