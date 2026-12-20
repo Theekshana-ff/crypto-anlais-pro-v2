@@ -4,9 +4,21 @@
 import { buildForecastPlan } from './theories.js';
 import { formatPrice } from './coins.js';
 
-export const OF_TFS = ['1m', '5m', '15m', '1H'];
-const TF_MS_OF = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '1H': 3600e3 };
+// v2.54.1: 4H / 12H / 1D added. The live tape only exists while the page is open, so on the long timeframes the candle history comes from the
+// exchange (volume-based estimates) and only the forming candle (and anything after it) has real bid / ask data.
+export const OF_TFS = ['1m', '5m', '15m', '1H', '4H', '12H', '1D'];
+const TF_MS_OF = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '1H': 3600e3, '4H': 14400e3, '12H': 43200e3, '1D': 86400e3 };
 export const ofTfMs = (tf) => TF_MS_OF[tf] || 300e3;
+export const ofTfMinutes = (tf) => ofTfMs(tf) / 60e3;
+export const ofTfLabel = (ms) => (ms >= 86400e3 ? Math.round(ms / 86400e3) + 'D' : ms >= 3600e3 ? Math.round(ms / 3600e3) + 'H' : Math.round(ms / 60e3) + 'm');
+// mm:ss under an hour, h:mm:ss above (a 1D candle closes in up to 24 hours)
+export function ofClock(ms) {
+  const t = Math.max(0, Math.round((Number(ms) || 0) / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  const p = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+// Signal lifetime: unchanged up to 1H (3 candles, 5 to 30 min). On 4H and longer, 30 minutes would always expire before a 4H-sized stop or target can be reached.
+export const ofSignalTtl = (tfMs) => (tfMs <= 3600e3 ? Math.min(30 * 60e3, Math.max(5 * 60e3, 3 * tfMs)) : Math.min(12 * 3600e3, Math.max(2 * 3600e3, tfMs)));
 const MAX_TRADE_AGE = 20 * 60e3;
 const MAX_BARS = 80;
 
@@ -578,7 +590,7 @@ export function createSignalTracker({ confirmMs = 6000, flickerMs = 2500, fadeMs
 
   const open = (res, now, price, ctx) => {
     const p = res.plan;
-    const ttl = clampN(3 * (ctx.tfMs || 300e3), 5 * 60e3, 30 * 60e3);
+    const ttl = ofSignalTtl(ctx.tfMs || 300e3);
     T.lock = {
       id: ++T.seq + '-' + now, pair: ctx.pair || '', tf: ctx.tf || '', t: now, dir: res.signal, ttlMs: ttl, status: 'active',
       plan: { entry: p.entry, entryLow: p.entryLow, entryHigh: p.entryHigh, sl: p.sl, tp1: p.tp1, tp2: p.tp2, rr1: p.rr1, rr2: p.rr2, slPct: p.slPct, tp1Basis: p.tp1Basis, tp2Basis: p.tp2Basis, slBasis: p.slBasis },

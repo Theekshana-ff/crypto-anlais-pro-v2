@@ -2,7 +2,7 @@
 import { formatPrice, escapeHtml, coinLogoHtml, bybitPerpFor } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
-  OF_TFS, ofTfMs, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
+  OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
   liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics
 } from './orderflow-engine.js';
 import { mountFootprint, createFpState } from './footprint.js';
@@ -12,7 +12,6 @@ import { eventNear } from './events.js';
 
 const WS_PERP = 'wss://stream.bybit.com/v5/public/linear';
 const WS_SPOT = 'wss://stream.bybit.com/v5/public/spot';
-const TF_MIN = { '1m': 1, '5m': 5, '15m': 15, '1H': 60 };
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : NaN; };
 const fmtVol = (v) => {
   if (!(v > 0)) return '0';
@@ -53,7 +52,7 @@ export function renderOrderFlowShell({ coin, ofTf, isLive, isStale }) {
       </div>
       <div class="search-dropdown hidden" data-search-dropdown="1"></div>
     </div>
-    <div class="tf-row"><div class="tf-pills">
+    <div class="tf-row"><div class="tf-pills of-tf-pills">
       ${OF_TFS.map((t) => `<button class="tf-btn ${t === ofTf ? 'active' : ''}" data-of-tf="${t}">${t}</button>`).join('')}
     </div></div>
     <div id="of-root" class="of-root"></div>
@@ -131,7 +130,9 @@ function createSession(pair, tf, seedCandles) {
   const tfMs = ofTfMs(tf);
   const atr0 = atrOf(seedCandles) || (seedCandles.length ? seedCandles[seedCandles.length - 1].close * 0.004 : 0);
   const refPrice = seedCandles.length ? seedCandles[seedCandles.length - 1].close : 1;
-  const store = createFlowStore({ tfMs, tick: niceTick((atr0 || refPrice * 0.004) / 8) });
+  // The live tape works in minutes, so on 4H and longer the price grid must not be sized from a 4H / 1D candle (ATR grows roughly with the square root of time).
+  const tickAtr = (atr0 || refPrice * 0.004) * Math.sqrt(Math.min(1, 60 / ofTfMinutes(tf)));
+  const store = createFlowStore({ tfMs, tick: niceTick(tickAtr / 8) });
   const S = {
     key: `${pair}|${tf}`, pair, tf, store, candles: seedCandles, root: null, dom: {}, last: {},
     perp: 'connecting', spot: 'connecting', perpMissing: false, recvAt: 0, bookAt: 0, startedAt: Date.now(), lastRes: null,
@@ -240,7 +241,7 @@ function createSession(pair, tf, seedCandles) {
       const atr = atrOf(S.candles) || price * 0.004;
       const nowMs = Date.now();
       const feedLive = S.perp === 'open' && !S.perpMissing && S.recvAt > 0 && nowMs - S.recvAt < 20000;
-      const res = analyzeFlow(store, { price, atr, candles: S.candles, tfMinutes: TF_MIN[S.tf] || 5, feedLive, bookAgeMs: S.bookAt ? nowMs - S.bookAt : 0, event: eventNear(nowMs) });
+      const res = analyzeFlow(store, { price, atr, candles: S.candles, tfMinutes: ofTfMinutes(S.tf) || 5, feedLive, bookAgeMs: S.bookAt ? nowMs - S.bookAt : 0, event: eventNear(nowMs) });
       S.lastRes = res;
       const rg = rangeSince(store, S.evalT || store.lastTradeAt);
       S.evalT = store.lastTradeAt + 1;
@@ -299,7 +300,7 @@ function statusHtml(S, res) {
   return `<div class="${warn === 'of-live' ? 'of-live' : 'of-live of-stale'}"><span class="of-dot"></span><b>LIVE</b> · Bybit Perp · ${spotTxt} · ${bookTxt} · ${q.tradesPerMin != null ? q.tradesPerMin + ' trades/min' : ''} · trades ${store.nTrades.toLocaleString('en-US')} · last ${age}s</div>`;
 }
 
-const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+const mmss = ofClock;
 const OUTCOME_TXT = { SL: 'Stop loss ❌', TP1: 'TP1 ✅', TP2: 'TP2 ✅✅', EXP: 'Expired ⏱', FLIP: 'Flipped ↔' };
 const rTxt = (r) => `${r >= 0 ? '+' : ''}${Number(r).toFixed(2)}R`;
 
@@ -435,7 +436,7 @@ function directionHtml(S, res, view, md) {
   if (!live) return `${head}<div class="stat-sub" style="margin-top:6px;">Live feed එක නැති නිසා දිශාව පෙන්නන්නේ නෑ. Feed එක ආපු ගමන් මෙතන live footprint එක පේනවා.</div>`;
   if (!view) return `${head}<div class="stat-sub" style="margin-top:6px;">Live candle එකේ trades එකතු කරමින්…</div>`;
   const cls = md.dir > 0 ? 'up' : (md.dir < 0 ? 'down' : 'flat');
-  const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
+  const mmss = ofClock;
   const votes = md.votes.map((v) => `<span class="of-vote ${v.dir > 0 ? 'up' : (v.dir < 0 ? 'down' : '')}">${escapeHtml(v.label)} ${escapeHtml(String(v.val))}</span>`).join('');
   const b = view.bar;
   const bar = (v, side) => v > 0 ? `<span class="of-fpt-bar ${side}" style="width:${Math.max(8, (v / view.maxVol) * 100).toFixed(0)}%">${fmtVol(v)}</span>` : '';

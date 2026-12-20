@@ -22,7 +22,13 @@ const fmtVol = (v) => {
   if (a >= 1) return a.toFixed(2);
   return a.toFixed(3);
 };
-const hhmm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+let LABEL_MS = 0;   // timeframe of the data being drawn: 4H+ labels carry the date, 1D shows the date only
+const hhmm = (t, short = false) => {
+  const d = new Date(t), p = (n) => String(n).padStart(2, '0');
+  if (LABEL_MS >= 86400e3) return `${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+  if (LABEL_MS >= 14400e3 && !short) return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
@@ -297,6 +303,7 @@ export function mountKeyChart(host, st) {
     if (!d || !el.canvas || !d.store) return null;
     st.data = d;
     const { store, price, dark } = d;
+    LABEL_MS = store.tfMs;
     const W = Math.max(280, Math.floor((el.wrap && el.wrap.clientWidth) || (host.getBoundingClientRect ? host.getBoundingClientRect().width : 0) || 340));
     const winH = (typeof window !== 'undefined' && window.innerHeight) || 760;
     const H = st.full ? Math.max(360, winH - 210) : (W < 520 ? 430 : 520);
@@ -553,7 +560,7 @@ export function mountKeyChart(host, st) {
     for (const a of axisLabels) ctx.fillText(formatPrice(a.p), plotW + 6, a.y);
     ctx.textAlign = 'center'; ctx.fillStyle = P.muted;
     for (const t of timeLabels) {
-      const dd = new Date(t.t), lbl = dd.getHours() === 0 && dd.getMinutes() === 0 ? `${String(dd.getDate()).padStart(2, '0')}/${String(dd.getMonth() + 1).padStart(2, '0')}` : hhmm(t.t);
+      const dd = new Date(t.t), lbl = dd.getHours() === 0 && dd.getMinutes() === 0 ? `${String(dd.getDate()).padStart(2, '0')}/${String(dd.getMonth() + 1).padStart(2, '0')}` : hhmm(t.t, true);
       ctx.fillText(lbl, t.x, bottom + TIME_H / 2 + 1);
     }
     tags.sort((a, b) => a.y - b.y);

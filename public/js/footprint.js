@@ -3,7 +3,7 @@
 // imbalance numbers in bold, POC box, stacked imbalance bar, session volume profile + live DOM on the right, level tags on the right
 // (no overlapping), scroll left/right, pinch or +/- to zoom, tick grouping, 3 display modes, full-screen, tap a cell for details.
 import { formatPrice } from './coins.js';
-import { imbalanceOf } from './orderflow-engine.js';
+import { imbalanceOf, ofTfLabel } from './orderflow-engine.js';
 
 const MODES = [['ba', 'Bid×Ask'], ['delta', 'Delta'], ['vol', 'Volume']];
 const MULTS = [0, 1, 2, 5, 10, 20];
@@ -21,7 +21,13 @@ const fmtVol = (v) => {
   return v.toFixed(3);
 };
 const sgnTxt = (v) => (v >= 0 ? '+' : '-') + fmtVol(Math.abs(v));
-const hhmm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+let LABEL_MS = 0;   // timeframe of the data being drawn: 4H+ labels carry the date, 1D shows the date only
+const hhmm = (t, short = false) => {
+  const d = new Date(t), p = (n) => String(n).padStart(2, '0');
+  if (LABEL_MS >= 86400e3) return `${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+  if (LABEL_MS >= 14400e3 && !short) return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 const escapeTxt = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 export function createFpState() {
@@ -47,6 +53,7 @@ function sizeCanvas(canvas, w, h) {
 // ---------------------------------------------------------------- layout (pure: data in -> geometry out, no drawing)
 export function buildLayout(st, d, availW) {
   const { store, candles = [], price, plan, res } = d;
+  LABEL_MS = store.tfMs;
   const tick = store.tick;
   const baseCol = availW < 420 ? 84 : 96;
   const colW = Math.round(baseCol * st.zoom);
@@ -347,7 +354,7 @@ export function mountFootprint(host, st) {
     drawAxis(actx, L, d);
     drawTags(tctx, L, d);
     last = { L, ox, hit };
-    if (el.sub) el.sub.textContent = `tick ${formatPrice(L.tick * L.m)} · ${d.store.tfMs >= 3600e3 ? '1H' : Math.round(d.store.tfMs / 60e3) + 'm'} · bars ${L.slots.filter((s) => s.bar).length}`;
+    if (el.sub) el.sub.textContent = `tick ${formatPrice(L.tick * L.m)} · ${ofTfLabel(d.store.tfMs)} · bars ${L.slots.filter((s) => s.bar).length}`;
     if (st.follow && el.scroll) { st.programmatic = true; el.scroll.scrollLeft = el.scroll.scrollWidth; }
     return L;
   };

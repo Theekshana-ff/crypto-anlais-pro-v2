@@ -63,7 +63,7 @@ const state = {
   pair: (PAIR_RE.test(String(lsGet('ca_pair') || '').toUpperCase()) ? String(lsGet('ca_pair')).toUpperCase() : 'BTCUSDT'),
   tf: lsGet('ca_tf') || '4H',
   caTf: lsGet('ca_ca_tf') || '1H',
-  ofTf: ['1m', '5m', '15m', '1H'].includes(lsGet('ca_of_tf')) ? lsGet('ca_of_tf') : '5m',
+  ofTf: OF_TFS.includes(lsGet('ca_of_tf')) ? lsGet('ca_of_tf') : '5m',
   topMode: (['hot', 'gainers', 'losers', 'volume'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
   kzTz: lsGet('ca_kztz') || 'SLST',
   watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
