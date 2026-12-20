@@ -756,3 +756,7 @@ body:not(.dark) .kc-head { color: #334155; text-shadow: 0 1px 2px rgba(255,255,2
 .kc-card.fp-full .kc-wrap { margin-bottom: 4px; }
 
 .search-item-src{display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;background:rgba(139,92,246,.18);color:#c4b5fd;vertical-align:middle}
+
+/* v2.54.1: 7 Order Flow timeframes (1m ... 1D) wrap on narrow phones instead of running off the screen */
+.of-tf-pills { flex-wrap: wrap; gap: 6px; }
+.of-tf-pills .tf-btn { padding: 7px 11px; }
