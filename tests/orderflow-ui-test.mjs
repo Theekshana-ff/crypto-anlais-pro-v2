@@ -4,7 +4,7 @@ let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m);
 let bad = 0, drawn = 0;
 const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { drawn++; if (a.some((v) => typeof v === 'number' && !Number.isFinite(v))) bad++; }), set: (t, k, v) => { t[k] = v; return true; } });
 const els = {};
-const mkEl = (id) => ({ id, innerHTML: '', textContent: '', style: {}, parentElement: { getBoundingClientRect: () => ({ width: 360 }) }, getContext: () => ctx });
+const mkEl = (id) => ({ id, innerHTML: '', textContent: '', style: {}, clientWidth: 260, classList: { toggle() {}, contains: () => false }, addEventListener() {}, querySelector(sel) { return (els[sel] = els[sel] || mkEl(sel)); }, getBoundingClientRect: () => ({ width: 360 }), parentElement: { getBoundingClientRect: () => ({ width: 360 }) }, getContext: () => ctx });
 const root = { isConnected: true, innerHTML: '', querySelector(sel) { return (els[sel] = els[sel] || mkEl(sel)); } };
 globalThis.document = { hidden: false, body: { classList: { contains: () => false } }, getElementById: (id) => (id === 'of-root' ? root : null) };
 globalThis.window = { devicePixelRatio: 1 };
@@ -52,7 +52,11 @@ const sigHtml = html('#of-signal'); if (process.env.DBG) console.log(sigHtml.rep
 if (/LOCKED/.test(sigHtml)) ok(/Entry Zone/.test(sigHtml) && /Stop Loss/.test(sigHtml) && /Take Profit 2/.test(sigHtml) && /Grade [ABC]/.test(sigHtml), 'locked plan shows entry/SL/TP + grade');
 else ok(/WAIT|confirm/.test(sigHtml) && !/Entry Zone/.test(sigHtml), 'before the lock there is no Entry / SL / TP on screen: ' + sigHtml.slice(0, 160));
 ok(/Live forward-test/.test(html('#of-track')), 'forward-test card rendered');
-ok(/Risk calculator/.test(html('#of-risk')) || html('#of-risk') === '', 'risk card mounted (or skipped by the fake DOM)');
+ok(!/Risk calculator/.test(root.innerHTML) && !/of-risk/.test(root.innerHTML), 'Risk calculator is gone from the Order Flow page');
+{ const h = root.innerHTML, iFp = h.indexOf('id="of-fp-card"'), iGuide = h.indexOf('id="of-guide"'), iSig = h.indexOf('id="of-signal"');
+  ok(iSig >= 0 && iFp > iSig && iGuide > iFp, 'footprint card sits above the "බලන්න ඕන දේ" guide card');
+  ok(/Footprint \(Bid × Ask\)/.test(html('.fp-main') + (els['#of-fp-card'] ? els['#of-fp-card'].innerHTML : '')), 'footprint card rendered with toolbar');
+  ok(/id="of-vp"/.test(h) && /id="of-depth"/.test(h) && /id="of-obi"/.test(h) && /id="of-z"/.test(h), 'volume profile, depth, OBI and Z-score cards exist'); }
 ok(/book \d+s|book/.test(html('#of-status')) && /trades\/min/.test(html('#of-status')), 'status shows data health: ' + html('#of-status').slice(0, 160));
 const ser = bucketSeries({ lastTradeAt: now, trades: [], spot: [], nSpot: 0 }); ok(ser.length === 40 && ser.every((b) => Number.isFinite(b.cvd)), 'bucketSeries empty-safe');
 
