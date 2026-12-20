@@ -97,7 +97,7 @@ function withTimeout(promise, ms) {
 const PLAN_BUDGET_MS = 52 * 1000;   // Vercel maxDuration is 60 s; leave room to answer
 
 // The AI writes the plan from raw market data. The browser sends only the pair and the style.
-async function tradePlanTask(res, { pair, presetName, lang, order }) {
+async function tradePlanTask(res, { pair, presetName, lang, order, event }) {
   const t0 = Date.now();
   const preset = tradeplan.PRESETS[presetName] ? presetName : 'Day';
   const data = await market.collect(pair, tradeplan.PRESETS[preset].tfs, t0);
@@ -107,12 +107,13 @@ async function tradePlanTask(res, { pair, presetName, lang, order }) {
   }
   // News is a bonus: a slow or failed news request never blocks the plan.
   const news = await withTimeout(rag.newsContext({ pair, query: `${pair.replace(/USDT$/, '')} price market outlook`, maxChunks: 5, crawlPages: 1 }), 7000);
-  const built = tradeplan.buildDossier(pair, preset, data, t0);
+  const built = tradeplan.buildDossier(pair, preset, data, t0, { event });
   const deadline = t0 + PLAN_BUDGET_MS;
   const { out, prov, failed } = await runProviders(order, (p) => tradeplan.generate(p, { built, news, lang, deadline }));
   return res.status(200).json({
     ok: true, pair, preset, plan: out.plan, market: built.summary,
     levels: built.dossier.levels,
+    quality: built.ctx.quality,
     news: { used: !!(news && news.excerpts && news.excerpts.length), sources: news ? news.sources : [], scraped: news ? news.scraped : 0 },
     at: Date.now(), ms: Date.now() - t0,
     provider: prov.id, model: prov.model, engine: out.engine, repaired: out.repaired, failedOver: failed
@@ -196,7 +197,7 @@ async function handler(req, res) {
     if (!PAIR_RE.test(pair)) return res.status(400).json({ ok: false, error: 'Invalid pair.' });
     if (!TF_OK.has(tf)) return res.status(400).json({ ok: false, error: 'Invalid timeframe.' });
 
-    if (task === 'tradeplan') return await tradePlanTask(res, { pair, presetName: String(body.preset || 'Day'), lang, order });
+    if (task === 'tradeplan') return await tradePlanTask(res, { pair, presetName: String(body.preset || 'Day'), lang, order, event: body.event });
 
     const system = buildSystem(lang);
     let user = '';
