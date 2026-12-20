@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.51.0
+# CryptoAnlais Pro v2.52.0
+
+## v2.52.0: Order Flow footprint rebuilt (live, zoomable, readable)
+
+- **Footprint (Bid × Ask)** is a new interactive chart (`public/js/footprint.js`): every candle column shows `bid × ask` per price row, header Σ volume and Δ delta, bold imbalance numbers (3x), POC box, stacked-imbalance bar, session volume profile (VP) and live order-book bars (DOM) on the right, non-overlapping level tags (Entry / SL / TP / POC / VAH / VAL / VWAP / Last).
+- **Zoom and move**: swipe left / right, pinch or `+` / `−`, `Tick auto/×1/×2/×5/×10/×20` price grouping, `Bid×Ask / Delta / Volume` modes, `⏩ Live` follow, `⛶` full screen. Tap a cell or a column header for details.
+- Footprint now sits **above** the "බලන්න ඕන දේ · තේරුම · දැන් (live)" card. Everything is drawn from the live Bybit feed only (the old "no footprint" placeholders are gone).
+- **Risk calculator removed** from the Order Flow page (it is still on the AI Analyst page).
+- New charts from the order-flow-screener ideas (`public/js/of-charts.js`): Volume Profile (Total / Buy / Sell / Delta), Depth of Market, OBI history, rolling volume Z-score.
+- Fixes: duplicated "දැන්: දැන්:" in the Iceberg row, flat green delta dashes when a 15 s bucket had no delta, overlapping right-hand labels (POC / VWAP / Last).
 
 ## v2.51.0: Order Flow and AI Analyst you can trust (reliability update)
 
