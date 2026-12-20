@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.52.0';
+const CACHE_NAME = 'cryptoanlais-v2.53.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -34,6 +34,7 @@ const STATIC_ASSETS = [
   '/js/orderflow.js',
   '/js/footprint.js',
   '/js/of-charts.js',
+  '/js/of-keychart.js',
   '/js/risk.js',
   '/js/pages.js',
   '/js/reliability.js',
