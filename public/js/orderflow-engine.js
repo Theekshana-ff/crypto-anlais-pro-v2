@@ -398,6 +398,15 @@ export function analyzeFlow(store, { price, atr, candles = [], tfMinutes = 5, fe
   return { ok: true, ready, reason, signal, confidence, grade, groups, aligned, against, warnings, quality, trend, score: Number(score.toFixed(2)), comps, plan, book, profile, vwap, d1, d5, sp5, elapsed, events: recentEv };
 }
 
+// Return the closest protective structural level on the correct side of price.
+// LONG stops anchor to the highest support below price; SHORT stops to the lowest resistance above.
+export function nearestProtectiveLevel(levels, dir, price) {
+  if (!Array.isArray(levels) || !(price > 0) || !Number.isFinite(price)) return null;
+  const valid = levels.map(Number).filter(p => Number.isFinite(p) && p > 0 && (dir === 'LONG' ? p < price : p > price));
+  if (!valid.length) return null;
+  return dir === 'LONG' ? Math.max(...valid) : Math.min(...valid);
+}
+
 function buildLevels(store, dir, { price, atr, candles, book, profile, vwap, recentEv }) {
   const long = dir === 'LONG';
   const ref = store.lastTradeAt;
@@ -408,7 +417,9 @@ function buildLevels(store, dir, { price, atr, candles, book, profile, vwap, rec
   const bars = [...store.bars.values()].slice(-2);
   if (bars.length) struct.push(long ? Math.min(...bars.map((b) => b.low)) : Math.max(...bars.map((b) => b.high)));
   const near = struct.filter((p) => (long ? p < price && price - p <= atr * 1.5 : p > price && p - price <= atr * 1.5));
-  const base = near.length ? (long ? Math.min(...near) : Math.max(...near)) : null;
+  // For LONG, the nearest valid support is the highest level below price.
+  // For SHORT, the nearest valid resistance is the lowest level above price.
+  const base = nearestProtectiveLevel(near, dir, price);
   const sl = base != null ? (long ? base - atr * 0.3 : base + atr * 0.3) : null;
 
   const first = buildForecastPlan(dir, price, atr, price, sl, null, null, true);
@@ -649,4 +660,18 @@ export function createSignalTracker({ confirmMs = 6000, flickerMs = 2500, fadeMs
   });
   T.reset = () => { T.lock = null; T.cand = null; T.lastClosed = null; T.lastCloseAt = -Infinity; };
   return T;
+}
+
+// Rule-based exhaustion hint: directional aggressor delta contracts across three completed trade bars.
+// This is a heuristic, not proof of reversal; it requires executed-trade volume in each bar.
+export function detectExhaustion(store) {
+  const bars=[...store.bars.values()].sort((a,b)=>a.t-b.t).slice(-3);
+  if (bars.length<3) return { ready:false, side:null, reason:'Need three trade-populated bars.' };
+  const d=bars.map(b=>b.buy-b.sell), v=bars.map(b=>b.buy+b.sell);
+  if (v.some(x=>!(x>0)) || d.some(x=>!Number.isFinite(x))) return {ready:false,side:null,reason:'Insufficient executed volume.'};
+  const sign=Math.sign(d[0]);
+  if (!sign || Math.sign(d[1])!==sign || Math.sign(d[2])!==sign) return {ready:true,side:null,reason:'No consistent directional pressure.'};
+  const shrinking=Math.abs(d[1])<Math.abs(d[0])*0.75 && Math.abs(d[2])<Math.abs(d[1])*0.75;
+  const stall=Math.abs(bars[2].close-bars[1].close) <= Math.max(store.tick*2, Math.abs(bars[1].close-bars[1].open)*0.35);
+  return shrinking && stall ? {ready:true,side:sign>0?'buy':'sell',reason:sign>0?'Buying pressure fading':'Selling pressure fading',deltas:d} : {ready:true,side:null,reason:'No exhaustion pattern confirmed.',deltas:d};
 }

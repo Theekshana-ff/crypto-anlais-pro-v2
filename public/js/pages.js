@@ -2412,7 +2412,7 @@ export function renderHotPicks(scan, coinsMeta = {}) {
   };
   const status = scan.loading
     ? `Scanning ${scan.done || 0}/${scan.total || '…'} coins… ${all.length} match so far`
-    : (rows.length ? `${rows.length} coin(s) fit your timeframes` : `No coin fits ${scan.key ? scan.key.split('|')[0].replaceAll(',', ' / ') : 'these timeframes'} right now`);
+    : `${Number(scan.done) || 0}/${Number(scan.total) || 0} scanned · ${Number(scan.failed) || 0} failed · ${rows.length} match(es)` + (rows.length ? '' : ` · No coin fits ${scan.key ? scan.key.split('|')[0].replaceAll(',', ' / ') : 'these timeframes'} right now`);
   const chip = (id, label) => `<button type="button" class="mtf-chip mtf-chip-sm ${filter === id ? 'active' : ''}" data-action="picks-filter" data-filter="${id}">${label}</button>`;
   const curPool = scan.pool || 40;
   const poolChips = [[40, 'Top 40'], [100, '100'], [250, '250'], [500, '500']]

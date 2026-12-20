@@ -29,6 +29,7 @@ export function createAIState() {
     plan: { loading: false, error: '', data: null, meta: '' },
     hist: { list: loadPlanHistory(), checking: false, msg: '' },
     explain: emptyBox(),
+    multi: { loading: false, error: '', data: null },
     news: { ...emptyBox(), sources: [] },
     chat: [],
     asking: false
@@ -233,6 +234,17 @@ function planHtml(ai, price) {
     `${verifyHtml(p)}${factors}${risks}${basis}${warn}${dataHtml(r)}${meta}${acts}`;
 }
 
+function multiHtml(box) {
+  if (!box) return '<div class="ai-empty">Run independent analyses using the current market snapshot. Available configured providers determine how many analysts can run.</div>';
+  if (box.loading) return '<div class="ai-help">Running independent AI analysts…</div>';
+  if (box.error) return `<div class="ai-error">${escapeHtml(box.error)}</div>`;
+  const d = box.data;
+  if (!d) return '<div class="ai-empty">Three analysts review the same market snapshot independently. No provider is treated as a guaranteed source of truth.</div>';
+  const vote = d.votes || {};
+  const cards = (d.analysts || []).map(a => `<div class="ai-help"><b>Analyst ${escapeHtml(a.analyst)} · ${escapeHtml(a.provider || 'unknown')}</b>${a.model ? ` · ${escapeHtml(a.model)}` : ''}<p>${escapeHtml(a.text || a.error || 'Unavailable')}</p></div>`).join('');
+  return `<div class="ai-plan-head"><span class="badge badge-gray">Consensus: ${escapeHtml(d.consensus || 'NO CONSENSUS')}</span><span class="badge badge-gray">${Number(d.completed) || 0}/${Number(d.requested) || 0} completed</span></div><div class="ai-meta">Votes · LONG ${Number(vote.LONG) || 0} · SHORT ${Number(vote.SHORT) || 0} · WAIT ${Number(vote.WAIT) || 0}</div>${cards}<div class="ai-meta">${escapeHtml(d.note || 'Model agreement is not a win probability.')}</div>`;
+}
+
 export function renderAIPage({ coin, tf, ai }) {
   const needsCode = ai.status && ai.status.needsCode;
   return `
@@ -257,6 +269,14 @@ export function renderAIPage({ coin, tf, ai }) {
       </section>
 
       <section class="card"><div id="ai-hist">${histHtml(ai)}</div></section>
+
+      <section class="card">
+        <div class="card-title-row">
+          <div class="card-title">🧠 Three Independent AI Analysts</div>
+          <button type="button" class="tz-toggle-btn" data-ai-act="multi-analysis">Run 3 Analysts</button>
+        </div>
+        <div id="ai-multi">${multiHtml(ai.multi)}</div>
+      </section>
 
       <section class="card">
         <div class="card-title-row">
@@ -325,6 +345,7 @@ export function mountAI(root, ai, getCtx) {
     plan: () => { const el = $('ai-plan'); if (el) el.innerHTML = planHtml(ai, getCtx().livePrice); if (riskUi) riskUi.refresh(); },
     hist: () => { const el = $('ai-hist'); if (el) el.innerHTML = histHtml(ai); },
     explain: () => { const el = $('ai-explain'); if (el) el.innerHTML = outHtml(ai.explain, ''); },
+    multi: () => { const el = $('ai-multi'); if (el) el.innerHTML = multiHtml(ai.multi); },
     news: () => { const el = $('ai-news'); if (el) el.innerHTML = newsHtml(ai); },
     chat: () => {
       const el = $('ai-chat');
@@ -368,6 +389,19 @@ export function mountAI(root, ai, getCtx) {
       box.error = out.error;
     }
     done();
+  }
+
+  async function runMultiAnalysis() {
+    if (ai.multi.loading) return;
+    const box = ai.multi;
+    const c = getCtx();
+    const k = keyOf(c);
+    box.loading = true; box.error = ''; paint.multi();
+    const out = await callAI(ai, { task: 'multi-analysis', pair: c.pair, tf: c.tf, context: c.context });
+    box.loading = false;
+    if (ai.multi !== box || keyOf(getCtx()) !== k) { paint.multi(); return; }
+    if (out.ok) box.data = out; else box.error = out.error || 'Independent analysis failed.';
+    paint.multi();
   }
 
   // The AI builds the plan on the server from live market data. A slow answer for an earlier coin must never
@@ -447,6 +481,7 @@ export function mountAI(root, ai, getCtx) {
     if (!btn || !root.contains(btn)) return;
     const act = btn.dataset.aiAct;
     if (act === 'explain') runTask('explain', ai.explain, paint.explain);
+    else if (act === 'multi-analysis') runMultiAnalysis();
     else if (act === 'news') runTask('news', ai.news, paint.news);
     else if (act === 'ask') ask();
     else if (act === 'plan-calc') calcPlan();

@@ -195,3 +195,30 @@ export function drawZ(canvas, { store, dark }) {
   });
   return ser;
 }
+
+// v2.55: transparent profile statistics from executed trades only.
+export function profileStats(store, bars = null, valueAreaPct = 0.70) {
+  const selected = bars || [...store.bars.values()];
+  const map = new Map();
+  for (const bar of selected) for (const [idx, lv] of bar.levels) map.set(idx, (map.get(idx) || 0) + lv[0] + lv[1]);
+  if (!map.size) return { ok:false, source:'none', reason:'No executed-trade volume available.' };
+  const rows = [...map].map(([idx, volume]) => ({ idx, volume })).sort((a,b)=>a.idx-b.idx);
+  const total = rows.reduce((s,r)=>s+r.volume,0);
+  const poc = rows.reduce((a,b)=>b.volume>a.volume?b:a, rows[0]);
+  let lo = rows.findIndex(r=>r.idx===poc.idx), hi=lo, covered=poc.volume;
+  while (covered < total * valueAreaPct && (lo>0 || hi<rows.length-1)) {
+    const below=lo>0?rows[lo-1].volume:-1, above=hi<rows.length-1?rows[hi+1].volume:-1;
+    if (above>=below) { hi++; covered+=rows[hi].volume; } else { lo--; covered+=rows[lo].volume; }
+  }
+  const sorted=rows.map(r=>r.volume).sort((a,b)=>a-b), threshold=sorted[Math.floor(sorted.length*0.75)] || 0;
+  return { ok:true, poc:poc.idx*store.tick, vah:rows[hi].idx*store.tick, val:rows[lo].idx*store.tick, total,
+    hvn:rows.filter(r=>r.volume>=threshold && r.volume>0).map(r=>r.idx*store.tick),
+    lvn:rows.filter(r=>r.volume<= (sorted[Math.floor(sorted.length*0.25)]||0)).map(r=>r.idx*store.tick),
+    source:store.historicalTradeMeta?.source || 'live-bybit-executed-trades', bars:selected.length, valueAreaPct };
+}
+
+export function fixedRangeProfile(store, startMs, endMs) {
+  const bars=[...store.bars.values()].filter(b=>b.t>=startMs && b.t<=endMs);
+  if (!bars.length) return { ok:false, reason:'No executed trades in selected range.' };
+  return profileStats(store,bars);
+}

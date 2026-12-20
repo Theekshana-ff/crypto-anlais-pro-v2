@@ -3,11 +3,11 @@ import { formatPrice, escapeHtml, coinLogoHtml, bybitPerpFor } from './coins.js'
 import { formatHeaderDateTime } from './datetime.js';
 import {
   OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
-  liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics
+  liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics, detectExhaustion
 } from './orderflow-engine.js';
 import { mountFootprint, createFpState } from './footprint.js';
 import { mountKeyChart, createKcState } from './of-keychart.js';
-import { prep, VP_MODES, drawProfile, drawDepth, drawObi, drawZ } from './of-charts.js';
+import { prep, VP_MODES, drawProfile, drawDepth, drawObi, drawZ, profileStats } from './of-charts.js';
 import { eventNear } from './events.js';
 
 const WS_PERP = 'wss://stream.bybit.com/v5/public/linear';
@@ -168,6 +168,20 @@ function createSession(pair, tf, seedCandles) {
     if (!m.topic || !m.data || !m.topic.startsWith('publicTrade.')) return;
     for (const x of m.data) addSpotTrade(store, { t: num(x.T), p: num(x.p), v: num(x.v), side: x.S === 'Buy' ? 'buy' : 'sell' });
   };
+  // Seed only with real Bybit executed trades. The public endpoint is capped (max 1000), not a complete archive.
+  S.historicalLoading = true; S.historicalError = null;
+  const historyRequestedAt = Date.now();
+  fetch(`/api/trades?symbol=${encodeURIComponent(px.symbol)}&category=linear&limit=1000`, { cache:'no-store' })
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then(j => {
+      if (!j.ok || !Array.isArray(j.trades)) throw new Error(j.error || 'Invalid trade response');
+      // Keep a small overlap buffer out to avoid duplicating prints received by the live socket.
+      for (const tr of j.trades) if (tr.t < historyRequestedAt - 2500) addTrade(store, tr);
+      store.historicalTradeMeta = { source:'Bybit public recent executed trades', count:j.trades.filter(tr=>tr.t < historyRequestedAt - 2500).length,
+        completeHistoricalArchive:false, coverage:j.coverage, note:j.note, fetchedAt:Date.now() };
+      S.historicalLoading = false; S.last = {}; if (S.tick) S.tick();
+    }).catch(e => { S.historicalLoading=false; S.historicalError=String(e.message||e); store.historicalTradeMeta={source:'none',count:0,completeHistoricalArchive:false,error:S.historicalError}; S.last={}; if(S.tick) S.tick(); });
+
   S.feeds.push(openFeed(WS_PERP, [`publicTrade.${px.symbol}`, `orderbook.50.${px.symbol}`, `allLiquidation.${px.symbol}`], onPerp, (st) => { S.perp = st; }));
   S.feeds.push(openFeed(WS_SPOT, [`publicTrade.${pair}`], onSpot, (st) => { S.spot = st; }));
 
@@ -186,9 +200,9 @@ function createSession(pair, tf, seedCandles) {
       <section class="card of-new" id="of-dir"></section>
       <section class="card of-new" id="of-guide"></section>
       <section class="chart-card of-card">
-        <div class="card-title-row"><div class="card-title">Volume Profile (session)</div><div class="fp-bar fp-bar-inline">${VP_MODES.map(([k, l]) => `<button class="fp-btn ${S.vpMode === k ? 'on' : ''}" data-of-act="vp" data-v="${k}">${l}</button>`).join('')}</div></div>
+        <div class="card-title-row"><div class="card-title">Volume Profile (session + exchange recent trades)</div><div class="fp-bar fp-bar-inline">${VP_MODES.map(([k, l]) => `<button class="fp-btn ${S.vpMode === k ? 'on' : ''}" data-of-act="vp" data-v="${k}">${l}</button>`).join('')}</div></div>
         <div class="of-canvas-wrap"><canvas id="of-vp" class="of-canvas"></canvas></div>
-        <div class="stat-sub">Total = Buy (කොළ) + Sell (රතු) · Delta = Buy − Sell · කහ කොටුව = POC (වැඩිම volume)</div>
+        <div class="stat-sub">Executed trades only. POC / VAH / VAL are computed from available trade rows; Bybit recent-trade endpoint is capped (not a full historical archive). No missing trades are synthesized.</div>
       </section>
       <section class="chart-card of-card">
         <div class="card-title-row"><div class="card-title">Depth of Market</div><span class="stat-sub" id="of-depth-sub"></span></div>
@@ -273,6 +287,9 @@ function createSession(pair, tf, seedCandles) {
       const bm = bookMetrics(store.book, price);
       if (bm.ok && nowMs - S.obiAt >= 1000) { S.obiAt = nowMs; S.obiHist.push({ t: nowMs, obi: bm.obi }); if (S.obiHist.length > 300) S.obiHist.shift(); }
       drawProfile(S.dom.vp, { store, mode: S.vpMode, price, dark });
+      const vpStats = profileStats(store);
+      const vpNote = S.historicalLoading ? 'Loading Bybit executed trades…' : (S.historicalError ? `Exchange recent trades unavailable (${S.historicalError}). Showing live trades only.` : `Source: Bybit executed trades · POC ${vpStats.ok ? formatPrice(vpStats.poc) : '—'} · VAH ${vpStats.ok ? formatPrice(vpStats.vah) : '—'} · VAL ${vpStats.ok ? formatPrice(vpStats.val) : '—'} · HVN ${vpStats.ok ? vpStats.hvn.length : 0} · LVN ${vpStats.ok ? vpStats.lvn.length : 0} · Full archive: unavailable`);
+      const vpNoteEl = S.dom.vp?.parentElement?.parentElement?.querySelector('.stat-sub'); if (vpNoteEl) vpNoteEl.textContent = vpNote;
       const ds = drawDepth(S.dom.depth, { store, price, dark });
       if (S.dom.depthSub) S.dom.depthSub.textContent = ds ? `spread ${bm.ok ? bm.spreadPct.toFixed(3) + '%' : '-'}` : '';
       drawObi(S.dom.obi, { hist: S.obiHist, dark });
@@ -380,6 +397,8 @@ function metricsHtml(store, res) {
   const cell = (label, val, cls = '') => `<div class="stat-box-soft"><div class="stat-label">${escapeHtml(label)}</div><div class="stat-val-sm ${cls}">${escapeHtml(String(val))}</div></div>`;
   const pct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`;
   const pr = res.profile;
+  const ex = detectExhaustion(store);
+  const exText = !ex.ready ? 'collecting' : (ex.side === 'buy' ? 'Buyers fading' : (ex.side === 'sell' ? 'Sellers fading' : 'not confirmed'));
   return `<div class="card-title-row"><div class="card-title">Order Flow Metrics</div></div><div class="grid-2" style="margin-top:8px;">
     ${cell('Delta 1m', pct(res.d1), res.d1 >= 0 ? 'up' : 'down')}
     ${cell('Delta 5m', pct(res.d5), res.d5 >= 0 ? 'up' : 'down')}
@@ -389,7 +408,8 @@ function metricsHtml(store, res) {
     ${cell('Session POC', pr ? formatPrice(pr.poc) : 'n/a')}
     ${cell('VAH / VAL', pr ? `${formatPrice(pr.vah)} / ${formatPrice(pr.val)}` : 'n/a')}
     ${cell('Spread', res.book.ok ? res.book.spreadPct.toFixed(3) + '%' : 'n/a')}
-  </div>`;
+    ${cell('Trade exhaustion', exText, ex.side === 'buy' ? 'up' : (ex.side === 'sell' ? 'down' : ''))}
+  </div><div class="stat-sub">Exhaustion is a three-bar delta contraction heuristic, not a reversal signal.</div>`;
 }
 
 function bookHtml(store, res) {

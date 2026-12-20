@@ -212,8 +212,14 @@ export function tfUsability(entry) {
   if (!entry.isLive) return { usable: false, reason: 'Simulated / offline data' };
   if (entry.isStale) return { usable: false, reason: 'Stale data' };
   if (entry.candles.length < MTF_MIN_CANDLES) return { usable: false, reason: `Only ${entry.candles.length} closed candles (min ${MTF_MIN_CANDLES})` };
-  const missing = entry.dataQuality?.missingCount || 0;
-  return { usable: true, reason: 'OK', warning: entry.dataQuality?.hasGaps ? `${missing} missing candle(s) in history` : null };
+  const missing = Math.max(0, Number(entry.dataQuality?.missingCount) || 0);
+  const gapRatio = missing / Math.max(1, entry.candles.length + missing);
+  // Small isolated gaps are disclosed; materially incomplete histories are excluded from the verdict.
+  // A gap count alone is not enough to fail a timeframe unless it is both meaningful and corroborated by hasGaps.
+  if (entry.dataQuality?.hasGaps && (gapRatio >= 0.10 || missing >= 20)) {
+    return { usable: false, reason: `Incomplete history: ${missing} missing candle(s) (${Math.round(gapRatio * 100)}%)`, warning: null };
+  }
+  return { usable: true, reason: 'OK', warning: entry.dataQuality?.hasGaps ? `${missing} missing candle(s) in history (${Math.round(gapRatio * 100)}%)` : null };
 }
 
 // tfData: { '1D': fetchCandles-result, '4H': ..., ... }

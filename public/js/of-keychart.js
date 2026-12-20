@@ -6,7 +6,7 @@
 import { formatPrice } from './coins.js';
 import { imbalanceOf } from './orderflow-engine.js';
 
-const MAX_SERIES = 220;
+const MAX_SERIES = 320;
 const AXIS_W = 60, TIME_H = 22, PAD_T = 8;
 const BW_MIN = 3, BW_MAX = 30;
 const LS_LAYERS = 'ca_of_kc_layers';
@@ -106,19 +106,32 @@ export function findZones(series, store, { atr = 0 } = {}) {
     zones.push({ kind: 'abs', dir: g.side === 'bid' ? 'buy' : 'sell', n: g.n, vol, pct: tot > 0 && zv > 0 ? Math.round((zv / tot) * 100) : null, ratio: g.ratio, lo, hi, bi, t: series[bi] ? series[bi].t : g.t0, est: false });
   }
 
-  for (let i = 20; i < n; i++) {
+  // Older candles (before the page was opened) have no bid / ask rows, so key levels are estimated from OHLC + volume.
+  // Two kinds, both from the whole history that is loaded:
+  //   absorption estimate: heavy volume + long rejection wick (price was pushed away from a level)
+  //   imbalance estimate:  displacement candle (big body, heavy volume, close near the extreme) = one sided aggression, its origin is the level
+  for (let i = 0; i < n; i++) {
     const s = series[i];
     if (s.live) continue;
+    const lb = Math.min(20, i);
+    if (lb < 8) continue;
     let sv = 0, sr = 0;
-    for (let k = i - 20; k < i; k++) { sv += series[k].v; sr += series[k].h - series[k].l; }
-    const avgV = sv / 20, avgR = sr / 20, range = s.h - s.l;
-    if (!(range > 0) || !(avgV > 0) || s.v < avgV * 1.8 || range < avgR * 0.8) continue;
-    const body = Math.min(s.o, s.c), top = Math.max(s.o, s.c);
+    for (let k = i - lb; k < i; k++) { sv += series[k].v; sr += series[k].h - series[k].l; }
+    const avgV = sv / lb, avgR = sr / lb, range = s.h - s.l;
+    if (!(range > 0) || !(avgV > 0) || !(avgR > 0)) continue;
+    const body = Math.min(s.o, s.c), top = Math.max(s.o, s.c), bodySz = top - body;
     const lowW = (body - s.l) / range, upW = (s.h - top) / range;
     const cap = Math.max(half * 2, atr * 0.6);
-    if (lowW >= 0.5 && (s.c - s.l) / range >= 0.6) zones.push({ kind: 'abs', dir: 'buy', n: 1, vol: s.v, pct: Math.round(lowW * 100), lo: s.l, hi: Math.min(body, s.l + cap), bi: i, t: s.t, est: true });
-    else if (upW >= 0.5 && (s.h - s.c) / range >= 0.6) zones.push({ kind: 'abs', dir: 'sell', n: 1, vol: s.v, pct: Math.round(upW * 100), lo: Math.max(top, s.h - cap), hi: s.h, bi: i, t: s.t, est: true });
+    const heavy = s.v >= avgV * 1.5 && range >= avgR * 0.7;
+    if (heavy && lowW >= 0.45 && (s.c - s.l) / range >= 0.55) zones.push({ kind: 'abs', dir: 'buy', n: 1, vol: s.v, pct: Math.round(lowW * 100), lo: s.l, hi: Math.min(body, s.l + cap), bi: i, t: s.t, est: true });
+    else if (heavy && upW >= 0.45 && (s.h - s.c) / range >= 0.55) zones.push({ kind: 'abs', dir: 'sell', n: 1, vol: s.v, pct: Math.round(upW * 100), lo: Math.max(top, s.h - cap), hi: s.h, bi: i, t: s.t, est: true });
+    else if (s.v >= avgV * 1.4 && range >= avgR * 1.2 && bodySz / range >= 0.65) {
+      const cap2 = Math.max(half * 2, atr * 0.8), up = s.c > s.o;
+      if (up) zones.push({ kind: 'stack', dir: 'buy', n: 1, vol: s.v, lo: s.l, hi: Math.min(s.o + bodySz * 0.35, s.l + cap2), bi: i, t: s.t, est: true });
+      else zones.push({ kind: 'stack', dir: 'sell', n: 1, vol: s.v, lo: Math.max(s.o - bodySz * 0.35, s.h - cap2), hi: s.h, bi: i, t: s.t, est: true });
+    }
   }
+  for (let q = zones.length - 1; q >= 0; q--) if (!(zones[q].hi > zones[q].lo)) zones.splice(q, 1);
 
   for (const z of zones) {
     z.brokenAt = null;
@@ -129,22 +142,24 @@ export function findZones(series, store, { atr = 0 } = {}) {
   return zones;
 }
 
-// Zones to draw: not broken yet, strongest first, no two zones of the same side on top of each other, a few per type.
-export function pickZones(zones) {
-  const live = zones.filter((z) => z.brokenAt == null);
+// Zones to draw: not broken yet, inside (or near) the visible price range, strongest first, no two zones of the same side on top of each other.
+// Real (live bid / ask) zones come first, estimated ones from older candles fill the rest, so old key levels show up too.
+export function pickZones(zones, vis = null) {
+  const live = zones.filter((z) => z.brokenAt == null && (!vis || (z.hi >= vis.lo && z.lo <= vis.hi)));
   const keep = [];
   const take = (list, max) => {
     let cnt = 0;
-    for (const z of list.sort((a, b) => b.vol * (b.est ? 0.4 : 1) - a.vol * (a.est ? 0.4 : 1))) {
+    for (const z of list.sort((a, b) => b.vol * (b.est ? 0.4 : 1) - a.vol * (a.est ? 0.4 : 1) || b.t - a.t)) {
       if (cnt >= max) break;
       if (keep.some((k) => k.dir === z.dir && overlap(k, z))) continue;
       keep.push(z); cnt++;
     }
   };
-  take(live.filter((z) => z.kind === 'stack' && z.dir === 'buy'), 3);
-  take(live.filter((z) => z.kind === 'stack' && z.dir === 'sell'), 3);
+  take(live.filter((z) => z.kind === 'stack' && !z.est && z.dir === 'buy'), 3);
+  take(live.filter((z) => z.kind === 'stack' && !z.est && z.dir === 'sell'), 3);
   take(live.filter((z) => z.kind === 'abs' && !z.est), 4);
-  take(live.filter((z) => z.kind === 'abs' && z.est), 3);
+  take(live.filter((z) => z.est && z.dir === 'buy'), 4);
+  take(live.filter((z) => z.est && z.dir === 'sell'), 4);
   return keep;
 }
 
@@ -206,12 +221,15 @@ export function deltaMarkers(series, from, to, max = 14) {
 
 export const zoneName = (z) => (z.kind === 'abs'
   ? (z.dir === 'buy' ? 'Absorption Support Key Level' : 'Absorption Resistance Key Level')
-  : (z.dir === 'buy' ? 'Stacked Buying Imbalance Key Level' : 'Stacked Selling Imbalance Key Level'));
-export const zoneLabel = (z) => (z.kind === 'stack' ? `${z.n}x | ${fmtVol(z.vol)}` : `${fmtVol(z.vol)}${z.pct != null ? ' | ' + z.pct + '%' : ''}`);
+  : (z.est ? (z.dir === 'buy' ? 'Buying Imbalance Key Level (est)' : 'Selling Imbalance Key Level (est)') : (z.dir === 'buy' ? 'Stacked Buying Imbalance Key Level' : 'Stacked Selling Imbalance Key Level')));
+export const zoneLabel = (z) => (z.kind === 'stack' && !z.est ? `${z.n}x | ${fmtVol(z.vol)}` : `${fmtVol(z.vol)}${z.pct != null ? ' | ' + z.pct + '%' : ''}`);
 
 function zoneInfo(z) {
   const rng = `${formatPrice(z.lo)} – ${formatPrice(z.hi)}`;
   const state = z.brokenAt == null ? 'තවම break වෙලා නෑ' : 'break වුණා';
+  if (z.kind === 'stack' && z.est) {
+    return `${zoneName(z)} · ${rng} · volume ${fmtVol(z.vol)} · ${hhmm(z.t)} · ${state}. පරණ candle එකක් (displacement) — volume + body එකෙන් estimate (bid/ask data නෑ). ${z.dir === 'buy' ? 'Buyers defend කරන්න පුළුවන්.' : 'Sellers defend කරන්න පුළුවන්.'}`;
+  }
   if (z.kind === 'stack') {
     return `${zoneName(z)} · ${z.n} rows × imbalance 3x · volume ${fmtVol(z.vol)} · ${hhmm(z.t)} · ${rng} · ${state}. ${z.dir === 'buy' ? 'Price මෙතනට ආවොත් buyers defend කරන්න පුළුවන්.' : 'Price මෙතනට ආවොත් sellers defend කරන්න පුළුවන්.'}`;
   }
@@ -279,7 +297,7 @@ export function mountKeyChart(host, st) {
     <div class="chart-legend">
       <span class="legend-item"><span class="legend-line" style="background:#22c55e"></span> Stacked buying (support)</span>
       <span class="legend-item"><span class="legend-line" style="background:#ef4444"></span> Stacked selling (resistance)</span>
-      <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> Absorption (dashed = estimate)</span>
+      <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> Absorption (dashed = පරණ candle estimate)</span>
       <span class="legend-item"><span class="legend-line" style="background:#fbbf24"></span> POC</span>
       <span class="legend-item">● number = candle delta % (green buyers / red sellers)</span>
       <span class="legend-item">◆ Iceberg</span>
@@ -306,7 +324,7 @@ export function mountKeyChart(host, st) {
     LABEL_MS = store.tfMs;
     const W = Math.max(280, Math.floor((el.wrap && el.wrap.clientWidth) || (host.getBoundingClientRect ? host.getBoundingClientRect().width : 0) || 340));
     const winH = (typeof window !== 'undefined' && window.innerHeight) || 760;
-    const H = st.full ? Math.max(360, winH - 210) : (W < 520 ? 430 : 520);
+    const H = st.full ? Math.max(320, winH - 210) : (W < 520 ? 330 : 400);
     const ctx = sizeCanvas(el.canvas, W, H);
     if (!ctx) return null;
     const mobile = W < 520;
@@ -376,7 +394,7 @@ export function mountKeyChart(host, st) {
 
     // zones (behind the candles)
     const zonesAll = findZones(series, store, { atr: d.atr || 0 });
-    const zones = pickZones(zonesAll).filter((z) => (z.kind === 'stack' ? L.stack : L.abs) && z.hi >= lo && z.lo <= hi);
+    const zones = pickZones(zonesAll.filter((z) => (z.kind === 'stack' ? L.stack : L.abs)), { lo, hi });
     const zRect = new Map();
     for (const z of zones) {
       const x1 = Math.max(0, xOf(z.bi) - barW / 2), x2 = plotW;
