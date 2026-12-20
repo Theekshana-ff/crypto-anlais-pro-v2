@@ -293,7 +293,7 @@ assert.equal(sanitizeUrl('https://cointelegraph.com/news'), 'https://cointelegra
     await klines({ method: 'GET', query: { symbol: 'BTCUSDT', interval: '1h' } }, res);
     assert.equal(res.code, 502);
     assert.ok(Date.now() - t0 < 2000, 'geo-blocked upstreams fail fast');
-    assert.equal(calls, 5, 'one try per blocked Binance host, then one Bybit and one OKX fallback');
+    assert.equal(calls, 6, 'one try per blocked Binance host, then Bybit spot, Bybit perp (v2.54.0) and OKX fallback');
 
     // healthy upstream
     const rows = Array.from({ length: 60 }, (_, i) => [1_700_000_000_000 + i * 3600_000, '100', '101', '99', '100.5', '10', 1_700_000_000_000 + i * 3600_000 + 3599_999]);
