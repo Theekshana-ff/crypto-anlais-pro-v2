@@ -13,6 +13,9 @@ for (let b = 0; b < 12; b++) {
   if (b === 5) for (let r = 0; r < 4; r++) { addTrade(store, { t: t0 + b * tf + 1000 + r, p: 98 + r * 0.5, v: 9, side: 'buy' }); addTrade(store, { t: t0 + b * tf + 1100 + r, p: 98 + r * 0.5, v: 0.5, side: 'sell' }); }
 }
 const hist = Array.from({ length: 40 }, (_, i) => ({ time: t0 - (40 - i) * tf, open: 100, high: 101 + (i % 3) * 0.2, low: 99, close: 100.4, volume: 50 }));
+// a displacement candle (big green body, heavy volume) and a bearish one in the history -> estimated imbalance zones
+hist[12] = { time: hist[12].time, open: 98.6, high: 102.5, low: 98.5, close: 102.4, volume: 160 };
+hist[22] = { time: hist[22].time, open: 102.4, high: 102.5, low: 98.5, close: 98.6, volume: 160 };
 // one heavy rejection candle in the history (long lower wick, big volume) -> estimated absorption support
 hist[30] = { time: hist[30].time, open: 100, high: 100.8, low: 97.6, close: 100.6, volume: 400 };
 const series = buildSeries(store, hist);
@@ -24,8 +27,12 @@ const stackSell = zones.filter((z) => z.kind === 'stack' && z.dir === 'sell'), s
 ok(stackSell.length >= 1 && stackSell.some((z) => z.n >= 3 && z.lo < z.hi), 'stacked selling imbalance found');
 ok(stackBuy.length >= 1 && stackBuy.some((z) => z.n >= 3), 'stacked buying imbalance found');
 ok(zones.some((z) => z.est && z.dir === 'buy' && z.kind === 'abs'), 'estimated absorption support from heavy wick candle');
+ok(zones.some((z) => z.est && z.kind === 'stack' && z.dir === 'buy') && zones.some((z) => z.est && z.kind === 'stack' && z.dir === 'sell'), 'estimated imbalance zones from old displacement candles (both sides)');
+ok(zones.filter((z) => z.est).every((z) => zoneName(z).includes('Key Level') && !/^\d+x \| /.test(zoneLabel(z))), 'estimated zones are named / labelled without fake row counts');
 ok(zones.every((z) => Number.isFinite(z.lo) && Number.isFinite(z.hi) && z.hi > z.lo && Number.isFinite(z.vol)), 'zones finite');
 const picked = pickZones(zones);
+ok(pickZones(zones, { lo: 1000, hi: 1001 }).length === 0 && pickZones(zones, { lo: 90, hi: 110 }).length > 0, 'pickZones keeps only zones in the visible price range');
+ok(pickZones(zones.filter((z) => z.est)).length >= 1 && pickZones(zones.filter((z) => z.est)).every((z) => z.est && z.brokenAt == null), 'old (estimated) key levels are picked when unbroken (broken one dropped)');
 ok(picked.length > 0 && picked.every((z) => z.brokenAt == null), 'only unbroken zones are drawn');
 ok(picked.every((a, i) => picked.every((b, j) => i === j || a.dir !== b.dir || !(a.lo < b.hi && a.hi > b.lo))), 'no two zones of the same side overlap');
 ok(zoneName(stackSell[0]) === 'Stacked Selling Imbalance Key Level' && /^\d+x \| /.test(zoneLabel(stackSell[0])), 'zone name + "Nx | volume" label');

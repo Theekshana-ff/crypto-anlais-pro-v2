@@ -22,7 +22,7 @@ void KEYS;
 function mockRes() {
   return { statusCode: 200, headers: {}, body: null, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.statusCode = c; return this; }, json(o) { this.body = o; return this; } };
 }
-const post = (body, headers = {}) => ({ method: 'POST', body, headers: { 'x-real-ip': '1.2.3.4', ...headers } });
+const post = (body, headers = {}) => ({ method: 'POST', body, headers: { 'x-real-ip': '1.2.3.4', ...headers }, socket: { remoteAddress: '1.2.3.4' } });
 const call = async (body, headers) => { const r = mockRes(); await ai(post(body, headers), r); return r; };
 const get = async () => { const r = mockRes(); await ai({ method: 'GET', headers: {} }, r); return r; };
 const base = { task: 'explain', pair: 'BTCUSDT', tf: '4H', context: { a: 1 } };
@@ -545,3 +545,5 @@ if (mod && planMod) {
 
 if (fails) { console.log(`${fails} AI test(s) failed`); process.exit(1); }
 console.log('AI TESTS PASSED');
+// The mocked browser/AI integration leaves host timers open in Node; terminate after assertions.
+process.exit(0);

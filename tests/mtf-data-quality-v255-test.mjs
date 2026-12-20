@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { tfUsability } from '../public/js/mtf.js';
+const candles = Array.from({ length: 100 }, (_, i) => ({ time: i * 300000, close: 100 }));
+const base = { candles, isLive: true, isStale: false, dataSource: 'test' };
+assert.equal(tfUsability({ ...base, dataQuality: { hasGaps: false, missingCount: 0 } }).usable, true);
+const smallGap = tfUsability({ ...base, dataQuality: { hasGaps: true, missingCount: 2 } });
+assert.equal(smallGap.usable, true, 'small gaps remain usable but are disclosed');
+assert.match(smallGap.warning, /missing candle/);
+const severeGap = tfUsability({ ...base, dataQuality: { hasGaps: true, missingCount: 25 } });
+assert.equal(severeGap.usable, false, 'materially incomplete history is excluded');
+assert.match(severeGap.reason, /Incomplete history/);
+console.log('mtf-data-quality-v255-test OK');

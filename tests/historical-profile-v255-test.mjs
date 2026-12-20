@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { createFlowStore, addTrade, detectExhaustion } from '../public/js/orderflow-engine.js';
+import { profileStats, fixedRangeProfile } from '../public/js/of-charts.js';
+const store=createFlowStore({tfMs:60000,tick:1});
+const t=Date.now()-180000;
+for (let i=0;i<100;i++) addTrade(store,{t:t+i*1000,p:100+(i%5),v:i%7+1,side:i%2?'buy':'sell'});
+store.historicalTradeMeta={source:'Bybit public recent executed trades',count:100,completeHistoricalArchive:false};
+const p=profileStats(store);
+assert.equal(p.ok,true); assert.ok(p.total>0); assert.ok(p.poc>0); assert.ok(p.vah>=p.val); assert.ok(Array.isArray(p.hvn)&&Array.isArray(p.lvn));
+assert.equal(p.source,'Bybit public recent executed trades');
+assert.equal(fixedRangeProfile(store,t,t+60000).ok,true);
+assert.equal(profileStats(createFlowStore({tfMs:60000,tick:1})).ok,false);
+assert.equal(detectExhaustion(createFlowStore({tfMs:60000,tick:1})).ready,false);
+console.log('historical-profile-v255-test OK');

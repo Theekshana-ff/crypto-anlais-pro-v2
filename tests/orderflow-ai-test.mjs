@@ -32,7 +32,7 @@ deps.fetch = realFetch;
 // daily quota is not burnt by malformed requests
 process.env.AI_API_KEY = 'sk-test-0000000000000000000000'; process.env.AI_DAILY_LIMIT = '2';
 const handler = require('../api/ai.js'); handler._resetLimits();
-const call = async (body, ip) => { let out = {}; const res = { setHeader() {}, status(c) { out.code = c; return this; }, json(b) { out.body = b; return this; } }; await handler({ method: 'POST', headers: { 'x-real-ip': ip }, body }, res); return out; };
+const call = async (body, ip) => { let out = {}; const res = { setHeader() {}, status(c) { out.code = c; return this; }, json(b) { out.body = b; return this; } }; await handler({ method: 'POST', headers: { 'x-real-ip': ip }, socket: { remoteAddress: ip }, body }, res); return out; };
 for (let i = 0; i < 6; i++) await call({ task: 'nope' }, '10.0.0.' + i);
 for (let i = 0; i < 4; i++) await call('{bad json', '10.0.1.' + i);
 const r = await call({ task: 'ask', pair: 'BTCUSDT', tf: '1H' }, '10.0.2.1');
