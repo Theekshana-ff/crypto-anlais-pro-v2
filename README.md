@@ -1,4 +1,14 @@
-# CryptoAnlais Pro v2.54.0
+# CryptoAnlais Pro v2.54.1
+
+## v2.54.1: Order Flow timeframes 1m / 5m / 15m / 1H / 4H / 12H / 1D
+
+- The Order Flow page now has **4H, 12H and 1D** besides 1m, 5m, 15m, 1H (`OF_TFS` in `orderflow-engine.js`). Candles, key levels, footprint columns, countdown and the forward-test all follow the chosen timeframe; live bars start on the same UTC candle boundary as the exchange candles.
+- **Price grid**: on 4H and longer the tick size is no longer taken from a 4H / 1D candle (that made the footprint far too coarse for a live tape); it is scaled down by the square root of time. 1m to 1H are unchanged.
+- **Signal lifetime**: unchanged up to 1H (5 to 30 min). 4H = 4 h, 12H and 1D = 12 h (a 30 min expiry could never reach a 4H-sized stop or target).
+- **Countdown** shows `h:mm:ss` above one hour; time labels on 4H carry the date, on 1D they show the date only; the footprint header shows 4H / 12H / 1D.
+- The 7 timeframe buttons wrap on narrow phones. Remembered choice (`ca_of_tf`) now accepts all 7.
+- Honest limit: the live tape exists only while the page is open, so on 4H / 12H / 1D the older candles are volume-based estimates and only the forming candle has real bid / ask data.
+- New `tests/orderflow-tf-test.mjs` (in `npm test`). Nothing was removed.
 
 ## v2.54.0: many more coins (Binance + Bybit), wider Multi-Timeframe scan, Bybit-ready Order Flow and AI Analyst
 
