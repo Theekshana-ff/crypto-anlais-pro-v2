@@ -2,6 +2,7 @@
 // Ported from the order-flow-mcp project (AbsorptionDetector, IcebergDetector, imbalance rules, CVD, book imbalance and walls)
 // and extended with a signal + Entry / SL / TP builder that uses the same fee and stop rules as every other plan on the site.
 import { buildForecastPlan } from './theories.js';
+import { formatPrice } from './coins.js';
 
 export const OF_TFS = ['1m', '5m', '15m', '1H'];
 const TF_MS_OF = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '1H': 3600e3 };
@@ -341,4 +342,130 @@ function buildLevels(store, dir, { price, atr, candles, book, profile, vwap, rec
   plan.tp2Basis = t2 && plan.tp2 === t2.p ? t2.label : 'extension';
   plan.slBasis = base != null ? 'Absorption / wall / swing' : '1.6 ATR';
   return plan;
+}
+
+// ---------------------------------------------------------------- Market Direction (v2.50): live-candle footprint, verdict, "what to look at" table, step-by-step guide
+// All of it is computed from the same live store as the signal, so nothing here is static text.
+const fv = (v) => {
+  if (!(v > 0)) return '0';
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+  if (v >= 100) return v.toFixed(0);
+  if (v >= 10) return v.toFixed(1);
+  if (v >= 1) return v.toFixed(2);
+  return v.toFixed(3);
+};
+const pctTxt = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`;
+
+// The live (still forming) candle as footprint rows: high price first, [bid x ask] per price, per-row delta, POC, imbalance, absorption / iceberg marks.
+export function liveCandleView(store, price, maxRows = 9, now = store.lastTradeAt) {
+  let bar = null;
+  for (const b of store.bars.values()) if (!bar || b.t > bar.t) bar = b;
+  if (!bar || !bar.levels.size) return null;
+  const tick = store.tick;
+  const idxs = [...bar.levels.keys()];
+  const hi = Math.max(...idxs), lo = Math.min(...idxs);
+  let all;
+  if (hi - lo + 1 <= 60) { all = []; for (let i = hi; i >= lo; i--) all.push([i, bar.levels.get(i) || [0, 0]]); }   // continuous price ladder, empty prices show as 0 x 0
+  else all = [...bar.levels.entries()].sort((a, b) => b[0] - a[0]);
+  let pocIdx = all[0][0], pocVol = -1;
+  for (const [i, lv] of all) { const v = lv[0] + lv[1]; if (v > pocVol) { pocVol = v; pocIdx = i; } }
+  const pIdx = Math.round(price / tick);
+  let rows = all;
+  if (all.length > maxRows) {
+    let c = all.findIndex(([i]) => i <= pIdx); if (c < 0) c = all.length - 1;
+    const start = Math.max(0, Math.min(all.length - maxRows, c - Math.floor(maxRows / 2)));
+    rows = all.slice(start, start + maxRows);
+  }
+  const evs = store.events.filter((e) => e.t >= bar.t);
+  const out = rows.map(([idx, lv]) => ({
+    idx, price: idx * tick, bid: lv[0], ask: lv[1], delta: lv[1] - lv[0],
+    imb: imbalanceOf(lv), isPoc: idx === pocIdx, isPrice: idx === pIdx,
+    abs: evs.find((e) => e.kind === 'absorption' && Math.round(e.price / tick) === idx) || null,
+    ice: evs.find((e) => e.kind === 'iceberg' && Math.round(e.price / tick) === idx) || null
+  }));
+  const vol = bar.buy + bar.sell;
+  return {
+    bar: { t: bar.t, open: bar.open, high: bar.high, low: bar.low, close: bar.close, buy: bar.buy, sell: bar.sell, vol, delta: bar.buy - bar.sell, deltaPct: vol > 0 ? (bar.buy - bar.sell) / vol : 0 },
+    rows: out, maxVol: Math.max(1e-12, ...out.map((r) => Math.max(r.bid, r.ask))),
+    sumBid: out.reduce((s, r) => s + r.bid, 0), sumAsk: out.reduce((s, r) => s + r.ask, 0),
+    pocPrice: pocIdx * tick, closesInMs: Math.max(0, bar.t + store.tfMs - now), clipped: all.length > rows.length
+  };
+}
+
+// Who is in control right now: live-candle delta, 1m delta, 5m delta and the 10 minute CVD vote.
+export function marketDirection(store, res, view) {
+  if (!res || !store.nTrades) return { dir: 0, strength: 'none', ready: false, label: 'Live data එකතු කරමින්…', votes: [], cvd: { state: 'flat', pct: 0, spotDir: 0 } };
+  const ref = store.lastTradeAt;
+  const w10 = sumWin(store.trades, ref - 600e3), w5 = sumWin(store.trades, ref - 300e3);
+  const p10 = w10.vol > 0 ? w10.delta / w10.vol : 0, p5 = w5.vol > 0 ? w5.delta / w5.vol : 0;
+  const cvdState = p10 > 0.05 && p5 > 0 ? 'rising' : (p10 < -0.05 && p5 < 0 ? 'falling' : 'flat');
+  const sg = (x, th) => (Math.abs(x) > th ? Math.sign(x) : 0);
+  const votes = [
+    { id: 'candle', label: 'Live candle delta', dir: view ? sg(view.bar.deltaPct, 0.08) : 0, val: view ? pctTxt(view.bar.deltaPct) : 'n/a' },
+    { id: 'd1', label: 'Delta 1m', dir: sg(res.d1, 0.12), val: pctTxt(res.d1) },
+    { id: 'd5', label: 'Delta 5m', dir: sg(res.d5, 0.08), val: pctTxt(res.d5) },
+    { id: 'cvd', label: 'CVD', dir: cvdState === 'rising' ? 1 : (cvdState === 'falling' ? -1 : 0), val: cvdState }
+  ];
+  const up = votes.filter((v) => v.dir > 0).length, dn = votes.filter((v) => v.dir < 0).length;
+  const dir = up >= 2 && up > dn ? 1 : (dn >= 2 && dn > up ? -1 : 0);
+  const strong = Math.max(up, dn) >= 3 && dir !== 0;
+  const label = dir > 0 ? (strong ? '▲ Buyers ඉතා බලවත්' : '▲ Buyers බලවත්') : (dir < 0 ? (strong ? '▼ Sellers ඉතා බලවත්' : '▼ Sellers බලවත්') : '⚖ දිශාව පැහැදිලි නෑ');
+  return {
+    dir, strength: dir === 0 ? 'none' : (strong ? 'strong' : 'normal'), ready: store.nTrades >= 40, label, votes, up, dn,
+    cvd: { state: cvdState, pct: p10, spotDir: store.nSpot ? sg(res.sp5, 0.05) : 0 }
+  };
+}
+
+// The "what to look at / what it means / right now" table (Delta, CVD, Footprint, Absorption, Iceberg, POC), every reading is live.
+export function flowGuide(store, res, view, price, md) {
+  const rows = [];
+  const cls = (d) => (d > 0 ? 'up' : (d < 0 ? 'down' : ''));
+  const aggr = (x, th) => (x > th ? 'Buyers aggressive' : (x < -th ? 'Sellers aggressive' : 'සමතුලිතයි'));
+  rows.push({ id: 'delta', name: 'Delta', meaning: 'කවුද Aggressive?', reading: `1m ${pctTxt(res.d1)} · 5m ${pctTxt(res.d5)} · ${aggr(res.d5, 0.08)}`, cls: cls(Math.abs(res.d5) > 0.08 ? Math.sign(res.d5) : 0) });
+  const cvdTxt = md.cvd.state === 'rising' ? 'ඉහළට (Buyers දිගටම)' : (md.cvd.state === 'falling' ? 'පහළට (Sellers දිගටම)' : 'පැත්තකට (පැහැදිලි නෑ)');
+  const spotTxt = store.nSpot ? (md.cvd.spotDir === 0 ? ' · Spot මධ්‍යස්ථයි' : (md.cvd.state !== 'flat' && md.cvd.spotDir === (md.cvd.state === 'rising' ? 1 : -1) ? ' · Perp + Spot එකඟයි' : ' · Spot විරුද්ධයි')) : '';
+  rows.push({ id: 'cvd', name: 'CVD', meaning: 'කවුද දිගටම Buy/Sell කරන්නේ?', reading: `${cvdTxt}${spotTxt}`, cls: cls(md.cvd.state === 'rising' ? 1 : (md.cvd.state === 'falling' ? -1 : 0)) });
+  if (view && view.rows.length) {
+    const top = view.rows.reduce((a, r) => (r.bid + r.ask > a.bid + a.ask ? r : a), view.rows[0]);
+    const imb = view.rows.filter((r) => r.imb).length;
+    rows.push({ id: 'footprint', name: 'Footprint', meaning: 'කොතැනද Orders ගැටෙන්නේ?', reading: `${formatPrice(top.price)} හි ලොකුම volume (${fv(top.bid + top.ask)})${imb ? ` · imbalance ${imb}ක්` : ''}`, cls: '' });
+  } else rows.push({ id: 'footprint', name: 'Footprint', meaning: 'කොතැනද Orders ගැටෙන්නේ?', reading: 'candle data එකතු කරමින්…', cls: '' });
+  const lastOf = (kind) => { for (let i = res.events.length - 1; i >= 0; i--) if (res.events[i].kind === kind) return res.events[i]; return null; };
+  const ab = lastOf('absorption');
+  rows.push({ id: 'absorption', name: 'Absorption', meaning: 'කවුද Orders අවශෝෂණය කරන්නේ?', reading: ab ? `${ab.side === 'bid' ? 'Bid' : 'Offer'} එක ${formatPrice(ab.price)} හි අල්ලගත්තා` : 'තවම නෑ', cls: ab ? (ab.side === 'bid' ? 'up' : 'down') : '' });
+  const ic = lastOf('iceberg');
+  rows.push({ id: 'iceberg', name: 'Iceberg', meaning: 'සැඟවුණු විශාල Orders තිබෙනවාද?', reading: ic ? `${ic.side === 'bid' ? 'Bid' : 'Offer'} iceberg ${formatPrice(ic.price)} හි` : 'දැන්: නෑ', cls: ic ? (ic.side === 'bid' ? 'up' : 'down') : '' });
+  if (res.profile) {
+    const poc = res.profile.poc, near = Math.abs(price - poc) <= store.tick * 2;
+    rows.push({ id: 'poc', name: 'POC', meaning: 'වැඩිම Volume එක සිදුවූ Price එක', reading: `Session ${formatPrice(poc)} (${near ? 'price ළඟයි' : (price > poc ? 'price ට පහළින් · support' : 'price ට ඉහළින් · resistance')})${view ? ` · candle ${formatPrice(view.pocPrice)}` : ''}`, cls: near ? '' : (price > poc ? 'up' : 'down') });
+  } else rows.push({ id: 'poc', name: 'POC', meaning: 'වැඩිම Volume එක සිදුවූ Price එක', reading: 'එකතු කරමින්…', cls: '' });
+  return rows;
+}
+
+// Six steps of reading order flow; each one shows whether the live data agrees (ok), disagrees (against) or says nothing (neutral) with the market direction.
+export function flowSteps(store, res, view, price, md) {
+  const d = md.dir;
+  const st = (dirOfSignal) => (d === 0 || dirOfSignal === 0 ? 'neutral' : (dirOfSignal === d ? 'ok' : 'against'));
+  const sgn = (x, th) => (Math.abs(x) > th ? Math.sign(x) : 0);
+  const lastOf = (kind) => { for (let i = res.events.length - 1; i >= 0; i--) if (res.events[i].kind === kind) return res.events[i]; return null; };
+  const ab = lastOf('absorption'), ic = lastOf('iceberg');
+  const abDir = ab ? (ab.side === 'bid' ? 1 : -1) : 0, icDir = ic ? (ic.side === 'bid' ? 1 : -1) : 0;
+  const poc = res.profile ? res.profile.poc : null;
+  const pocDir = poc == null || Math.abs(price - poc) <= store.tick * 2 ? 0 : (price > poc ? 1 : -1);
+  const top = view && view.rows.length ? view.rows.reduce((a, r) => (r.bid + r.ask > a.bid + a.ask ? r : a), view.rows[0]) : null;
+  const steps = [
+    { n: 1, title: 'දිශාව බලන්න (Delta)', text: 'Delta + නම් Buyers, − නම් Sellers aggressive. Live candle එකේ සහ 1m / 5m delta බලන්න.', state: st(sgn(res.d5, 0.08)), note: `${pctTxt(res.d5)}${view ? ` · candle ${pctTxt(view.bar.deltaPct)}` : ''}` },
+    { n: 2, title: 'CVD බලන්න', text: 'CVD දිගටම ඉහළ යනවා නම් Buyers, පහළ යනවා නම් Sellers. Perp සහ Spot දෙකම එකඟ නම් වඩා විශ්වාසයි.', state: st(md.cvd.state === 'rising' ? 1 : (md.cvd.state === 'falling' ? -1 : 0)), note: md.cvd.state === 'rising' ? 'ඉහළට' : (md.cvd.state === 'falling' ? 'පහළට' : 'පැත්තකට') },
+    { n: 3, title: 'Footprint බලන්න', text: 'ලොකු volume තියෙන price වල Orders ගැටෙනවා. එක පැත්තක් 3x ඉක්මවුවොත් (imbalance) ඒ පැත්ත ප්‍රබලයි.', state: 'neutral', note: top ? formatPrice(top.price) : 'එකතු කරමින්' },
+    { n: 4, title: 'Absorption හොයන්න', text: 'Volume ලොකුයි, ඒත් price නොසැලෙනවා = ඒ පැත්ත Orders අල්ලගන්නවා. Bid එක අල්ලගත්තා නම් Buyers ට හිතකරයි.', state: st(abDir), note: ab ? `${ab.side === 'bid' ? 'Bid' : 'Offer'} ${formatPrice(ab.price)}` : 'තවම නෑ' },
+    { n: 5, title: 'POC සහ Iceberg බලන්න', text: 'POC එක support / resistance වගේ වැඩ කරනවා. Price එක POC එකට ඉහළින් නම් Buyers ට හොඳයි. Iceberg = සැඟවුණු විශාල order.', state: pocDir !== 0 ? st(pocDir) : st(icDir), note: `${poc != null ? 'POC ' + formatPrice(poc) : 'POC n/a'}${ic ? ' · iceberg ' + (ic.side === 'bid' ? 'bid' : 'offer') : ''}` }
+  ];
+  const agree = steps.filter((s) => s.state === 'ok').length, against = steps.filter((s) => s.state === 'against').length;
+  const sig = res.signal;
+  steps.push({
+    n: 6, title: 'Entry / SL / TP ගන්න', text: 'ඉහළ 1–5 අතරින් බහුතරයක් එකඟ නම් විතරක් Signal card එකේ Entry / SL / TP පාවිච්චි කරන්න. නැත්නම් බලා ඉන්න (WAIT).',
+    state: sig === 'WAIT' ? 'neutral' : 'ok', note: sig === 'WAIT' ? `WAIT · එකඟ ${agree}/5` : `${sig} · එකඟ ${agree}/5${against ? ` · විරුද්ධ ${against}` : ''}`
+  });
+  return { steps, agree, against };
 }

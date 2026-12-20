@@ -2,7 +2,8 @@
 import { formatPrice, escapeHtml, coinLogoHtml } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
-  OF_TFS, ofTfMs, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf
+  OF_TFS, ofTfMs, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
+  liveCandleView, marketDirection, flowGuide, flowSteps
 } from './orderflow-engine.js';
 
 const WS_PERP = 'wss://stream.bybit.com/v5/public/linear';
@@ -142,6 +143,8 @@ function createSession(pair, tf, seedCandles) {
     root.innerHTML = `
       <div id="of-status"></div>
       <section class="card" id="of-signal"></section>
+      <section class="card of-new" id="of-dir"></section>
+      <section class="card of-new" id="of-guide"></section>
       <section class="chart-card of-card">
         <div class="card-title-row"><div class="card-title">Footprint (Bid × Ask)</div><span class="stat-sub" id="of-fp-sub"></span></div>
         <div class="of-canvas-wrap"><canvas id="of-fp" class="of-canvas"></canvas></div>
@@ -161,8 +164,9 @@ function createSession(pair, tf, seedCandles) {
       <section class="card" id="of-metrics"></section>
       <section class="card" id="of-book"></section>
       <section class="card" id="of-tape"></section>
-      <section class="card" id="of-checks"></section>`;
-    S.dom = { status: root.querySelector('#of-status'), signal: root.querySelector('#of-signal'), fp: root.querySelector('#of-fp'), cvd: root.querySelector('#of-cvd'), fpSub: root.querySelector('#of-fp-sub'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks') };
+      <section class="card" id="of-checks"></section>
+      <section class="card of-new" id="of-steps"></section>`;
+    S.dom = { status: root.querySelector('#of-status'), signal: root.querySelector('#of-signal'), fp: root.querySelector('#of-fp'), cvd: root.querySelector('#of-cvd'), fpSub: root.querySelector('#of-fp-sub'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
     S.tick();
   };
 
@@ -178,10 +182,15 @@ function createSession(pair, tf, seedCandles) {
       const set = (el, html, k) => { if (el && S.last[k] !== html) { S.last[k] = html; el.innerHTML = html; } };
       set(S.dom.status, statusHtml(S, res), 'status');
       set(S.dom.signal, signalHtml(S, res, price), 'signal');
+      const view = liveCandleView(store, price, 9);
+      const md = marketDirection(store, res, view);
+      set(S.dom.dir, directionHtml(S, res, view, md), 'dir');
+      set(S.dom.guide, guideHtml(flowGuide(store, res, view, price, md)), 'guide');
       set(S.dom.metrics, metricsHtml(store, res), 'metrics');
       set(S.dom.book, bookHtml(store, res), 'book');
       set(S.dom.tape, tapeHtml(store), 'tape');
       set(S.dom.checks, checksHtml(res), 'checks');
+      set(S.dom.steps, stepsHtml(flowSteps(store, res, view, price, md), md), 'steps');
       if (S.dom.fpSub) S.dom.fpSub.textContent = `tick ${formatPrice(store.tick)} · ${S.tf}`;
       const dark = document.body.classList.contains('dark');
       drawFootprint(S.dom.fp, { store, candles: S.candles, res, price, dark });
@@ -273,6 +282,62 @@ function checksHtml(res) {
     return `<li>${mark}<span>${escapeHtml(c.label)}: <b>${escapeHtml(c.val)}</b>${want && c.dir === -want ? ' (against)' : ''}</span></li>`;
   }).join('');
   return `<div class="card-title-row"><div class="card-title">Signal Checklist</div><span class="stat-sub">score ${res.score}</span></div><ul class="checklist" style="margin-top:8px;">${li}</ul>`;
+}
+
+
+// ---------------------------------------------------------------- Market Direction, "what to look at" table and the step-by-step guide (all live)
+function directionHtml(S, res, view, md) {
+  const live = S.perp === 'open' && !S.perpMissing && S.recvAt > 0 && Date.now() - S.recvAt < 20000;
+  const head = '<div class="card-title-row"><div class="card-title">1. Market Direction හඳුනාගන්න</div><span class="stat-sub">live candle</span></div>';
+  if (!live) return `${head}<div class="stat-sub" style="margin-top:6px;">Live feed එක නැති නිසා දිශාව පෙන්නන්නේ නෑ. Feed එක ආපු ගමන් මෙතන live footprint එක පේනවා.</div>`;
+  if (!view) return `${head}<div class="stat-sub" style="margin-top:6px;">Live candle එකේ trades එකතු කරමින්…</div>`;
+  const cls = md.dir > 0 ? 'up' : (md.dir < 0 ? 'down' : 'flat');
+  const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
+  const votes = md.votes.map((v) => `<span class="of-vote ${v.dir > 0 ? 'up' : (v.dir < 0 ? 'down' : '')}">${escapeHtml(v.label)} ${escapeHtml(String(v.val))}</span>`).join('');
+  const b = view.bar;
+  const bar = (v, side) => v > 0 ? `<span class="of-fpt-bar ${side}" style="width:${Math.max(8, (v / view.maxVol) * 100).toFixed(0)}%">${fmtVol(v)}</span>` : '';
+  const rows = view.rows.map((r) => {
+    const mk = `${r.abs ? '<span class="of-mk" title="Absorption">◯</span>' : ''}${r.ice ? '<span class="of-mk" title="Iceberg">◆</span>' : ''}${r.imb === 'buy' ? '<span class="of-mk up" title="Buy imbalance 3x">▲</span>' : (r.imb === 'sell' ? '<span class="of-mk down" title="Sell imbalance 3x">▼</span>' : '')}`;
+    return `<div class="of-fpt-row${r.isPoc ? ' poc' : ''}${r.isPrice ? ' px' : ''}">
+      <div class="of-fpt-l">${bar(r.bid, 'bid')}</div>
+      <div class="of-fpt-m"><b>${formatPrice(r.price)}</b><small>${fmtVol(r.bid)} × ${fmtVol(r.ask)}${r.isPoc ? ' · POC' : ''}${r.isPrice ? ' ◀' : ''}</small>${mk}</div>
+      <div class="of-fpt-r">${bar(r.ask, 'ask')}</div>
+      <div class="of-fpt-d ${r.delta > 0 ? 'up' : (r.delta < 0 ? 'down' : '')}">${r.delta > 0 ? '+' : (r.delta < 0 ? '−' : '')}${fmtVol(Math.abs(r.delta))}</div>
+    </div>`;
+  }).join('');
+  const t = new Date(b.t).toISOString().slice(11, 16);
+  return `${head}
+    <div class="of-verdict ${cls}"><div><div class="of-verdict-sub">දැන් දිශාව (live)</div><div class="of-verdict-main">${escapeHtml(md.label)}</div></div><div class="of-verdict-r">Delta ${b.deltaPct >= 0 ? '+' : ''}${(b.deltaPct * 100).toFixed(0)}%<br>CVD ${md.cvd.state === 'rising' ? 'ඉහළට' : (md.cvd.state === 'falling' ? 'පහළට' : 'පැත්තකට')}</div></div>
+    <div class="of-votes">${votes}</div>
+    <div class="of-fpt-title">Footprint · දැන් ගමන් කරන candle එක (live)</div>
+    <div class="stat-sub" style="text-align:center;">${escapeHtml(S.tf)} candle ${t} UTC · වැසෙන්න ${mmss(view.closesInMs)} · O ${formatPrice(b.open)} · H ${formatPrice(b.high)} · L ${formatPrice(b.low)} · C ${formatPrice(b.close)}</div>
+    <div class="of-fpt">
+      <div class="of-fpt-head"><span>Bid volume<small>(sells hitting bid)</small></span><span>Price<small>bid × ask</small></span><span>Ask volume<small>(buys lifting offer)</small></span><span>Delta</span></div>
+      ${rows}
+      <div class="of-fpt-row sum"><div class="of-fpt-l down">${fmtVol(view.sumBid)}</div><div class="of-fpt-m"><small>${view.clipped ? 'පෙන්නන rows' : 'candle එක'}</small></div><div class="of-fpt-r up">${fmtVol(view.sumAsk)}</div><div class="of-fpt-d ${view.sumAsk - view.sumBid >= 0 ? 'up' : 'down'}">${view.sumAsk - view.sumBid >= 0 ? '+' : '−'}${fmtVol(Math.abs(view.sumAsk - view.sumBid))}</div></div>
+    </div>
+    <div class="stat-sub" style="margin-top:4px;">◯ absorption · ◆ iceberg · ▲▼ imbalance (3x) · ◀ දැන් price</div>
+    <ul class="of-legend">
+      <li><span class="up">●</span> Green numbers = Buyers market orders වැඩියි.</li>
+      <li><span class="down">●</span> Red numbers = Sellers market orders වැඩියි.</li>
+      <li>Delta Negative (−) = Sellers බලවත්.</li>
+      <li>Delta Positive (+) = Buyers බලවත්.</li>
+    </ul>`;
+}
+
+function guideHtml(rows) {
+  const li = rows.map((r) => `<div class="of-guide-row"><b>${escapeHtml(r.name)}</b><div>${escapeHtml(r.meaning)}<div class="of-guide-now ${r.cls}">දැන්: ${escapeHtml(r.reading)}</div></div></div>`).join('');
+  return `<div class="card-title-row"><div class="card-title">බලන්න ඕන දේ · තේරුම · දැන් (live)</div></div><div class="of-guide">${li}</div>`;
+}
+
+function stepsHtml(g, md) {
+  const mark = (s) => (s === 'ok' ? '<span class="of-st ok">✓</span>' : (s === 'against' ? '<span class="of-st bad">✗</span>' : '<span class="of-st">–</span>'));
+  const li = g.steps.map((x) => `<li><div class="of-step-h"><b>${x.n}. ${escapeHtml(x.title)}</b> ${mark(x.state)}</div><div class="of-step-t">${escapeHtml(x.text)}</div><div class="of-step-n ${x.state === 'ok' ? 'up' : (x.state === 'against' ? 'down' : '')}">දැන්: ${escapeHtml(x.note)}</div></li>`).join('');
+  const dirTxt = md.dir > 0 ? 'Buyers පැත්තට' : (md.dir < 0 ? 'Sellers පැත්තට' : 'නොපැහැදිලියි');
+  return `<div class="card-title-row"><div class="card-title">📝 Order Flow වලින් analysis කරන හැටි</div><span class="stat-sub">එකඟ ${g.agree}/5</span></div>
+    <div class="stat-sub" style="margin:4px 0 8px;">පියවර 6ක්. හැම පියවරකම දැන් live තත්ත්වය ✓ (දිශාවට එකඟයි) / ✗ (විරුද්ධයි) / – (මධ්‍යස්ථයි) විදියට පේනවා. දැන් දිශාව: <b>${dirTxt}</b>.</div>
+    <ol class="of-steps">${li}</ol>
+    <div class="stat-sub" style="margin-top:8px;border-top:1px solid rgba(148,163,184,.25);padding-top:8px;">Educational analysis only · financial advice නොවෙයි</div>`;
 }
 
 // ---------------------------------------------------------------- canvas: footprint
