@@ -1,3 +1,4 @@
+const globalLimits = require('../lib/global-limits');
 // 24h tickers for the coin directory.
 // v2.54.0: the list is now the UNION of Binance spot + Binance futures + Bybit spot + Bybit perpetuals,
 // so coins that are not on Binance spot (Bybit-only listings, new perps, 1000PEPE-style contracts) also appear.
@@ -78,6 +79,7 @@ async function firstOk(urls, budgetMs) {
 }
 
 async function handler(req, res) {
+  if (!await globalLimits.enforce(req, res, { scope: 'api', limit: Number(process.env.API_RATE_LIMIT) || 140, windowSec: 60 })) return;
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 

@@ -1,3 +1,4 @@
+const globalLimits = require('../lib/global-limits');
 // Telegram Bot Alert Proxy
 //   POST /api/telegram { text, token?, chatId? }
 //     - If token + chatId are sent they are used (per-browser credentials).
@@ -39,6 +40,7 @@ function envCreds() {
 }
 
 module.exports = async function handler(req, res) {
+  if (!await globalLimits.enforce(req, res, { scope: 'api', limit: Number(process.env.API_RATE_LIMIT) || 140, windowSec: 60 })) return;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
 

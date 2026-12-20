@@ -1,12 +1,13 @@
 // AI Analyst endpoint (v2.47.0).
 //   GET  /api/ai   -> status only: providers that are configured (never keys), engine, Crawl4AI on/off
-//   POST /api/ai   -> { task: 'explain' | 'news' | 'ask' | 'tradeplan' | 'test', pair, tf, lang, provider, context, question, history, rag, preset }
+//   POST /api/ai   -> { task: 'explain' | 'news' | 'ask' | 'tradeplan' | 'multi-analysis' | 'test', pair, tf, lang, provider, context, question, history, rag, preset }
 //   'tradeplan': the AI itself writes Entry / SL / TP1-3 from raw market data (key levels, liquidity, order flow, futures, order book, news).
 // Keys live only in server environment variables (see lib/ai-providers.js and .env.example). They never reach the browser.
 //   AI_ACCESS_CODE  optional: the browser must send this code (protects your keys on a public site)
 //   AI_DAILY_LIMIT  optional: max AI calls per day per server instance (default 300)
 //   AI_ENGINE       optional: "fetch" forces the plain engine; default uses LangChain when it is installed
 const crypto = require('crypto');
+const globalLimits = require('../lib/global-limits');
 const deps = require('../lib/ai-deps');
 const providers = require('../lib/ai-providers');
 const engine = require('../lib/ai-engine');
@@ -167,18 +168,18 @@ async function handler(req, res) {
   if (!list.usable.length) {
     return res.status(503).json({ ok: false, error: list.problems.length ? list.problems.map(p => p.error).join(' ') : 'No AI key is set on the server (AI_API_KEY).' });
   }
-  // Rate limit first: wrong access codes count too, so the code cannot be brute-forced.
+  // Shared Redis limits apply across all Vercel instances; local maps remain only for local diagnostics.
   const now = Date.now();
-  if (rateLimited(clientIp(req), now)) return res.status(429).json({ ok: false, error: 'Too many AI requests. Wait a minute.' });
+  if (!await globalLimits.enforce(req, res, { scope: 'ai', limit: Number(env('AI_RATE_LIMIT')) || RATE_MAX, windowSec: 60 })) return;
   if (!codeOk(req)) return res.status(401).json({ ok: false, error: 'Wrong or missing access code.' });
 
   const body = readBody(req);
   if (!body) return res.status(400).json({ ok: false, error: 'Invalid request body.' });
   const task = body.task;
   const lang = body.lang === 'en' ? 'en' : 'si';
-  if (!['explain', 'news', 'ask', 'tradeplan', 'test'].includes(task)) return res.status(400).json({ ok: false, error: 'Unknown task.' });
-  // Counted only after the request is known to be well formed, so junk requests cannot burn the daily quota.
-  if (dailyLimited(now)) return res.status(429).json({ ok: false, error: 'Daily AI limit reached on this server.' });
+  if (!['explain', 'news', 'ask', 'tradeplan', 'multi-analysis', 'test'].includes(task)) return res.status(400).json({ ok: false, error: 'Unknown task.' });
+  try { const quota = await globalLimits.daily({ scope: 'ai', limit: Number(env('AI_DAILY_LIMIT')) || 300 }); if (!quota.allowed) return res.status(429).json({ ok: false, error: 'Global daily AI limit reached.' }); }
+  catch (e) { console.error(JSON.stringify({ type:'ai_quota_error', message:String(e.message || e), at:new Date().toISOString() })); if (env('REDIS_FAIL_OPEN') !== '1') return res.status(503).json({ ok:false, error:'Shared AI quota service unavailable; request blocked safely.' }); }
 
   const wanted = String(body.provider || '').toLowerCase();
   const order = providers.tryOrder(list, wanted);
@@ -198,6 +199,33 @@ async function handler(req, res) {
     if (!TF_OK.has(tf)) return res.status(400).json({ ok: false, error: 'Invalid timeframe.' });
 
     if (task === 'tradeplan') return await tradePlanTask(res, { pair, presetName: String(body.preset || 'Day'), lang, order, event: body.event });
+
+    // v2.55: independent analysts use the same bounded market snapshot, but separate model calls.
+    // We never fabricate missing analysts: the response reports the actual number that completed.
+    if (task === 'multi-analysis') {
+      const analystOrder = order.slice(0, Math.min(3, order.length));
+      const context = slimContext(body.context);
+      const system = buildSystem(lang) + ' You are one independent analyst. Do not imitate or assume what other analysts think. Return: Direction (LONG/SHORT/WAIT), Evidence, Risks, Invalidation. If evidence is insufficient, choose WAIT.';
+      const results = await Promise.allSettled(analystOrder.map(async (prov, i) => {
+        const out = await engine.complete(prov, {
+          system,
+          user: `Independent analyst ${i + 1}. Analyze ${pair} on ${tf}. Use only this snapshot; do not invent missing data.\n<data>${context}</data>`,
+          maxTokens: 420
+        });
+        return { analyst: i + 1, provider: prov.id, model: prov.model, text: String(out.text || '').slice(0, 2400), engine: out.engine };
+      }));
+      const analysts = results.map((r, i) => r.status === 'fulfilled' ? r.value : ({ analyst: i + 1, provider: analystOrder[i].id, error: 'Analyst unavailable' }));
+      const directions = analysts.map(a => {
+        if (!a.text) return 'UNAVAILABLE';
+        const m = a.text.match(/\b(LONG|SHORT|WAIT)\b/i);
+        return m ? m[1].toUpperCase() : 'UNSPECIFIED';
+      });
+      const votes = { LONG: directions.filter(x => x === 'LONG').length, SHORT: directions.filter(x => x === 'SHORT').length, WAIT: directions.filter(x => x === 'WAIT').length };
+      const completed = analysts.filter(a => !!a.text).length;
+      const leader = Math.max(votes.LONG, votes.SHORT, votes.WAIT);
+      const consensus = completed < 2 || leader <= completed / 2 ? 'NO CONSENSUS' : (votes.LONG === leader ? 'LONG' : votes.SHORT === leader ? 'SHORT' : 'WAIT');
+      return res.status(200).json({ ok: true, pair, tf, analysts, completed, requested: analystOrder.length, directions, votes, consensus, note: 'Consensus is a count of model outputs, not a probability or guarantee.' });
+    }
 
     const system = buildSystem(lang);
     let user = '';
@@ -239,4 +267,4 @@ module.exports.resolveConfig = () => { const l = providers.listProviders(); retu
 module.exports.detectProvider = providers.detectProvider;
 module.exports.cleanHistory = engine.cleanHistory;
 module.exports.PLAN_PRESETS = tradeplan.PRESETS;
-module.exports._resetLimits = () => { rateStore.clear(); daily.day = ''; daily.count = 0; rag._reset(); };
+module.exports._resetLimits = () => { rateStore.clear(); daily.day = ''; daily.count = 0; globalLimits.resetLocal(); rag._reset(); };

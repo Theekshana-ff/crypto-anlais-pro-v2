@@ -1,3 +1,4 @@
+const globalLimits = require('../lib/global-limits');
 const VALID_INTERVALS = new Set(['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '3d', '1w']);
 const SYMBOL_REGEX = /^[A-Z0-9]{2,20}USDT$/;
 
@@ -56,6 +57,7 @@ async function fetchWithTimeout(url, timeoutMs = 7500) {
 }
 
 module.exports = async function handler(req, res) {
+  if (!await globalLimits.enforce(req, res, { scope: 'api', limit: Number(process.env.API_RATE_LIMIT) || 140, windowSec: 60 })) return;
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 

@@ -1,3 +1,4 @@
+const globalLimits = require('../lib/global-limits');
 function isSafeHttpUrl(rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
   try {
@@ -207,6 +208,7 @@ function fetchLiveNews() {
 }
 
 module.exports = async function handler(req, res) {
+  if (!await globalLimits.enforce(req, res, { scope: 'api', limit: Number(process.env.API_RATE_LIMIT) || 140, windowSec: 60 })) return;
   // Failures must never be cached by the CDN: only the success path below sets a shared-cache lifetime.
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');

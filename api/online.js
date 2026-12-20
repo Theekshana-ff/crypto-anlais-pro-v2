@@ -1,3 +1,4 @@
+const globalLimits = require('../lib/global-limits');
 // Online visitors counter. Each browser sends a heartbeat (GET /api/online?id=...) every ~30s.
 // A visitor counts as online while their last heartbeat is newer than WINDOW_MS.
 // Vercel is stateless, so the shared state lives in Upstash Redis (REST API, no extra package).
@@ -49,6 +50,7 @@ function countInMemory(id, now) {
 }
 
 module.exports = async function handler(req, res) {
+  if (!await globalLimits.enforce(req, res, { scope: 'api', limit: Number(process.env.API_RATE_LIMIT) || 140, windowSec: 60 })) return;
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (req.method !== 'GET' && req.method !== 'HEAD') {
