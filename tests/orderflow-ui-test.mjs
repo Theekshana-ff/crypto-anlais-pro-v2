@@ -23,7 +23,7 @@ perp.onopen(); spot.onopen();
 ok(JSON.parse(perp.sent[0]).args.some((a) => a === 'publicTrade.BTCUSDT') && JSON.parse(perp.sent[0]).args.some((a) => a.startsWith('orderbook.50.')), 'subscribed to trades + book');
 
 const now = Date.now();
-const book = (mid) => ({ topic: 'orderbook.50.BTCUSDT', type: 'snapshot', data: { s: 'BTCUSDT', b: Array.from({ length: 50 }, (_, i) => [(mid - 0.1 * (i + 1)).toFixed(1), String(i === 5 ? 30 : 1)]), a: Array.from({ length: 50 }, (_, i) => [(mid + 0.1 * (i + 1)).toFixed(1), '1']) } });
+const book = (mid) => ({ topic: 'orderbook.50.BTCUSDT', type: 'snapshot', data: { s: 'BTCUSDT', b: Array.from({ length: 50 }, (_, i) => [(mid - 0.02 * (i + 1)).toFixed(2), String(i === 5 ? 30 : 1)]), a: Array.from({ length: 50 }, (_, i) => [(mid + 0.02 * (i + 1)).toFixed(2), '1']) } });
 perp.onmessage({ data: JSON.stringify(book(100)) });
 for (let s = 95; s >= 0; s--) {
   const T = now - s * 1000;
@@ -47,8 +47,13 @@ ok(/පියවර 6ක්/.test(html('#of-steps')) && /Entry \/ SL \/ TP/.test
 ok(!/NaN|undefined/.test(html('#of-dir') + html('#of-guide') + html('#of-steps')), 'new panels have no NaN / undefined');
 ok(/Liq|liquidation/i.test(html('#of-tape')) || /Absorption|big print/i.test(html('#of-tape')), 'tape has events');
 ok(drawn > 200 && bad === 0, `canvas drawn (${drawn} calls) with no NaN (${bad})`);
-const sig = /(LONG|SHORT|WAIT)/.exec(html('#of-signal'))[1];
-if (sig !== 'WAIT') ok(/Entry Zone/.test(html('#of-signal')) && /Stop Loss/.test(html('#of-signal')) && /Take Profit 2/.test(html('#of-signal')), 'plan shown with entry/SL/TP');
+const sigHtml = html('#of-signal'); if (process.env.DBG) console.log(sigHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+// v2.51.0: the plan only appears once the signal is LOCKED (held 6 s); before that the card says WAIT or "confirm වෙමින්".
+if (/LOCKED/.test(sigHtml)) ok(/Entry Zone/.test(sigHtml) && /Stop Loss/.test(sigHtml) && /Take Profit 2/.test(sigHtml) && /Grade [ABC]/.test(sigHtml), 'locked plan shows entry/SL/TP + grade');
+else ok(/WAIT|confirm/.test(sigHtml) && !/Entry Zone/.test(sigHtml), 'before the lock there is no Entry / SL / TP on screen: ' + sigHtml.slice(0, 160));
+ok(/Live forward-test/.test(html('#of-track')), 'forward-test card rendered');
+ok(/Risk calculator/.test(html('#of-risk')) || html('#of-risk') === '', 'risk card mounted (or skipped by the fake DOM)');
+ok(/book \d+s|book/.test(html('#of-status')) && /trades\/min/.test(html('#of-status')), 'status shows data health: ' + html('#of-status').slice(0, 160));
 const ser = bucketSeries({ lastTradeAt: now, trades: [], spot: [], nSpot: 0 }); ok(ser.length === 40 && ser.every((b) => Number.isFinite(b.cvd)), 'bucketSeries empty-safe');
 
 // re-mount same pair/tf keeps the session (no new sockets); other pair replaces it; destroy closes feeds
@@ -62,5 +67,5 @@ await new Promise((r) => setTimeout(r, 700));
 ok(/Perp එකේ නෑ/.test(html('#of-status')), 'missing perp symbol is explained: ' + html('#of-status').slice(0, 90));
 destroyOrderFlow();
 if (fails) { console.log(fails + ' failure(s)'); process.exit(1); }
-console.log('orderflow-ui-test OK (signal ' + sig + ', canvas calls ' + drawn + ')');
+console.log('orderflow-ui-test OK (card ' + (/LOCKED/.test(sigHtml) ? 'LOCKED' : (/confirm/.test(sigHtml) ? 'confirming' : 'WAIT')) + ', canvas calls ' + drawn + ')');
 setTimeout(() => process.exit(0), 50);

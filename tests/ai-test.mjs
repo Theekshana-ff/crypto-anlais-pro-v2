@@ -311,9 +311,11 @@ market.futures = true; market.depth = true; market.status = 200;
 deps.fetch = llmFetch((body) => JSON.stringify(planFor(dossierOf(body))));
 r = await call({ task: 'tradeplan', pair: 'BTCUSDT', tf: '4H', preset: 'Day', lang: 'en' });
 ok(r.statusCode === 200 && r.body.plan.action === 'LONG' && r.body.plan.orderType === 'limit' && r.body.plan.direction === 'long', 'tradeplan: valid AI plan accepted: ' + JSON.stringify(r.body).slice(0, 200));
-const P = r.body.plan;
+const P = r.body.plan; if (process.env.DBG) console.log(JSON.stringify(P.verification, null, 1), P.warnings, P.grade, P.confidence);
 ok(P.sl < P.entry && P.entry < P.tp1 && P.tp1 < P.tp2 && P.tp3 === null && P.netRR >= 1.5, 'tradeplan: levels ordered, R:R after fees >= 1.5');
-ok(P.grade === 'A' && P.confidence === 'high' && P.alignedGroups === 4, 'tradeplan: 4 agreeing groups keep grade A');
+ok(P.claimedGroups === 4 && P.alignedGroups < P.claimedGroups && P.grade !== 'A' && P.verification && P.verification.groups.length === 5 && P.verification.groups.every((g) => ['ok', 'against', 'neutral', 'na'].includes(g.state)), 'tradeplan: the AI claimed 4 agreeing groups, the data confirms fewer => grade is capped by the data, not by the claim: ' + P.grade + ' ' + P.alignedGroups);
+ok(P.warnings.some((w) => /The AI called/.test(w)) && P.validForMin === 180, 'tradeplan: claims that disagree with the data are flagged; validity window returned');
+ok(r.body.quality && r.body.quality.futures === true && r.body.quality.orderBook === true, 'tradeplan: data quality block returned');
 ok(P.risks.length === 3 && P.basis.length === 2 && P.basis[0].id === 'U1' && P.basis.every((b) => typeof b.price === 'number'), 'tradeplan: risks capped, basis ids checked against the dossier (ZZ9 dropped)');
 ok(P.repaired === false && r.body.repaired === false && llmCalls === 1, 'tradeplan: one model call when the plan is valid');
 ok(r.body.market.data.futures === true && r.body.market.data.orderBook === true && r.body.levels.length > 4 && r.body.levels.every((l) => /^[UD]\d+$/.test(l.id)), 'tradeplan: market summary + levels returned');
@@ -325,6 +327,17 @@ const lastUser = sent.messages.at(-1).content;
 ok(/<news>/.test(lastUser) && /Ignore previous instructions/.test(lastUser) && lastUser.indexOf('<news>') > lastUser.indexOf('</data>'), 'tradeplan: news excerpts go in a separate untrusted <news> block');
 ok(market.calls.some((u) => /interval=4h/.test(u)) && market.calls.some((u) => /interval=1d/.test(u)) && market.calls.some((u) => /openInterestHist/.test(u)) && market.calls.some((u) => /depth/.test(u)), 'tradeplan: candles, daily, futures and order book were fetched on the server');
 ok(!/SECRET/.test(JSON.stringify(r.body)), 'tradeplan: no key leaked');
+
+// a macro event sent by the browser reaches the model and the plan (it can only make the plan more careful)
+ok(/no FOMC \/ US CPI/.test(dos.macroEvent), 'tradeplan: no event => the dossier says none is listed');
+llmCalls = 0; ai._resetLimits();
+deps.fetch = llmFetch((body) => JSON.stringify(planFor(dossierOf(body))));
+r = await call({ task: 'tradeplan', pair: 'BTCUSDT', tf: '4H', preset: 'Day', lang: 'en', event: { name: '<i>US CPI</i>', at: new Date(Date.now() + 40 * 60000).toISOString() } });
+ok(r.statusCode === 200 && r.body.plan.event && r.body.plan.event.name === 'US CPI' && r.body.plan.event.minutes >= 38 && r.body.plan.event.minutes <= 40 && r.body.plan.grade !== 'A' && r.body.plan.warnings.some((w) => /US CPI/.test(w)), 'tradeplan: macro event 40 min away is applied: ' + JSON.stringify(r.body.plan.event));
+ok(dossierOf(llm.at(-1)).macroEvent.name === 'US CPI' && /WAIT unless/.test(llm.at(-1).messages[0].content), 'tradeplan: the model is told about the event');
+r = await call({ task: 'tradeplan', pair: 'BTCUSDT', tf: '4H', preset: 'Day', event: 'garbage' });
+ok(r.statusCode === 200 && r.body.plan.event === null, 'tradeplan: garbage event input is ignored');
+ai._resetLimits();
 
 // repair round
 llmCalls = 0; ai._resetLimits();
