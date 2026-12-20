@@ -170,13 +170,14 @@ async function handler(req, res) {
   const now = Date.now();
   if (rateLimited(clientIp(req), now)) return res.status(429).json({ ok: false, error: 'Too many AI requests. Wait a minute.' });
   if (!codeOk(req)) return res.status(401).json({ ok: false, error: 'Wrong or missing access code.' });
-  if (dailyLimited(now)) return res.status(429).json({ ok: false, error: 'Daily AI limit reached on this server.' });
 
   const body = readBody(req);
   if (!body) return res.status(400).json({ ok: false, error: 'Invalid request body.' });
   const task = body.task;
   const lang = body.lang === 'en' ? 'en' : 'si';
   if (!['explain', 'news', 'ask', 'tradeplan', 'test'].includes(task)) return res.status(400).json({ ok: false, error: 'Unknown task.' });
+  // Counted only after the request is known to be well formed, so junk requests cannot burn the daily quota.
+  if (dailyLimited(now)) return res.status(429).json({ ok: false, error: 'Daily AI limit reached on this server.' });
 
   const wanted = String(body.provider || '').toLowerCase();
   const order = providers.tryOrder(list, wanted);
