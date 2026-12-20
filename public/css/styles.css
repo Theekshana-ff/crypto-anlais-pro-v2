@@ -699,3 +699,25 @@ body.dark .of-vote.up { color: #4ade80; } body.dark .of-vote.down { color: #f871
 .of-step-n { font-size: 12px; color: var(--text-muted); margin-top: 2px; font-weight: 600; } .of-step-n.up { color: #16a34a; } .of-step-n.down { color: #dc2626; }
 .of-st { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: rgba(148,163,184,.25); color: #6b7280; }
 .of-st.ok { background: rgba(22,163,74,.18); color: #16a34a; } .of-st.bad { background: rgba(220,38,38,.16); color: #dc2626; }
+
+/* v2.51.0: signal lock, groups, forward-test, risk calculator, AI data check */
+.of-lock-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 4px; }
+.of-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.of-chip { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: rgba(148,163,184,.16); color: var(--text-sec); }
+.of-chip.up { background: rgba(22,163,74,.13); color: #15803d; } .of-chip.down { background: rgba(220,38,38,.12); color: #b91c1c; }
+body.dark .of-chip.up { color: #4ade80; } body.dark .of-chip.down { color: #f87171; }
+.of-groups { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.of-grp { font-size: 11.5px; padding: 2px 8px; border-radius: 8px; background: rgba(148,163,184,.14); color: var(--text-sec); }
+.of-grp.up { background: rgba(22,163,74,.13); color: #15803d; } .of-grp.down { background: rgba(220,38,38,.12); color: #b91c1c; }
+body.dark .of-grp.up { color: #4ade80; } body.dark .of-grp.down { color: #f87171; }
+.of-warns { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12.5px; color: #b45309; display: flex; flex-direction: column; gap: 3px; }
+.of-last { font-size: 12.5px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(148,163,184,.14); }
+.of-last.up { color: #15803d; } .of-last.down { color: #b91c1c; }
+.of-live.of-stale { background: rgba(245,158,11,.14); color: #b45309; }
+.of-alert-btn.on { background: var(--blue-soft); color: var(--blue); border-color: var(--blue-border); }
+.risk-in { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.risk-in label { font-size: 11.5px; color: var(--text-muted); display: flex; flex-direction: column; gap: 3px; }
+.risk-in input { min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; background: var(--card); color: var(--text); }
+.ai-risk { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
+.ai-status { font-size: 13px; padding: 8px 12px; border-radius: 10px; margin: 8px 0; background: var(--card-soft); border: 1px solid var(--border-soft); }
+.ai-status.up { color: var(--green); } .ai-status.down { color: var(--red); }
