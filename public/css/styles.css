@@ -754,3 +754,5 @@ body:not(.dark) .kc-head { color: #334155; text-shadow: 0 1px 2px rgba(255,255,2
 .kc-pos .up { color: #4ade80; } .kc-pos .down { color: #f87171; }
 .kc-info { font-size: 12px; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(148,163,184,.14); color: var(--text-sec); min-height: 18px; }
 .kc-card.fp-full .kc-wrap { margin-bottom: 4px; }
+
+.search-item-src{display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;background:rgba(139,92,246,.18);color:#c4b5fd;vertical-align:middle}
