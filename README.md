@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.48.0
+# CryptoAnlais Pro v2.49.0
+
+## v2.49.0: live Order Flow page + real taker flow in the AI analysis
+
+- **Order Flow (Delta, CVD & Absorption) is now a live page** (`js/orderflow.js` + `js/orderflow-engine.js`). It connects straight from the browser to the Bybit public WebSocket (no API key): perp trades, order book (50 levels), liquidations and spot trades. It shows the live signal (LONG / SHORT / WAIT) with Entry zone, SL, TP1 and TP2 (fees included, same stop rules as every other plan), a Bid x Ask footprint with POC / VWAP / VAH / VAL, Delta + CVD (perp vs spot), book imbalance and walls, big prints, liquidations, absorption and iceberg marks, and a signal checklist. The detectors are ported from the `order-flow-mcp` project.
+- If the feed drops it reconnects by itself and the page says **Live නෑ / Stale**; no signal is shown until live trades are flowing again. The old candle-based estimate is only used inside the MTF matrix and the backtests (history has no live prints).
+- **AI analysis** now gets the real taker delta (last 1000 Bybit prints, server side) in its dossier. If Bybit is unreachable that part is left out, never guessed.
+- Fixes: the AI test mock did not cover the Bybit prints request (6 false failures); one order-flow test threshold was wrong; `npm test` now also runs `orderflow-ai-test` and `orderflow-ui-test`.
+
 
 ## v2.48.0: full scan, security and stability fixes
 - **Local / Termux server crash fixed**: a request such as `/%00` (NUL byte in the URL) crashed the whole Node process. It now answers 400, and every request is wrapped in a safety net so one bad request can never stop the server.

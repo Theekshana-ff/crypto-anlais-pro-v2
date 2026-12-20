@@ -54,7 +54,7 @@ const MIME = {
   '.webp': 'image/webp'
 };
 
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://data-api.binance.vision https://api.binance.com https://api1.binance.com https://fapi.binance.com https://min-api.cryptocompare.com https://cryptocurrency.cv https://api.rss2json.com wss://stream.binance.com:9443 wss://stream.binance.com wss://data-stream.binance.vision; frame-ancestors 'none';";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://data-api.binance.vision https://api.binance.com https://api1.binance.com https://fapi.binance.com https://min-api.cryptocompare.com https://cryptocurrency.cv https://api.rss2json.com wss://stream.binance.com:9443 wss://stream.binance.com wss://data-stream.binance.vision wss://stream.bybit.com; frame-ancestors 'none';";
 
 // ---- sliding-window rate limiter for /api/* ----
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
