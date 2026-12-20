@@ -1,5 +1,5 @@
 // Live Order Flow page (CryptoAnlais Pro): Bybit WebSocket feed -> footprint, Delta/CVD, book imbalance, big prints, signal + Entry / SL / TP.
-import { formatPrice, escapeHtml, coinLogoHtml } from './coins.js';
+import { formatPrice, escapeHtml, coinLogoHtml, bybitPerpFor } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
   OF_TFS, ofTfMs, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
@@ -140,30 +140,34 @@ function createSession(pair, tf, seedCandles) {
     alert: (() => { try { return localStorage.getItem(LS_ALERT) === '1'; } catch (_) { return false; } })()
   };
 
+  // v2.54.0: 1000PEPEUSDT-style perps: the tape is converted back to the spot coin (price / mult, size x mult) so it lines up with the chart.
+  const px = bybitPerpFor(pair);
+  S.perpSymbol = px.symbol; S.perpMult = px.mult;
+
   const onPerp = (m) => {
     if (m.success === false) { if (/publicTrade\./.test(String(m.ret_msg || '')) || /publicTrade\./.test(JSON.stringify(m.args || m.req_id || ''))) S.perpMissing = true; return; }   // only a failed TRADE subscription means the symbol is not on Bybit Perp (a missing liquidation or book topic just leaves that panel empty)
     if (!m.topic || !m.data) return;
     const now = Date.now();
     if (m.topic.startsWith('publicTrade.')) {
       S.recvAt = now;
-      for (const x of m.data) addTrade(store, { t: num(x.T), p: num(x.p), v: num(x.v), side: x.S === 'Buy' ? 'buy' : 'sell' });
+      for (const x of m.data) addTrade(store, { t: num(x.T), p: num(x.p) / px.mult, v: num(x.v) * px.mult, side: x.S === 'Buy' ? 'buy' : 'sell' });
     } else if (m.topic.startsWith('orderbook.')) {
       const d = m.data;
       if (m.type === 'snapshot') { S.bids.clear(); S.asks.clear(); }
       for (const [p, s] of d.b || []) { if (num(s) === 0) S.bids.delete(p); else S.bids.set(p, num(s)); }
       for (const [p, s] of d.a || []) { if (num(s) === 0) S.asks.delete(p); else S.asks.set(p, num(s)); }
-      const bids = [...S.bids].map(([p, s]) => [num(p), s]).filter((l) => l[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 50);
-      const asks = [...S.asks].map(([p, s]) => [num(p), s]).filter((l) => l[0] > 0).sort((a, b) => a[0] - b[0]).slice(0, 50);
+      const bids = [...S.bids].map(([p, s]) => [num(p) / px.mult, s * px.mult]).filter((l) => l[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 50);
+      const asks = [...S.asks].map(([p, s]) => [num(p) / px.mult, s * px.mult]).filter((l) => l[0] > 0).sort((a, b) => a[0] - b[0]).slice(0, 50);
       if (bids.length && asks.length && bids[0][0] < asks[0][0]) { setBook(store, { bids, asks }); S.bookAt = now; }
     } else if (m.topic.startsWith('allLiquidation.') || m.topic.startsWith('liquidation.')) {
-      for (const x of Array.isArray(m.data) ? m.data : [m.data]) addLiquidation(store, { t: num(x.T || x.updatedTime) || now, p: num(x.p || x.price), v: num(x.v || x.size), longLiquidated: x.S === 'Buy' });
+      for (const x of Array.isArray(m.data) ? m.data : [m.data]) addLiquidation(store, { t: num(x.T || x.updatedTime) || now, p: num(x.p || x.price) / px.mult, v: num(x.v || x.size) * px.mult, longLiquidated: x.S === 'Buy' });
     }
   };
   const onSpot = (m) => {
     if (!m.topic || !m.data || !m.topic.startsWith('publicTrade.')) return;
     for (const x of m.data) addSpotTrade(store, { t: num(x.T), p: num(x.p), v: num(x.v), side: x.S === 'Buy' ? 'buy' : 'sell' });
   };
-  S.feeds.push(openFeed(WS_PERP, [`publicTrade.${pair}`, `orderbook.50.${pair}`, `allLiquidation.${pair}`], onPerp, (st) => { S.perp = st; }));
+  S.feeds.push(openFeed(WS_PERP, [`publicTrade.${px.symbol}`, `orderbook.50.${px.symbol}`, `allLiquidation.${px.symbol}`], onPerp, (st) => { S.perp = st; }));
   S.feeds.push(openFeed(WS_SPOT, [`publicTrade.${pair}`], onSpot, (st) => { S.spot = st; }));
 
   S.attach = (root, candles) => {

@@ -552,8 +552,11 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
 
 // v2.33: scan the hottest coins (most traded, biggest movers) with the Smart Entry stages on the SAME timeframes and
 // the same entry timeframe the person chose. Matches are shown 5 at a time. Runs in the background.
-const ALIGN_COINS = 40, ALIGN_TTL = 5 * 60 * 1000;
-function alignKey() { return `${state.mtfTfs.join(',')}|${resolveMtfEntry(state.mtfTfs)}`; }
+// v2.54.0: the scan pool is selectable. 40 = the old default (24h volume above 20M USDT); larger pools lower the volume floor so far more coins are checked.
+const ALIGN_POOLS = { 40: 20_000_000, 100: 5_000_000, 250: 1_000_000, 500: 300_000 };
+const ALIGN_TTL = 5 * 60 * 1000;
+function alignPool() { const n = Number(lsGet('ca_align_pool')); return ALIGN_POOLS[n] ? n : 40; }
+function alignKey() { return `${state.mtfTfs.join(',')}|${resolveMtfEntry(state.mtfTfs)}|${alignPool()}`; }
 async function runAlignScan(force = false) {
   const tfs = [...state.mtfTfs];
   const entryTf = resolveMtfEntry(tfs);
@@ -562,9 +565,10 @@ async function runAlignScan(force = false) {
   if (cur && cur.loading && cur.key === key) return;
   if (!force && cur && cur.key === key && !cur.loading && Date.now() - cur.loadedAt < ALIGN_TTL) return;
   const hotScore = (c) => Math.abs(c.change || 0) * Math.log10((c.vol || 1) + 1);
-  const coins = getTopCoins('hot', ALIGN_COINS).map(c => ({ pair: c.pair, base: c.base, change: c.change, vol: c.vol, hot: hotScore(c) }));
+  const pool = alignPool();
+  const coins = getTopCoins('hot', pool, ALIGN_POOLS[pool]).map(c => ({ pair: c.pair, base: c.base, change: c.change, vol: c.vol, hot: hotScore(c) }));
   const keep = cur && cur.key === key ? { filter: cur.filter, shown: cur.shown } : {};
-  state.alignScan = { loading: true, rows: [], done: 0, total: coins.length, key, loadedAt: Date.now(), filter: keep.filter || 'all', shown: keep.shown || 5 };
+  state.alignScan = { loading: true, rows: [], done: 0, total: coins.length, pool, key, loadedAt: Date.now(), filter: keep.filter || 'all', shown: keep.shown || 5 };
   if (state.route === 'mtf') renderCurrentView();
   const stillValid = () => state.alignScan && state.alignScan.key === key && alignKey() === key;
   let lastPaint = 0;
@@ -574,7 +578,7 @@ async function runAlignScan(force = false) {
       if (!stillValid()) return;
       state.alignScan = { ...state.alignScan, done: p.done, rows: p.found };
       const el = state.route === 'mtf' ? document.querySelector('[data-align-status="1"]') : null;
-      if (el) el.textContent = `Scanning ${p.done}/${p.total} hot coins… ${p.found.length} match so far`;
+      if (el) el.textContent = `Scanning ${p.done}/${p.total} coins… ${p.found.length} match so far`;
       // paint the first matches as soon as they exist, without stealing focus from the search box
       if (state.route === 'mtf' && p.found.length && Date.now() - lastPaint > 4000 && !document.activeElement?.matches('[data-coin-search="1"]')) { lastPaint = Date.now(); renderCurrentView(); }
     }
@@ -1105,6 +1109,12 @@ function bindViewEvents() {
   // Aligned-coins strip: open a coin / rescan
   appEl.querySelectorAll('[data-action="align-pick"]').forEach(btn => btn.addEventListener('click', () => selectCoin(btn.dataset.pair)));
   appEl.querySelectorAll('[data-action="align-rescan"]').forEach(btn => btn.addEventListener('click', () => { runAlignScan(true); }));
+  appEl.querySelectorAll('[data-action="align-pool"]').forEach(btn => btn.addEventListener('click', () => {
+    const n = Number(btn.dataset.pool);
+    if (!ALIGN_POOLS[n] || n === alignPool()) return;
+    lsSet('ca_align_pool', String(n));
+    runAlignScan(true);
+  }));
   appEl.querySelectorAll('[data-action="picks-more"]').forEach(btn => btn.addEventListener('click', () => {
     if (state.alignScan) { state.alignScan = { ...state.alignScan, shown: (state.alignScan.shown || 5) + 5 }; renderCurrentView(); }
   }));
@@ -1509,7 +1519,7 @@ function bindViewEvents() {
                 ${coinLogoHtml(c.base)}
                 <div>
                   <div class="search-item-pair">${escapeHtml(c.base)}/USDT</div>
-                  <div class="search-item-name">${escapeHtml(c.name)}</div>
+                  <div class="search-item-name">${escapeHtml(c.name)}${c.src && c.src !== 'bn' ? ` <span class="search-item-src">${c.src === 'bbp' || c.src === 'bnf' ? 'Perp' : 'Bybit'}</span>` : ''}</div>
                 </div>
               </div>
               <div class="search-item-right">

@@ -2411,9 +2411,12 @@ export function renderHotPicks(scan, coinsMeta = {}) {
       </button>`;
   };
   const status = scan.loading
-    ? `Scanning ${scan.done || 0}/${scan.total || '…'} hot coins… ${all.length} match so far`
-    : (rows.length ? `${rows.length} hot coin(s) fit your timeframes` : `No hot coin fits ${scan.key ? scan.key.split('|')[0].replaceAll(',', ' / ') : 'these timeframes'} right now`);
+    ? `Scanning ${scan.done || 0}/${scan.total || '…'} coins… ${all.length} match so far`
+    : (rows.length ? `${rows.length} coin(s) fit your timeframes` : `No coin fits ${scan.key ? scan.key.split('|')[0].replaceAll(',', ' / ') : 'these timeframes'} right now`);
   const chip = (id, label) => `<button type="button" class="mtf-chip mtf-chip-sm ${filter === id ? 'active' : ''}" data-action="picks-filter" data-filter="${id}">${label}</button>`;
+  const curPool = scan.pool || 40;
+  const poolChips = [[40, 'Top 40'], [100, '100'], [250, '250'], [500, '500']]
+    .map(([n, label]) => `<button type="button" class="mtf-chip mtf-chip-sm ${curPool === n ? 'active' : ''}" data-action="align-pool" data-pool="${n}" ${scan.loading ? 'disabled' : ''}>${label}</button>`).join('');
   return `
     <section class="card picks-card" aria-label="Hot coin picks">
       <div class="card-title-row">
@@ -2421,10 +2424,11 @@ export function renderHotPicks(scan, coinsMeta = {}) {
         <button type="button" class="alert-btn" data-action="align-rescan" ${scan.loading ? 'disabled' : ''}>${scan.loading ? '…' : '↻ Rescan'}</button>
       </div>
       <div class="mtf-dim" style="font-size:12px;" data-align-status="1">${escapeHtml(status)}</div>
+      <div class="mtf-chips" style="margin:8px 0 0;" aria-label="Coins to scan">${poolChips}</div>
       <div class="mtf-chips" style="margin:8px 0;">${chip('all', 'All')}${chip('long', '▲ Long')}${chip('short', '▼ Short')}</div>
       ${shown.length ? `<div class="pick-grid">${shown.map(card).join('')}</div>` : (scan.loading ? '<div class="spinner" style="margin:12px auto;"></div>' : '')}
       ${rows.length > shown.length ? `<button type="button" class="alert-btn" data-action="picks-more" style="width:100%;margin-top:8px;">Show 5 more (${rows.length - shown.length} left)</button>` : ''}
-      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Taken from the most traded coins on Binance (24h volume above 20M USDT, biggest movers first). Dots = Direction · Setup · Trigger · Entry. % = how strongly the stages agree. Tap a coin to open its full Smart Entry.</div>
+      <div class="mtf-dim" style="font-size:11px;margin-top:6px;">Taken from the live Binance + Bybit coin list (biggest movers first). Top 40 = 24h volume above 20M USDT; bigger pools include smaller coins, so they take longer and thin coins are less reliable. Dots = Direction · Setup · Trigger · Entry. % = how strongly the stages agree. Tap a coin to open its full Smart Entry.</div>
     </section>`;
 }
 

@@ -111,6 +111,8 @@ export function mergeLiveTickers(tickers) {
       change: Number.isFinite(change) ? change : 0,
       vol: Number.isFinite(vol) && vol >= 0 ? vol : 0,
       live: true,
+      src: t.src || existing?.src || 'bn',
+      perp: !!t.bbp || t.src === 'bbp',
       high24h: Number.isFinite(parseFloat(t.highPrice)) && parseFloat(t.highPrice) > 0 ? parseFloat(t.highPrice) : price * 1.02,
       low24h: Number.isFinite(parseFloat(t.lowPrice)) && parseFloat(t.lowPrice) > 0 ? parseFloat(t.lowPrice) : price * 0.98
     });
@@ -151,9 +153,9 @@ export const TOP_MODES = [
   { id: 'volume', label: '💰 Volume' }
 ];
 
-export function getTopCoins(mode = 'hot', limit = 12) {
+export function getTopCoins(mode = 'hot', limit = 12, minVol = MIN_TOP_VOLUME_USDT) {
   const live = coinCatalog.filter(c =>
-    c.live && !NON_TRADABLE_BASES.has(c.base) && Number.isFinite(c.change) && (c.vol || 0) >= MIN_TOP_VOLUME_USDT
+    c.live && !NON_TRADABLE_BASES.has(c.base) && Number.isFinite(c.change) && (c.vol || 0) >= minVol
   );
 
   // Offline / tickers not loaded yet: show the built-in sample list (clearly flagged by hasLiveTickers() = false).
@@ -174,6 +176,27 @@ export function getTopCoins(mode = 'hot', limit = 12) {
     }
   }
   return list.slice(0, limit);
+}
+
+// v2.54.0: which Bybit perpetual carries this coin's order flow. Meme coins trade as 1000PEPEUSDT / SHIB1000USDT style contracts:
+// 1 contract = `mult` coins, so prices must be divided and sizes multiplied by `mult` to match the spot chart.
+// Until the live list is loaded (no perp flags yet) the plain pair is trusted, exactly as before.
+export function bybitPerpFor(pair) {
+  const p = String(pair || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const plain = { symbol: p, mult: 1 };
+  if (!coinCatalog.some(c => c.perp)) return plain;
+  const own = coinCatalog.find(c => c.pair === p);
+  if (!own || own.perp) return plain;
+  const base = p.replace(/USDT$/, '');
+  for (const m of [1000, 10000, 100000, 1000000, 10000000]) {
+    for (const cand of [`${m}${base}USDT`, `${base}${m}USDT`]) {
+      const c = coinCatalog.find(x => x.pair === cand && x.perp);
+      if (!c) continue;
+      const ratio = own.price > 0 && c.price > 0 ? c.price / own.price : m;
+      if (ratio > m * 0.5 && ratio < m * 2) return { symbol: cand, mult: m };   // price sanity check: never rescale a different coin
+    }
+  }
+  return plain;
 }
 
 export function getCoinByPair(pair) {
