@@ -1,4 +1,14 @@
-# CryptoAnlais Pro v2.52.0
+# CryptoAnlais Pro v2.53.0
+
+## v2.53.0: Order Flow Key Levels chart (TradingView style, top of the Order Flow page)
+
+- New card **Order Flow Key Levels** (`public/js/of-keychart.js`) sits at the top of the live Order Flow page: clean candlesticks + volume, last price tag, crosshair with OHLC / delta readout, drag to move, pinch / scroll to zoom, `⏩ Live`, full screen.
+- Key levels: **stacked buying / selling imbalance** zones (3+ rows, `5x | 17`), **absorption support / resistance** zones (`48 | 52%`, dashed = estimate from older candles), **volume profile** on the right with **POC / VAH / VAL**, delta circles, iceberg marks, **break & retest** marker, callout labels.
+- Locked signal **Entry / SL / TP1 / TP2** lines with R multiples and an Instrument / Side / Open / Closed R box.
+- Layer buttons (Imbalance, Absorption, Profile, Delta, Labels, Plan) are remembered on this device.
+- Live zones come from the Bybit tape. Candles from before the page was opened have no bid / ask data, so they only give volume-based estimates.
+- Nothing was removed. Footprint, Delta + CVD, signal card and every other panel are unchanged. New `tests/keychart-test.mjs` (also in `npm test`).
+
 
 ## v2.52.0: Order Flow footprint rebuilt (live, zoomable, readable)
 
