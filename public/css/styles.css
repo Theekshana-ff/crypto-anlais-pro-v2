@@ -721,3 +721,16 @@ body.dark .of-grp.up { color: #4ade80; } body.dark .of-grp.down { color: #f87171
 .ai-risk { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
 .ai-status { font-size: 13px; padding: 8px 12px; border-radius: 10px; margin: 8px 0; background: var(--card-soft); border: 1px solid var(--border-soft); }
 .ai-status.up { color: var(--green); } .ai-status.down { color: var(--red); }
+
+/* v2.52.0 interactive footprint */
+.fp-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.fp-bar-inline { margin: 0; justify-content: flex-end; }
+.fp-btn { border: 1px solid var(--border); background: var(--card-soft); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; min-width: 34px; cursor: pointer; font-family: inherit; }
+.fp-btn.on { background: rgba(37,99,235,.14); border-color: rgba(37,99,235,.5); color: #2563eb; }
+body.dark .fp-btn.on { color: #93c5fd; }
+.fp-area { display: flex; align-items: flex-start; width: 100%; }
+.fp-axis, .fp-tags { flex: 0 0 auto; display: block; }
+.fp-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.fp-main { display: block; }
+.fp-info { font-size: 12px; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(148,163,184,.14); color: var(--text-sec); min-height: 18px; font-variant-numeric: tabular-nums; }
+.of-card.fp-full { position: fixed; inset: 0; z-index: 2000; margin: 0; border-radius: 0; overflow-y: auto; background: var(--card); padding: 12px 10px 24px; }
