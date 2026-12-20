@@ -734,3 +734,23 @@ body.dark .fp-btn.on { color: #93c5fd; }
 .fp-main { display: block; }
 .fp-info { font-size: 12px; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(148,163,184,.14); color: var(--text-sec); min-height: 18px; font-variant-numeric: tabular-nums; }
 .of-card.fp-full { position: fixed; inset: 0; z-index: 2000; margin: 0; border-radius: 0; overflow-y: auto; background: var(--card); padding: 12px 10px 24px; }
+
+/* v2.53.0: Order Flow Key Levels chart (TradingView style) */
+.kc-bar { margin-top: 4px; }
+.kc-wrap { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #0b1220; }
+body:not(.dark) .kc-wrap { background: #fff; border: 1px solid var(--border); }
+.kc-canvas { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; }
+.kc-head { position: absolute; left: 8px; top: 6px; right: 66px; pointer-events: none; font-size: 11px; line-height: 1.35; color: #cbd5e1; text-shadow: 0 1px 2px rgba(11,18,32,.8); font-variant-numeric: tabular-nums; }
+body:not(.dark) .kc-head { color: #334155; text-shadow: 0 1px 2px rgba(255,255,255,.9); }
+.kc-title { font-weight: 600; }
+.kc-ohlc { font-weight: 500; }
+.kc-ohlc.up { color: #22c55e; } .kc-ohlc.down { color: #ef4444; }
+.kc-pos { margin-top: 6px; }
+.kc-pos:empty { display: none; }
+.kc-pos table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 11.5px; background: rgba(15,23,42,.82); color: #e2e8f0; border: 1px solid rgba(148,163,184,.3); border-radius: 8px; overflow: hidden; }
+.kc-pos th, .kc-pos td { padding: 4px 8px; text-align: center; border-right: 1px solid rgba(148,163,184,.22); white-space: nowrap; }
+.kc-pos th:last-child, .kc-pos td:last-child { border-right: 0; }
+.kc-pos th { font-weight: 600; color: #94a3b8; }
+.kc-pos .up { color: #4ade80; } .kc-pos .down { color: #f87171; }
+.kc-info { font-size: 12px; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(148,163,184,.14); color: var(--text-sec); min-height: 18px; }
+.kc-card.fp-full .kc-wrap { margin-bottom: 4px; }
