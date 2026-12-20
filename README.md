@@ -1,4 +1,21 @@
-# CryptoAnlais Pro v2.50.0
+# CryptoAnlais Pro v2.51.0
+
+## v2.51.0: Order Flow and AI Analyst you can trust (reliability update)
+
+**Order Flow (live)**
+- **Signal lock**: a signal must hold 6 s before it counts. Then Entry / SL / TP1 / TP2 are **frozen** (no more moving every tick) and followed on the real tape (high / low of every print) until SL, TP1 / TP2, expiry (3 candles, 5-30 min) or a confirmed opposite signal. A same-moment SL + TP counts as SL.
+- **Grade A / B / C** from how many independent evidence groups agree (aggression, spot, book, absorption / iceberg, prints / liquidations, EMA trend). The old "confidence %" looked like a win probability; the grade replaces it on the card.
+- **Data-quality gates**: stale order book (> 15 s), wide spread (> 0.15 %), dead tape (< 12 prints / min) and macro events (FOMC / US CPI) block or cap the signal. A counter-trend signal is never grade A and carries a warning. The status bar shows book age and trades / min.
+- **Live forward-test** (this device only): every locked signal's result is stored (win / loss / R, by grade). Small samples are labelled as unreliable.
+- Risk calculator (balance, risk %, leverage -> size, margin, liquidation warning), optional sound / vibration on lock.
+
+**AI Analyst**
+- **Data check**: the app re-reads the same market data and computes, with plain rules, what trend, price location, sweeps, order flow and futures crowd really say. The AI's claimed groups are compared with it and **the grade is capped by the data**, not by the AI's claim. Disagreements are shown.
+- Stop / target placement checks (stop on a liquidity pool, level blocking TP1), FOMC / CPI cap, data-gap cap, plan validity window with a live "waiting / zone / moved away / invalid / expired" status that follows the live price.
+- **Plan history + Check results**: LONG / SHORT plans are saved on this device and replayed on 5m candles (conservative rules) to show SL / TP1 / TP2 / TP3 / missed.
+- Same risk calculator under the plan.
+
+Files: `lib/ai-verify.js`, `lib/ai-tradeplan.js`, `api/ai.js`, `public/js/orderflow-engine.js`, `orderflow.js`, `risk.js`, `ai.js`, `aiplan.js`, `events.js`; tests `orderflow-lock-test`, `ai-verify-test`, `aiplan-track-test` (all in `npm test`). No new environment variables. Deploy: replace files, push, Vercel redeploys.
 
 ## v2.50.0: Market Direction on the live Order Flow page
 
