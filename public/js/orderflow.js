@@ -6,6 +6,7 @@ import {
   liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics
 } from './orderflow-engine.js';
 import { mountFootprint, createFpState } from './footprint.js';
+import { mountKeyChart, createKcState } from './of-keychart.js';
 import { prep, VP_MODES, drawProfile, drawDepth, drawObi, drawZ } from './of-charts.js';
 import { eventNear } from './events.js';
 
@@ -135,7 +136,7 @@ function createSession(pair, tf, seedCandles) {
     key: `${pair}|${tf}`, pair, tf, store, candles: seedCandles, root: null, dom: {}, last: {},
     perp: 'connecting', spot: 'connecting', perpMissing: false, recvAt: 0, bookAt: 0, startedAt: Date.now(), lastRes: null,
     bids: new Map(), asks: new Map(), feeds: [], timer: null,
-    tracker: createSignalTracker({ history: loadTrack(), onClose: (rec, hist) => saveTrack(hist) }), evalT: 0, lockId: null, view: null, fpState: createFpState(), fp: null, vpMode: 'total', obiHist: [], obiAt: 0,
+    tracker: createSignalTracker({ history: loadTrack(), onClose: (rec, hist) => saveTrack(hist) }), evalT: 0, lockId: null, view: null, fpState: createFpState(), fp: null, kcState: createKcState(), kc: null, vpMode: 'total', obiHist: [], obiAt: 0,
     alert: (() => { try { return localStorage.getItem(LS_ALERT) === '1'; } catch (_) { return false; } })()
   };
 
@@ -169,6 +170,7 @@ function createSession(pair, tf, seedCandles) {
     S.root = root; S.candles = candles && candles.length ? candles : S.candles; S.last = {};
     root.innerHTML = `
       <div id="of-status"></div>
+      <section class="chart-card of-card kc-card" id="of-kc-card"></section>
       <section class="card" id="of-signal"></section>
       <section class="chart-card of-card" id="of-fp-card"></section>
       <section class="chart-card of-card">
@@ -201,7 +203,8 @@ function createSession(pair, tf, seedCandles) {
       <section class="card" id="of-tape"></section>
       <section class="card" id="of-checks"></section>
       <section class="card of-new" id="of-steps"></section>`;
-    S.dom = { status: root.querySelector('#of-status'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
+    S.dom = { status: root.querySelector('#of-status'), kcCard: root.querySelector('#of-kc-card'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
+    try { S.kc = mountKeyChart(S.dom.kcCard, S.kcState); } catch (e) { S.kc = null; if (typeof console !== 'undefined') console.warn('key chart mount', e); }
     try { S.fp = mountFootprint(S.dom.fpCard, S.fpState); } catch (e) { S.fp = null; if (typeof console !== 'undefined') console.warn('footprint mount', e); }
     if (!root.__ofBound && typeof root.addEventListener === 'function') {
       root.__ofBound = true;
@@ -254,6 +257,12 @@ function createSession(pair, tf, seedCandles) {
       set(S.dom.checks, checksHtml(res), 'checks');
       set(S.dom.steps, stepsHtml(flowSteps(store, res, view, price, md), md), 'steps');
       const dark = document.body.classList.contains('dark');
+      if (S.kc) {
+        const L = view0.lock, st0 = view0.stats;
+        let openR = null;
+        if (L) { const risk = Math.abs(L.plan.entry - L.plan.sl) || 1e-12; openR = (L.dir === 'LONG' ? price - L.plan.entry : L.plan.entry - price) / risk; }
+        S.kc.draw({ store, candles: S.candles, res, price, atr, dark, pair: S.pair, tf: S.tf, plan: L ? { ...L.plan, signal: L.dir } : null, pnl: { inst: S.pair.replace(/USDT$/, ''), side: L ? L.dir : null, openR, closedR: st0 && st0.n ? st0.sumR : null, n: st0 ? st0.n : 0 } });
+      }
       if (S.fp) S.fp.draw({ store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
       drawCvd(S.dom.cvd, { store, price, dark });
       const bm = bookMetrics(store.book, price);
