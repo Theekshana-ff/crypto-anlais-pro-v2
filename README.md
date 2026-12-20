@@ -1,4 +1,14 @@
-# CryptoAnlais Pro v2.53.0
+# CryptoAnlais Pro v2.54.0
+
+## v2.54.0: many more coins (Binance + Bybit), wider Multi-Timeframe scan, Bybit-ready Order Flow and AI Analyst
+
+- **Coin list = union of 4 sources** (`api/tickers.js`): Binance spot + Binance futures + Bybit spot + Bybit perpetuals. A coin that is only on Bybit (new listing, perp-only, `1000PEPE` style) now appears in search and the top lists. Binance wins a duplicate; each row carries `src`, and a small **Perp / Bybit** tag shows in the search dropdown for coins that are not on Binance spot. One failing exchange never blocks the others; if everything is down the API still answers 502 (no fake list).
+- **Candles** (`api/klines.js`): Binance first, then Bybit spot, then **Bybit perp** (new), then OKX.
+- **Multi-Timeframe page, Hot coin picks**: choose how many coins to scan: **Top 40** (24h volume above 20M USDT, as before) / **100** / **250** / **500** (lower volume floors). Bigger pools take longer and thin coins are less reliable (the card says so). Remembered on this device.
+- **Order Flow page**: meme coins trade on Bybit as `1000PEPEUSDT` / `SHIB1000USDT`. The page now finds that contract, subscribes to it and converts the tape back (price / multiplier, size x multiplier) so it lines up with the chart. A price sanity check blocks a wrong match. Coins with no perp still show the existing "not on Bybit Perp" banner.
+- **AI Analyst data** (`lib/ai-market.js`): candles, price and order book fall back to Bybit spot, then Bybit perp, when the coin is not on Binance spot. Bybit candles carry no taker-buy volume, so those coins simply have no taker delta (nothing is invented).
+- Nothing was removed. New tests: `tickers-merge-test`, `perp-map-test`, `ai-bybit-fallback-test` (all in `npm test`). No new environment variables, no CSP change (the browser still talks to your own `/api/*`).
+- Honest limit: "every coin in the world" means every USDT pair on Binance or Bybit. Coins that trade only on DEXes or other exchanges are not included.
 
 ## v2.53.0: Order Flow Key Levels chart (TradingView style, top of the Order Flow page)
 
