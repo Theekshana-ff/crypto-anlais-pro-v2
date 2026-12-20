@@ -1,4 +1,33 @@
-# CryptoAnlais Pro v2.54.1
+# CryptoAnlais Pro v2.55.3
+
+## v2.55.3: Vercel without Redis works again, Bybit futures fallback (all features retained)
+
+- **Rate limiter no longer takes the whole app down.** In v2.55.2 a Vercel deployment without Upstash Redis answered every `/api/*` call with HTTP 503 (prices, news, trades, futures, AI). Now: Redis not configured -> per-instance in-memory limits (a warning is logged once); Redis configured but failing -> still fail-closed (503) unless `REDIS_FAIL_OPEN=1`. Set `REDIS_REQUIRED=1` to get the old strict behaviour (503 while Redis is missing).
+- **`KV_REST_API_URL` / `KV_REST_API_TOKEN`** (the names the Vercel Upstash integration creates) are accepted by the limiter, like the online counter already did.
+- **Daily AI quota** uses one atomic Redis script (INCR + EXPIRE together).
+- **`/api/futures`** falls back to Bybit (funding, mark price, open interest, long/short ratio) when Binance futures is blocked from the server region (HTTP 451 / 403).
+- **`/api/trades`**: spot requests are capped at Bybit's limit of 60 (a larger limit was rejected); `'use strict'` now really applies.
+- `.env.example` lists every variable the code reads (Telegram, KV names, REDIS_REQUIRED).
+- New tests: `futures-fallback-test.cjs`, and extended `global-limits-test.cjs`.
+
+## v2.55.2: Reliability and Intelligence Rebuild (all existing features retained)
+
+- **Order Flow protective-level correction**: LONG plans now anchor to the nearest valid support below price (highest support below); SHORT plans use the nearest valid resistance above price (lowest resistance above). Added direct regression tests.
+- **MTF data-quality gate**: small candle-history gaps remain usable but are disclosed; materially incomplete history (at least 10% missing or 20+ missing candles, when gap metadata confirms gaps) is excluded from timeframe voting. This prevents heavily incomplete histories from silently contributing to the verdict.
+- **Independent AI Analysts**: the AI Analyst page now has a Three Independent AI Analysts panel. It calls up to three configured providers independently on the same bounded market snapshot and displays each response, actual completion count, vote tally and consensus. It never invents unavailable analysts. Configure at least three providers and keep `AI_FALLBACK` enabled to get three distinct model/provider calls; otherwise the panel clearly reports fewer completed analysts. Consensus is not a probability or trade guarantee.
+- **Hot coin scan coverage**: completed scans now show scanned / total / failed / matches rather than only the number of matches.
+- **Service worker cache** bumped to v2.55.2 so updated assets are refreshed.
+- New tests: `orderflow-nearest-level-test.mjs` and `mtf-data-quality-v255-test.mjs`.
+- **Nothing removed**: existing routes, chart tools, indicators, AI tasks, providers, MTF methods, Order Flow panels, settings and historical features are retained.
+
+## v2.54.2: Order Flow Key Levels - old key levels detected, smaller chart
+
+- **Old key levels now show too.** Before, only zones made while the page was open (live bid / ask) were found; the rest of the chart stayed empty. Now every loaded candle (up to 320) is scanned: heavy volume + long wick = estimated absorption, and big displacement candles = estimated buying / selling imbalance (dashed zones, named "... Key Level (est)"). Live zones still come first and are confirmed from the real tape.
+- **Visible-range fix**: zones are now picked from the price range you are looking at. Before, the strongest zones could be far off screen and the chart showed none.
+- Looser absorption rules (1.5x volume, 45% wick) and detection starts after 8 candles instead of 20.
+- **Chart is shorter**: 330 px on phones (was 430), 400 px on desktop (was 520). Full screen unchanged.
+- Test: `tests/keychart-test.mjs` extended (estimated imbalance, visible-range picking).
+
 
 ## v2.54.1: Order Flow timeframes 1m / 5m / 15m / 1H / 4H / 12H / 1D
 
@@ -538,3 +567,27 @@ Results are cached for 5 minutes and the scan runs in the background (3 coins at
 - MTF page: the 11 market theories sit in the same method chip list as All methods / SMC / ICT ... (plus a "11 Theories" consensus chip and an "11 Theories x Timeframe" matrix).
 - Market Chart: the 11 theories are chart chips in the same list; each draws its own Entry / SL / TP and key levels.
 - Market Chart: separate on/off chip for the forecast ladder (F-Entry, F-SL, F1, F2, F3).
+
+### v2.55.2 known limitations (intentionally disclosed)
+
+- Historical candle endpoints provide OHLCV, not historical bid/ask executions. Historical footprint rows therefore remain estimates; only the live Bybit tape can produce real Bid × Ask data while connected. This release does not label estimated history as real footprint.
+- Order Flow session profile still aggregates the bars held by the live Order Flow store; it is not a full exchange-session historical profile loaded from all chart candles.
+- API rate-limit and daily-usage counters remain process-memory based. On serverless deployments they are per instance; use a shared Redis/Upstash-compatible store for globally enforced quotas.
+- Live exchange / browser end-to-end checks require a deployed environment and credentials and were not simulated in this local source build.
+
+
+## v2.55.2 completion notes (important data limitations)
+
+- Order Flow can seed the footprint and volume profile with Bybit public executed recent trades through `/api/trades`. These are real prints, not estimated candle allocations. The public endpoint is capped at 1,000 recent records and is **not a complete historical archive**; the UI explicitly discloses this. If the exchange does not return prints, no synthetic footprint is generated.
+- Footprint bid/ask classification uses aggressor side from exchange trades (`Buy` lifts ask; `Sell` hits bid). Session POC/VAH/VAL and HVN/LVN are calculated from the available executed-trade rows. The existing live CVD remains a rolling 10-minute display, not an all-history CVD.
+- Shared API and AI rate limits use Upstash Redis REST when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured. When Redis is configured but unavailable the policy is fail-closed (503); when it is not configured at all, per-instance in-memory limits are used (v2.55.3; `REDIS_REQUIRED=1` makes that a 503 too); set `REDIS_FAIL_OPEN=1` only if you consciously accept bypassing shared protection during outages. `API_RATE_LIMIT` and `AI_RATE_LIMIT` tune per-IP minute limits; `AI_DAILY_LIMIT` sets the shared UTC daily AI quota.
+- API keys and Redis tokens belong only in Vercel Project Settings → Environment Variables or a local ignored `.env`; never in `public/` files.
+- Live exchange/browser E2E, provider quota, network recovery, and production Vercel/Redis tests require credentials and a deployed environment. They cannot be certified by offline unit tests. Do not interpret the test suite as proof of live exchange uptime.
+
+## v2.55.2 maintenance update
+
+- Hardened local rate limiting: forwarded client-IP headers are trusted only on Vercel; local/self-hosted requests use the socket peer address.
+- Bybit recent-trade parsing now rejects unknown aggressor sides and non-finite timestamps/prices/sizes instead of classifying malformed sides as sells.
+- Added regression tests for the shared limiter and recent-trade API response validation.
+- The Bybit public recent-trade endpoint remains a capped recent window, not a complete historical trade archive. No missing trades are fabricated.
+- Production shared rate limiting requires `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; configure both in Vercel Environment Variables.

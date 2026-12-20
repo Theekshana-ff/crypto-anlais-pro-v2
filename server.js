@@ -35,6 +35,7 @@ const API_HANDLERS = {
   '/api/news': require('./api/news.js'),
   '/api/tickers': require('./api/tickers.js'),
   '/api/klines': require('./api/klines.js'),
+  '/api/trades': require('./api/trades.js'),
   '/api/futures': require('./api/futures.js'),
   '/api/telegram': require('./api/telegram.js'),
   '/api/online': require('./api/online.js'),
