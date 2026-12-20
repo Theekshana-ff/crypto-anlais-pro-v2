@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.49.0
+# CryptoAnlais Pro v2.50.0
+
+## v2.50.0: Market Direction on the live Order Flow page
+
+- **1. Market Direction**: live verdict (Buyers / Sellers / unclear) from the live candle delta, 1m and 5m delta and the 10 minute CVD, plus a footprint of the **live (still forming) candle only**: Bid volume (red) | price with bid x ask | Ask volume (green) | Delta per price, POC row, current price row, imbalance (3x), absorption and iceberg marks, candle countdown and totals. The Green / Red / Delta explanation sits under it.
+- **What to look at / meaning / right now (live)**: Delta, CVD, Footprint, Absorption, Iceberg, POC, each with the live reading.
+- **Step-by-step note (Sinhala)** at the bottom of the page: 6 steps of reading order flow; each step shows live whether the data agrees with the direction (✓ / ✗ / –), and how many of steps 1-5 agree.
+- Nothing was removed: signal card (Entry / SL / TP), footprint history chart, Delta + CVD chart, metrics, order book, big prints / liquidations and the checklist are all still there.
+- New `tests/orderflow-direction-test.mjs` (also in `npm test`); the UI test now checks the three new panels.
 
 ## v2.49.0: live Order Flow page + real taker flow in the AI analysis
 
