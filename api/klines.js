@@ -117,16 +117,20 @@ module.exports = async function handler(req, res) {
   const STEP_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '2h': 7200000, '4h': 14400000, '6h': 21600000, '12h': 43200000, '1d': 86400000, '3d': 259200000, '1w': 604800000 };
   const stepMs = STEP_MS[interval] || 14400000;
 
-  if (BYBIT_INT[interval] && interval !== '3d' && remaining() > 600) {
-    try {
-      const bUrl = `https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${BYBIT_INT[interval]}&limit=${Math.min(limit, 1000)}`;
-      const bData = await fetchWithTimeout(bUrl, Math.min(4000, remaining()));
-      const list = bData && bData.result && Array.isArray(bData.result.list) ? bData.result.list : [];
-      if (list.length >= 40) {
-        const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
-        if (norm.length >= 40) { res.setHeader('Cache-Control', edgeCache(interval)); res.setHeader('X-Kline-Source', 'bybit'); return res.status(200).json(norm); }
-      }
-    } catch (_) {}
+  // v2.54.0: Bybit spot first, then Bybit perpetuals, so coins that only trade on Bybit (or only as a perp) still get candles.
+  if (BYBIT_INT[interval] && interval !== '3d') {
+    for (const category of ['spot', 'linear']) {
+      if (remaining() < 600) break;
+      try {
+        const bUrl = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${symbol}&interval=${BYBIT_INT[interval]}&limit=${Math.min(limit, 1000)}`;
+        const bData = await fetchWithTimeout(bUrl, Math.min(4000, remaining()));
+        const list = bData && bData.result && Array.isArray(bData.result.list) ? bData.result.list : [];
+        if (list.length >= 40) {
+          const norm = list.slice().reverse().map(r => [Number(r[0]), r[1], r[2], r[3], r[4], r[5], Number(r[0]) + stepMs - 1]).filter(validateKlineRow);
+          if (norm.length >= 40) { res.setHeader('Cache-Control', edgeCache(interval)); res.setHeader('X-Kline-Source', category === 'spot' ? 'bybit' : 'bybit-perp'); return res.status(200).json(norm); }
+        }
+      } catch (_) {}
+    }
   }
 
   if (OKX_INT[interval] && remaining() > 600) {
