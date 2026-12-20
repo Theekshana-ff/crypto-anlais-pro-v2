@@ -2,6 +2,8 @@ import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escap
 import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS } from './api.js';
 import { renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
+import { renderOrderFlowShell, mountOrderFlow, destroyOrderFlow, updateOrderFlowCandles } from './orderflow.js';
+import { OF_TFS } from './orderflow-engine.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
   analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
@@ -61,6 +63,7 @@ const state = {
   pair: (PAIR_RE.test(String(lsGet('ca_pair') || '').toUpperCase()) ? String(lsGet('ca_pair')).toUpperCase() : 'BTCUSDT'),
   tf: lsGet('ca_tf') || '4H',
   caTf: lsGet('ca_ca_tf') || '1H',
+  ofTf: ['1m', '5m', '15m', '1H'].includes(lsGet('ca_of_tf')) ? lsGet('ca_of_tf') : '5m',
   topMode: (['hot', 'gainers', 'losers', 'volume'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
   kzTz: lsGet('ca_kztz') || 'SLST',
   watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
@@ -193,7 +196,7 @@ function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (document.activeElement?.matches('[data-coin-search="1"]')) return;
-    if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai') return;
+    if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
     loadAndRender();
   });
 }
@@ -333,6 +336,23 @@ async function openSavedAnalysis({ pair, tf }) {
   if (pair !== state.pair) await selectCoin(pair);
   else await loadAndRender();
 }
+
+async function selectOrderFlowTf(tf) {
+  if (!OF_TFS.includes(tf) || tf === state.ofTf) return;
+  state.ofTf = tf;
+  lsSet('ca_of_tf', tf);
+  await loadAndRender();
+}
+
+// The live order-flow page keeps its own session; only the candle context (ATR, swing levels) is refreshed from time to time.
+setInterval(async () => {
+  if (state.route !== 'theory-orderflow' || document.hidden) return;
+  const pair = state.pair, tf = state.ofTf;
+  try {
+    const res = await fetchCandles(pair, tf, 120);
+    if (state.route === 'theory-orderflow' && pair === state.pair && tf === state.ofTf && res && res.candles && res.candles.length) updateOrderFlowCandles(res.candles);
+  } catch (_) { /* the next tick tries again */ }
+}, 60000);
 
 async function selectTimeframe(tf) {
   if (!['5m', '15m', '1H', '4H', '1D'].includes(tf)) return;
@@ -611,7 +631,7 @@ async function loadAndRender() {
   }
 
   const coin = getCoinByPair(state.pair);
-  const activeTf = state.route === 'chart-analysis' ? state.caTf : state.tf;
+  const activeTf = state.route === 'chart-analysis' ? state.caTf : (state.route === 'theory-orderflow' ? state.ofTf : state.tf);
   const reqPair = state.pair;
   const klineRes = await fetchCandles(state.pair, activeTf, state.route === 'backtest' ? 1000 : (state.route === 'chart-analysis' ? 300 : 250));
   if (seq !== loadSeq || reqPair !== state.pair) return;
@@ -766,6 +786,7 @@ function renderCurrentView() {
   const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
 
   if (state.route !== 'chart-analysis') destroyChartAnalysis();
+  if (state.route !== 'theory-orderflow') destroyOrderFlow();
   if (state.route !== 'mtf') document.body.classList.remove('mtf-fs-lock');
   appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf' || state.route === 'chart-analysis');
 
@@ -780,6 +801,13 @@ function renderCurrentView() {
       loadAndRender();
     }));
     mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, showToast, onOpenAnalysis: openSavedAnalysis });
+    return;
+  }
+
+  if (state.route === 'theory-orderflow') {
+    appEl.innerHTML = renderOrderFlowShell({ coin, ofTf: state.ofTf, ...meta });
+    bindViewEvents();
+    mountOrderFlow({ pair: state.pair, tf: state.ofTf, candles });
     return;
   }
 
@@ -1060,6 +1088,7 @@ function bindViewEvents() {
     renderCurrentView();
   }));
   appEl.querySelectorAll('[data-tf]').forEach(btn => btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf)));
+  appEl.querySelectorAll('[data-of-tf]').forEach(btn => btn.addEventListener('click', () => selectOrderFlowTf(btn.dataset.ofTf)));
 
   // Multi-Timeframe Bias: method picker + refresh
   appEl.querySelectorAll('[data-mtf-method]').forEach(btn => btn.addEventListener('click', () => {

@@ -75,7 +75,7 @@ const TH_FEE_RT = 0.0011;            // round-trip fees, same as the SMC / ICT /
 const TH_MIN_SL_ATR = 0.8;           // tighter stops get wicked out by noise: widened to this
 const TH_MAX_SL_ATR = 3.5;           // wider than this the trade is not worth the risk: no plan
 
-function buildForecastPlan(direction, price, atr, customEntry, customSL, customTP1, customTP2, isLive) {
+export function buildForecastPlan(direction, price, atr, customEntry, customSL, customTP1, customTP2, isLive) {
   const wait = (why) => ({
     signal: 'WAIT',
     entry: null, entryLow: null, entryHigh: null, sl: null, tp1: null, tp2: null,
