@@ -1,7 +1,9 @@
 // AI Analyst page (v2.47.0): AI-written trade plan (Entry / SL / TP), explain, news summary, Q&A with news (RAG),
 // and a provider switcher. The browser only talks to /api/ai on this site; keys live on the server.
 import { escapeHtml } from './coins.js';
-import { PLAN_PRESETS, fmtPrice, planText, planAgeMin, orderLabel } from './aiplan.js';
+import { PLAN_PRESETS, fmtPrice, planText, planAgeMin, orderLabel, planStatus, loadPlanHistory, savePlanHistory, planRecord, evaluatePlanOutcome } from './aiplan.js';
+import { mountRiskCalc } from './risk.js';
+import { nextEvent } from './events.js';
 
 const LS_LANG = 'ca_ai_lang';
 const LS_CODE = 'ca_ai_code';
@@ -25,6 +27,7 @@ export function createAIState() {
     useNews: false,
     test: { loading: false, msg: '', ok: true },
     plan: { loading: false, error: '', data: null, meta: '' },
+    hist: { list: loadPlanHistory(), checking: false, msg: '' },
     explain: emptyBox(),
     news: { ...emptyBox(), sources: [] },
     chat: [],
@@ -159,7 +162,37 @@ function dataHtml(r) {
   return `<details class="ai-data"><summary>Data the AI used</summary><div class="ai-engines">${rows.join('')}</div></details>`;
 }
 
-function planHtml(ai) {
+const STATE_ICON = { ok: '✅', against: '❌', neutral: '➖', na: '▫️' };
+function verifyHtml(p) {
+  const v = p.verification;
+  if (!v) return '';
+  const rows = v.groups.map((g) => `<li>${STATE_ICON[g.state] || '➖'} <b>${escapeHtml(g.label)}</b>: ${escapeHtml(g.state === 'na' ? 'data නෑ' : g.note)}</li>`).join('');
+  return `<details class="ai-data" open><summary>Data check (app එකම ගණනය කළා, AI නෙවෙයි) · ${v.aligned}/${v.available} එකඟ${v.against ? ' · ' + v.against + ' විරුද්ධ' : ''}</summary><ul class="ai-list">${rows}</ul>` +
+    `<div class="ai-meta">AI කියපු groups ${p.claimedGroups ?? '?'}ක්; data වලින් තහවුරු වුණේ ${v.aligned}ක්. Grade එක data අනුව සීමා කරනවා (max ${escapeHtml(v.cap)}).</div></details>`;
+}
+
+function statusLineHtml(r, price) {
+  const st = planStatus(r.plan, price, { ageMin: planAgeMin(r), validForMin: r.plan && r.plan.validForMin });
+  if (!st) return '';
+  return `<div class="ai-status ${st.cls}" data-plan-status="1">📍 ${escapeHtml(st.text)}</div>`;
+}
+
+const RES_TXT = { pending: 'Entry බලාපොරොත්තුවෙන්', missed: 'Missed (fill වුණේ නෑ)', open: 'Open', SL: 'SL ❌', TP1: 'TP1 ✅', TP2: 'TP2 ✅✅', TP3: 'TP3 ✅✅✅' };
+function histHtml(ai) {
+  const h = ai.hist.list;
+  const head = '<div class="card-title-row"><div class="card-title">📒 Plan history · results</div>' +
+    (h.length ? `<button type="button" class="tz-toggle-btn" data-ai-act="hist-check"${ai.hist.checking ? ' disabled' : ''}>${ai.hist.checking ? '…' : 'Check results'}</button>` : '') + '</div>';
+  if (!h.length) return `${head}<div class="ai-empty">LONG / SHORT plan එකක් calculate කළාම මෙතන සේව් වෙනවා. පසුව "Check results" එබුවාම candles වලින් SL / TP වුණාද කියලා බලනවා.</div>`;
+  const done = h.filter((x) => x.result && ['SL', 'TP1', 'TP2', 'TP3'].includes(x.result.state));
+  const wins = done.filter((x) => x.result.state !== 'SL').length;
+  const sumR = done.reduce((a, x) => a + (x.result.r || 0), 0);
+  const sum = done.length ? `<div class="ai-meta">ඉවර වූ plans ${done.length}: ✅ ${wins} · ❌ ${done.length - wins} · total ${sumR >= 0 ? '+' : ''}${sumR.toFixed(1)}R (fees නැතිව).${done.length < 20 ? ' Sample පොඩියි — win rate එකට විශ්වාස කරන්න බෑ.' : ''}</div>` : '';
+  const rows = h.slice(-8).reverse().map((x) => `<div class="ai-lv"><span>${escapeHtml(x.pair.replace(/USDT$/, ''))} ${escapeHtml(x.action)} ${escapeHtml(x.grade || '')} · ${new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><b>${x.result ? escapeHtml(RES_TXT[x.result.state] || x.result.state) + (x.result.r ? ' ' + (x.result.r > 0 ? '+' : '') + x.result.r + 'R' : '') : '–'}</b></div>`).join('');
+  return `${head}<div class="ai-levels">${rows}</div>${sum}${ai.hist.msg ? `<div class="ai-help">${escapeHtml(ai.hist.msg)}</div>` : ''}` +
+    '<div class="ai-meta">Candle replay: SL සහ target එකම candle එකේ නම් SL ලෙස ගණන්. Slippage / fees නැහැ.</div>';
+}
+
+function planHtml(ai, price) {
   const box = ai.plan;
   const presetSel = `<select id="ai-preset" aria-label="Plan style">${Object.keys(PLAN_PRESETS).map((k) => `<option value="${k}"${k === ai.preset ? ' selected' : ''}>${k} · ${PLAN_PRESETS[k].join('/')}</option>`).join('')}</select>`;
   const controls = `<div class="ai-plan-ctl">${presetSel}<button type="button" class="tz-toggle-btn" data-ai-act="plan-calc"${box.loading ? ' disabled' : ''}>${box.data ? 'Recalculate' : 'Calculate'}</button></div>`;
@@ -193,9 +226,11 @@ function planHtml(ai) {
   const age = planAgeMin(r);
   const meta = `<div class="ai-meta">Calculated ${escapeHtml(new Date(r.at).toLocaleTimeString())}${age >= 15 ? ` (${age} min ago: recalculate)` : ''} · ${escapeHtml(metaLine(r))}${r.repaired ? ' · corrected after a safety check' : ''}. AI-generated, not financial advice, no guarantee.</div>`;
   const acts = '<div class="ai-plan-ctl"><button type="button" class="tz-toggle-btn" data-ai-act="plan-copy">Copy plan</button></div>';
-  return `${controls}${head}${p.summary ? `<p class="ai-why">${escapeHtml(p.summary)}</p>` : ''}${table}${rejected}` +
+  const q = r.quality || {};
+  const chips = `<div class="ai-chips">${[['futures', 'Futures'], ['liveFlow', 'Live prints'], ['orderBook', 'Order book']].map(([k, l]) => `<span class="badge ${q[k] ? 'badge-green' : 'badge-amber'}">${l} ${q[k] ? '✓' : '✗'}</span>`).join(' ')}${p.validForMin ? ` <span class="badge badge-gray">valid ~${p.validForMin >= 60 ? Math.round(p.validForMin / 60) + ' h' : p.validForMin + ' min'}</span>` : ''}${p.event ? ` <span class="badge badge-red">${escapeHtml(p.event.name)} ${p.event.minutes >= 0 ? 'in ' + p.event.minutes + ' min' : Math.abs(p.event.minutes) + ' min ago'}</span>` : ''}</div>`;
+  return `${controls}${head}${chips}${p.action !== 'WAIT' ? statusLineHtml(r, price) : ''}${p.summary ? `<p class="ai-why">${escapeHtml(p.summary)}</p>` : ''}${table}${rejected}` +
     (p.invalidation ? `<p class="ai-why"><b>Cancels the plan:</b> ${escapeHtml(p.invalidation)}</p>` : '') +
-    `${factors}${risks}${basis}${warn}${dataHtml(r)}${meta}${acts}`;
+    `${verifyHtml(p)}${factors}${risks}${basis}${warn}${dataHtml(r)}${meta}${acts}`;
 }
 
 export function renderAIPage({ coin, tf, ai }) {
@@ -217,8 +252,11 @@ export function renderAIPage({ coin, tf, ai }) {
 
       <section class="card">
         <div class="card-title">🎯 AI Trade plan · Entry / SL / TP</div>
-        <div id="ai-plan">${planHtml(ai)}</div>
+        <div id="ai-plan">${planHtml(ai, null)}</div>
+        <div id="ai-risk" class="ai-risk"></div>
       </section>
+
+      <section class="card"><div id="ai-hist">${histHtml(ai)}</div></section>
 
       <section class="card">
         <div class="card-title-row">
@@ -281,9 +319,11 @@ export async function loadAIStatus(ai) {
 export function mountAI(root, ai, getCtx) {
   if (!root) return;
   const $ = (id) => root.querySelector(`#${id}`) || document.getElementById(id);
+  let riskUi = null;
   const paint = {
     status: () => { const el = $('ai-status'); if (el) el.innerHTML = statusHtml(ai); },
-    plan: () => { const el = $('ai-plan'); if (el) el.innerHTML = planHtml(ai); },
+    plan: () => { const el = $('ai-plan'); if (el) el.innerHTML = planHtml(ai, getCtx().livePrice); if (riskUi) riskUi.refresh(); },
+    hist: () => { const el = $('ai-hist'); if (el) el.innerHTML = histHtml(ai); },
     explain: () => { const el = $('ai-explain'); if (el) el.innerHTML = outHtml(ai.explain, ''); },
     news: () => { const el = $('ai-news'); if (el) el.innerHTML = newsHtml(ai); },
     chat: () => {
@@ -339,10 +379,14 @@ export function mountAI(root, ai, getCtx) {
     const k = keyOf(c);
     box.loading = true; box.error = '';
     paint.plan();
-    const out = await callAI(ai, { task: 'tradeplan', pair: c.pair, tf: c.tf, preset: ai.preset });
+    const out = await callAI(ai, { task: 'tradeplan', pair: c.pair, tf: c.tf, preset: ai.preset, event: nextEvent() || undefined });
     box.loading = false;
     if (ai.plan !== box || keyOf(getCtx()) !== k) { if (ai.plan === box) paint.plan(); return; }
-    if (out.ok && out.plan) { box.data = out; box.error = ''; } else { box.error = out.error || 'Plan unavailable.'; }
+    if (out.ok && out.plan) {
+      box.data = out; box.error = '';
+      const rec = planRecord(c.pair, ai.preset, out);
+      if (rec && !ai.hist.list.some((x) => x.id === rec.id)) { ai.hist.list.push(rec); ai.hist.list = ai.hist.list.slice(-30); savePlanHistory(ai.hist.list); paint.hist(); }
+    } else { box.error = out.error || 'Plan unavailable.'; }
     paint.plan();
   }
 
@@ -365,6 +409,28 @@ export function mountAI(root, ai, getCtx) {
     paint.chat();
   }
 
+  // Replay the candles after each saved plan (5m candles from the site's own /api/klines).
+  async function checkHistory() {
+    if (ai.hist.checking) return;
+    ai.hist.checking = true; ai.hist.msg = ''; paint.hist();
+    const byPair = {};
+    for (const x of ai.hist.list) if (!x.result || ['pending', 'open'].includes(x.result.state)) (byPair[x.pair] = byPair[x.pair] || []).push(x);
+    let failed = 0;
+    for (const pair of Object.keys(byPair)) {
+      try {
+        const res = await fetch(`/api/klines?symbol=${encodeURIComponent(pair)}&interval=5m&limit=1000`);
+        const rows = await res.json();
+        if (!Array.isArray(rows)) throw new Error('no candles');
+        const candles = rows.map((r) => ({ time: Number(r[0]), high: Number(r[2]), low: Number(r[3]) }));
+        for (const x of byPair[pair]) x.result = evaluatePlanOutcome(x, candles, Date.now());
+      } catch (_) { failed++; }
+    }
+    savePlanHistory(ai.hist.list);
+    ai.hist.checking = false;
+    ai.hist.msg = failed ? 'Candles ගන්න බැරි වුණා — පසුව උත්සාහ කරන්න.' : '';
+    paint.hist();
+  }
+
   async function testProvider() {
     if (ai.test.loading) return;
     ai.test = { loading: true, msg: '', ok: true };
@@ -384,6 +450,7 @@ export function mountAI(root, ai, getCtx) {
     else if (act === 'news') runTask('news', ai.news, paint.news);
     else if (act === 'ask') ask();
     else if (act === 'plan-calc') calcPlan();
+    else if (act === 'hist-check') checkHistory();
     else if (act === 'plan-copy') {
       const c = getCtx();
       const text = planText(c.pair, ai.plan.data && ai.plan.data.market ? ai.plan.data.market.tfs : [], ai.plan.data);
@@ -409,6 +476,15 @@ export function mountAI(root, ai, getCtx) {
     else if (t.id === 'ai-preset') { ai.preset = Object.prototype.hasOwnProperty.call(PLAN_PRESETS, t.value) ? t.value : 'Day'; lsSet(LS_PRESET, ai.preset); }
     else if (t.id === 'ai-rag') { ai.useNews = !!t.checked; }
   });
+  riskUi = mountRiskCalc($('ai-risk'), () => { const p = ai.plan.data && ai.plan.data.plan; return p && p.action !== 'WAIT' && p.entry > 0 && p.sl > 0 ? { entry: p.entry, sl: p.sl } : null; });
+  paint.plan(); paint.hist();
+  const timer = setInterval(() => {                         // the plan is a snapshot: its status follows the live price
+    if (!root.isConnected) { clearInterval(timer); return; }
+    const r = ai.plan.data, el = root.querySelector('[data-plan-status]');
+    if (!r || !el) return;
+    const st = planStatus(r.plan, getCtx().livePrice, { ageMin: planAgeMin(r), validForMin: r.plan && r.plan.validForMin });
+    if (st) { el.className = `ai-status ${st.cls}`; el.textContent = `📍 ${st.text}`; }
+  }, 2000);
   const q = $('ai-q');
   if (q) q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ask(); } });
 }

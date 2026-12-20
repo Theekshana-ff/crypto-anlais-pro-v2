@@ -3,8 +3,10 @@ import { formatPrice, escapeHtml, coinLogoHtml } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
   OF_TFS, ofTfMs, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
-  liveCandleView, marketDirection, flowGuide, flowSteps
+  liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats
 } from './orderflow-engine.js';
+import { mountRiskCalc } from './risk.js';
+import { eventNear } from './events.js';
 
 const WS_PERP = 'wss://stream.bybit.com/v5/public/linear';
 const WS_SPOT = 'wss://stream.bybit.com/v5/public/spot';
@@ -80,6 +82,28 @@ function openFeed(url, topics, onMsg, onState) {
   return { close: stop };
 }
 
+// ---------------------------------------------------------------- live forward-test record (kept on this device only)
+const LS_TRACK = 'ca_of_track_v1';
+const LS_ALERT = 'ca_of_alert';
+function loadTrack() {
+  try {
+    const j = JSON.parse(localStorage.getItem(LS_TRACK) || '[]');
+    return Array.isArray(j) ? j.filter((x) => x && typeof x.outcome === 'string' && Number.isFinite(x.r)).slice(-100) : [];
+  } catch (_) { return []; }
+}
+function saveTrack(h) { try { localStorage.setItem(LS_TRACK, JSON.stringify(h.slice(-100))); } catch (_) { /* storage blocked */ } }
+function beep(S) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      S.ac = S.ac || new AC();
+      const o = S.ac.createOscillator(), g = S.ac.createGain();
+      o.connect(g); g.connect(S.ac.destination); o.frequency.value = 880; g.gain.value = 0.08; o.start(); o.stop(S.ac.currentTime + 0.18);
+    }
+  } catch (_) { /* audio blocked */ }
+  try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (_) { /* no vibration */ }
+}
+
 // ---------------------------------------------------------------- session (one per pair + timeframe, survives page re-renders)
 let cur = null;
 export function destroyOrderFlow() {
@@ -109,7 +133,9 @@ function createSession(pair, tf, seedCandles) {
   const S = {
     key: `${pair}|${tf}`, pair, tf, store, candles: seedCandles, root: null, dom: {}, last: {},
     perp: 'connecting', spot: 'connecting', perpMissing: false, recvAt: 0, bookAt: 0, startedAt: Date.now(), lastRes: null,
-    bids: new Map(), asks: new Map(), feeds: [], timer: null
+    bids: new Map(), asks: new Map(), feeds: [], timer: null,
+    tracker: createSignalTracker({ history: loadTrack(), onClose: (rec, hist) => saveTrack(hist) }), evalT: 0, lockId: null, view: null, risk: null,
+    alert: (() => { try { return localStorage.getItem(LS_ALERT) === '1'; } catch (_) { return false; } })()
   };
 
   const onPerp = (m) => {
@@ -161,12 +187,30 @@ function createSession(pair, tf, seedCandles) {
         <div class="of-canvas-wrap"><canvas id="of-cvd" class="of-canvas"></canvas></div>
         <div class="chart-legend"><span class="legend-item"><span class="legend-line" style="background:#3b82f6"></span> CVD Perp</span><span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> CVD Spot</span><span class="legend-item"><span class="legend-line" style="background:#94a3b8"></span> Price</span></div>
       </section>
+      <section class="card" id="of-risk"></section>
+      <section class="card" id="of-track"></section>
       <section class="card" id="of-metrics"></section>
       <section class="card" id="of-book"></section>
       <section class="card" id="of-tape"></section>
       <section class="card" id="of-checks"></section>
       <section class="card of-new" id="of-steps"></section>`;
-    S.dom = { status: root.querySelector('#of-status'), signal: root.querySelector('#of-signal'), fp: root.querySelector('#of-fp'), cvd: root.querySelector('#of-cvd'), fpSub: root.querySelector('#of-fp-sub'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
+    S.dom = { status: root.querySelector('#of-status'), signal: root.querySelector('#of-signal'), fp: root.querySelector('#of-fp'), cvd: root.querySelector('#of-cvd'), fpSub: root.querySelector('#of-fp-sub'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
+    try { S.risk = mountRiskCalc(root.querySelector('#of-risk'), () => { const v = S.view; return v && v.lock ? v.lock.plan : null; }); } catch (_) { S.risk = null; }
+    if (!root.__ofBound && typeof root.addEventListener === 'function') {
+      root.__ofBound = true;
+      root.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('[data-of-act]') : null;
+        if (!b) return;
+        if (b.dataset.ofAct === 'alert') {
+          S.alert = !S.alert;
+          try { localStorage.setItem(LS_ALERT, S.alert ? '1' : '0'); } catch (_) { /* ignore */ }
+          if (S.alert) beep(S);
+          S.last = {}; S.tick();
+        } else if (b.dataset.ofAct === 'clear-track') {
+          S.tracker.history.length = 0; saveTrack([]); S.last = {}; S.tick();
+        }
+      });
+    }
     S.tick();
   };
 
@@ -176,12 +220,20 @@ function createSession(pair, tf, seedCandles) {
       const last = store.trades[store.trades.length - 1];
       const price = last ? last.p : (S.candles.length ? S.candles[S.candles.length - 1].close : 0);
       const atr = atrOf(S.candles) || price * 0.004;
-      const feedLive = S.perp === 'open' && !S.perpMissing && S.recvAt > 0 && Date.now() - S.recvAt < 20000;
-      const res = analyzeFlow(store, { price, atr, candles: S.candles, tfMinutes: TF_MIN[S.tf] || 5, feedLive });
+      const nowMs = Date.now();
+      const feedLive = S.perp === 'open' && !S.perpMissing && S.recvAt > 0 && nowMs - S.recvAt < 20000;
+      const res = analyzeFlow(store, { price, atr, candles: S.candles, tfMinutes: TF_MIN[S.tf] || 5, feedLive, bookAgeMs: S.bookAt ? nowMs - S.bookAt : 0, event: eventNear(nowMs) });
       S.lastRes = res;
+      const rg = rangeSince(store, S.evalT || store.lastTradeAt);
+      S.evalT = store.lastTradeAt + 1;
+      const view0 = S.tracker.update(res, nowMs, { price, hi: rg.hi, lo: rg.lo, tfMs: store.tfMs, pair: S.pair, tf: S.tf });
+      S.view = view0;
+      if (view0.lock && view0.lock.id !== S.lockId) { S.lockId = view0.lock.id; if (S.alert) beep(S); }
       const set = (el, html, k) => { if (el && S.last[k] !== html) { S.last[k] = html; el.innerHTML = html; } };
       set(S.dom.status, statusHtml(S, res), 'status');
-      set(S.dom.signal, signalHtml(S, res, price), 'signal');
+      set(S.dom.signal, signalHtml(S, res, view0, price, nowMs), 'signal');
+      set(S.dom.track, trackHtml(S, view0), 'track');
+      if (S.risk) S.risk.refresh();
       const view = liveCandleView(store, price, 9);
       const md = marketDirection(store, res, view);
       set(S.dom.dir, directionHtml(S, res, view, md), 'dir');
@@ -193,7 +245,7 @@ function createSession(pair, tf, seedCandles) {
       set(S.dom.steps, stepsHtml(flowSteps(store, res, view, price, md), md), 'steps');
       if (S.dom.fpSub) S.dom.fpSub.textContent = `tick ${formatPrice(store.tick)} · ${S.tf}`;
       const dark = document.body.classList.contains('dark');
-      drawFootprint(S.dom.fp, { store, candles: S.candles, res, price, dark });
+      drawFootprint(S.dom.fp, { store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
       drawCvd(S.dom.cvd, { store, price, dark });
     } catch (e) { if (typeof console !== 'undefined') console.warn('order flow tick', e); }
   };
@@ -211,25 +263,86 @@ function statusHtml(S, res) {
   if (age === null) return `<div class="data-banner data-banner-stale">⏳ Bybit සම්බන්ධයි, පළමු trade එක බලාපොරොත්තුවෙන්…</div>`;
   if (age > 20) return `<div class="data-banner data-banner-stale">⚠ <b>Stale</b> — trade නැතිව තත්පර ${age}ක්. Signal අක්‍රියයි.</div>`;
   const spotTxt = S.spot === 'open' && store.nSpot ? 'Spot ✓' : 'Spot ✗';
-  return `<div class="of-live"><span class="of-dot"></span><b>LIVE</b> · Bybit Perp · ${spotTxt} · trades ${store.nTrades.toLocaleString('en-US')} · session ${Math.round((Date.now() - S.startedAt) / 1000)}s · last ${age}s</div>`;
+  const q = res && res.quality ? res.quality : {};
+  const bookTxt = q.bookAgeS == null ? 'book ✗' : (q.bookAgeS > 15 ? `book stale ${q.bookAgeS}s` : `book ${q.bookAgeS}s`);
+  const warn = (q.bookAgeS != null && q.bookAgeS > 15) ? 'data-banner data-banner-stale' : 'of-live';
+  return `<div class="${warn === 'of-live' ? 'of-live' : 'of-live of-stale'}"><span class="of-dot"></span><b>LIVE</b> · Bybit Perp · ${spotTxt} · ${bookTxt} · ${q.tradesPerMin != null ? q.tradesPerMin + ' trades/min' : ''} · trades ${store.nTrades.toLocaleString('en-US')} · last ${age}s</div>`;
 }
 
-function signalHtml(S, res, price) {
-  const p = res.plan;
-  const badge = res.signal === 'LONG' ? 'badge-green' : (res.signal === 'SHORT' ? 'badge-red' : 'badge-amber');
-  const lbl = res.signal === 'LONG' ? '▲ LONG' : (res.signal === 'SHORT' ? '▼ SHORT' : '⏳ WAIT');
-  const top = res.comps.filter((c) => c.dir !== 0 && (res.signal === 'WAIT' || c.dir === (res.signal === 'LONG' ? 1 : -1))).map((c) => c.label).slice(0, 4).join(' · ');
-  const body = res.signal !== 'WAIT' ? `
-    <div class="info-note"><span class="info-ico">i</span><span>${escapeHtml(top || 'Order flow edge')} · score ${res.score}</span></div>
+const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+const OUTCOME_TXT = { SL: 'Stop loss ❌', TP1: 'TP1 ✅', TP2: 'TP2 ✅✅', EXP: 'Expired ⏱', FLIP: 'Flipped ↔' };
+const rTxt = (r) => `${r >= 0 ? '+' : ''}${Number(r).toFixed(2)}R`;
+
+function groupsStrip(groups, want) {
+  return `<div class="of-groups">${groups.map((g) => {
+    const st = g.stance === 0 ? '–' : (g.stance === want ? '✓' : '✗');
+    const cls = g.stance === 0 ? '' : (g.stance === want ? 'up' : 'down');
+    return `<span class="of-grp ${cls}"><b>${st}</b> ${escapeHtml(g.label)}</span>`;
+  }).join('')}</div>`;
+}
+
+function signalHtml(S, res, view, price, nowMs) {
+  const alertBtn = `<button type="button" class="tz-toggle-btn of-alert-btn${S.alert ? ' on' : ''}" data-of-act="alert" title="Signal lock වුණාම sound / vibrate">${S.alert ? '🔔 On' : '🔕 Off'}</button>`;
+  const title = `Live Signal · Entry / TP / SL (${escapeHtml(S.tf)})`;
+  const L = view.lock;
+  const warnList = (arr) => (arr && arr.length ? `<ul class="of-warns">${arr.map((w) => `<li>⚠ ${escapeHtml(w)}</li>`).join('')}</ul>` : '');
+  const lastBanner = (() => {
+    const c = view.lastClosed;
+    if (!c || L || nowMs - c.closedAt > 90e3) return '';
+    return `<div class="of-last ${c.r > 0 ? 'up' : (c.r < 0 ? 'down' : '')}">අන්තිම signal: ${escapeHtml(c.dir)} · ${OUTCOME_TXT[c.outcome] || c.outcome} · ${rTxt(c.r)}</div>`;
+  })();
+
+  if (L) {
+    const p = L.plan, long = L.dir === 'LONG', risk = Math.abs(p.entry - p.sl) || 1e-12;
+    const unreal = (long ? price - p.entry : p.entry - price) / risk;
+    const badge = long ? 'badge-green' : 'badge-red';
+    const gradeBadge = `<span class="badge ${L.grade === 'A' ? 'badge-green' : (L.grade === 'B' ? 'badge-blue' : 'badge-amber')}">Grade ${L.grade}</span>`;
+    const stTxt = L.status === 'tp1' ? 'TP1 hit ✓ · SL → Entry' : 'Active';
+    const chips = [
+      `<span class="of-chip">⏱ ${mmss(nowMs - L.t)} / ${mmss(L.ttlMs)}</span>`,
+      `<span class="of-chip ${unreal >= 0 ? 'up' : 'down'}">දැන් ${rTxt(unreal)}</span>`,
+      `<span class="of-chip">${escapeHtml(stTxt)}</span>`,
+      L.late ? '<span class="of-chip down">Entry එකෙන් ඈත් — chase කරන්න එපා</span>' : '',
+      L.faded ? '<span class="of-chip down">Edge එක අඩු වුණා (WAIT ' + Math.round((nowMs - L.waitSince) / 1000) + 's)</span>' : ''
+    ].join('');
+    return `<div class="card-title-row"><div class="card-title">${title}</div>${alertBtn}</div>
+    <div class="of-lock-head"><span class="badge ${badge}">${long ? '▲ LONG' : '▼ SHORT'} · LOCKED</span> ${gradeBadge}<span class="stat-sub">groups ${L.aligned}/6 එකඟ${L.against ? ' · ' + L.against + ' විරුද්ධ' : ''}</span></div>
+    <div class="of-chips">${chips}</div>
     <div class="grid-2" style="margin-top:8px;">
       <div class="stat-box-soft"><div class="stat-label">Entry Zone</div><div class="stat-val-sm">${formatPrice(p.entryLow)} – ${formatPrice(p.entryHigh)}</div><div class="stat-sub">Mid: ${formatPrice(p.entry)}</div></div>
       <div class="stat-box-soft"><div class="stat-label">Stop Loss (${p.slPct}%)</div><div class="stat-val-sm down">${formatPrice(p.sl)}</div><div class="stat-sub">${escapeHtml(p.slBasis || '')}</div></div>
       <div class="stat-box-soft"><div class="stat-label">Take Profit 1</div><div class="stat-val-sm up">${formatPrice(p.tp1)}</div><div class="stat-sub">${escapeHtml(p.tp1Basis || '')} · RR 1:${p.rr1} after fees</div></div>
       <div class="stat-box-soft"><div class="stat-label">Take Profit 2</div><div class="stat-val-sm up">${formatPrice(p.tp2)}</div><div class="stat-sub">${escapeHtml(p.tp2Basis || '')} · RR 1:${p.rr2} after fees</div></div>
     </div>
-    <div class="stat-sub" style="margin-top:6px;">Signal එක live data එක සමඟ වෙනස් වෙයි. Entry එකට පෙර price එක zone එකේ දැයි බලන්න. Fees (0.11% round trip) RR එකට ඇතුළත්.</div>`
-    : `<div class="stat-sub" style="margin-top:6px;">${escapeHtml(res.reason || 'No directional edge right now.')}</div>`;
-  return `<div class="card-title-row"><div class="card-title">Live Signal · Entry / TP / SL (${escapeHtml(S.tf)})</div><span class="badge ${badge}">${lbl}${res.signal !== 'WAIT' ? ' · ' + res.confidence + '%' : ''}</span></div>${body}`;
+    ${groupsStrip(L.groups, long ? 1 : -1)}
+    ${warnList(L.warnings)}
+    <div class="stat-sub" style="margin-top:6px;">මේ plan එක signal එක confirm වුණු මොහොතේ <b>lock</b> කළා — tick එකක් ගානේ වෙනස් වෙන්නේ නෑ. SL / TP1 touch වුණාම, විනාඩි ${Math.round(L.ttlMs / 60000)}ක් ගියාම, හෝ ප්‍රතිවිරුද්ධ signal එකක් confirm වුණාම ස්වයංක්‍රීයව වැසෙනවා. Fees (0.11% round trip) RR එකට ඇතුළත්. Grade = එකඟ වන <i>independent</i> groups ගණන (win probability නෙවෙයි).</div>`;
+  }
+
+  if (view.state === 'confirming' && view.cand) {
+    const c = view.cand;
+    return `<div class="card-title-row"><div class="card-title">${title}</div>${alertBtn}</div>
+    <div class="of-lock-head"><span class="badge badge-amber">⏱ ${c.dir} confirm වෙමින් ${Math.min(c.need, Math.floor(c.secs))}/${c.need}s</span><span class="stat-sub">grade ${escapeHtml(res.grade)} · groups ${res.aligned}/6</span></div>
+    <div class="stat-sub" style="margin-top:6px;">Signal එක තත්පර ${c.need}ක් නොසැලී තියෙන්න ඕන. ඊට කලින් ඇතුල් වෙන්න එපා — Entry / SL / TP lock වෙන්නේ confirm වුණාම.</div>${warnList(res.warnings)}${lastBanner}`;
+  }
+  return `<div class="card-title-row"><div class="card-title">${title}</div>${alertBtn}</div>
+    <div class="of-lock-head"><span class="badge badge-amber">⏳ WAIT</span></div>
+    <div class="stat-sub" style="margin-top:6px;">${escapeHtml(res.reason || 'No directional edge right now.')}</div>${lastBanner}`;
+}
+
+function trackHtml(S, view) {
+  const st = view.stats, h = S.tracker.history;
+  const head = `<div class="card-title-row"><div class="card-title">📊 Live forward-test (මේ device එකේ)</div>${h.length ? '<button type="button" class="tz-toggle-btn" data-of-act="clear-track">Clear</button>' : ''}</div>`;
+  if (!st.n) return `${head}<div class="stat-sub" style="margin-top:6px;">Lock වුණු හැම signal එකකම ප්‍රතිඵලය (SL / TP1 / TP2) live tape එකෙන්ම මෙතන සටහන් වෙනවා. "Entry එකේ ඇතුල් වුණා නම් මොකද වෙන්නේ" කියන honest ගණන. තවම signals නෑ.</div>`;
+  const g = (k) => trackStats(h, (x) => x.grade === k);
+  const gl = ['A', 'B', 'C'].map((k) => { const x = g(k); return x.n ? `<span class="of-chip">${k}: ${x.n} · ${x.avgR >= 0 ? '+' : ''}${x.avgR.toFixed(2)}R</span>` : ''; }).join('');
+  const rows = h.slice(-6).reverse().map((x) => `<div class="of-kv"><span class="of-time">${new Date(x.t).toISOString().slice(11, 16)} ${escapeHtml(String(x.pair || '').replace(/USDT$/, ''))} ${escapeHtml(x.tf || '')}</span><span class="${x.dir === 'LONG' ? 'up' : 'down'}">${escapeHtml(x.dir)} ${escapeHtml(x.grade || '')}</span><span class="of-tag ${x.r > 0 ? 'up' : (x.r < 0 ? 'down' : '')}">${OUTCOME_TXT[x.outcome] || escapeHtml(x.outcome)} · ${rTxt(x.r)}</span></div>`).join('');
+  const small = st.n < 30 ? `<div class="stat-sub" style="margin-top:6px;">⚠ Signals ${st.n}ක් පමණයි — 30ට අඩු sample එකකින් win rate එකට විශ්වාස කරන්න බෑ.</div>` : '';
+  return `${head}<div class="grid-2" style="margin-top:8px;">
+    <div class="stat-box-soft"><div class="stat-label">Signals</div><div class="stat-val-sm">${st.n}</div><div class="stat-sub">✅ ${st.wins} · ❌ ${st.losses} · ⏱ ${st.other}</div></div>
+    <div class="stat-box-soft"><div class="stat-label">Win rate (TP vs SL)</div><div class="stat-val-sm">${st.winRate == null ? '–' : (st.winRate * 100).toFixed(0) + '%'}</div><div class="stat-sub">avg ${st.avgR >= 0 ? '+' : ''}${st.avgR.toFixed(2)}R · total ${rTxt(st.sumR)}</div></div>
+  </div><div class="of-chips" style="margin-top:6px;">${gl}</div>${small}${rows}
+  <div class="stat-sub" style="margin-top:6px;">Fills Entry mid එකේ කියලා උපකල්පනය. SL සහ TP එකම මොහොතේ touch වුණොත් SL ලෙස ගණන් ගන්නවා. Slippage / funding ඇතුළත් නෑ.</div>`;
 }
 
 function metricsHtml(store, res) {
@@ -250,7 +363,7 @@ function metricsHtml(store, res) {
 
 function bookHtml(store, res) {
   const b = store.book;
-  if (!b || !res.book.ok) return `<div class="card-title-row"><div class="card-title">Order Book</div></div><div class="stat-sub">Order book එකතු කරමින්…</div>`;
+  if (!b || !res.book.ok) return `<div class="card-title-row"><div class="card-title">Order Book</div></div><div class="stat-sub">${res.book.stale ? '⚠ Order book stale — update නැහැ. Signal අක්‍රියයි.' : 'Order book එකතු කරමින්…'}</div>`;
   const rows = (levels, cls, n) => {
     const s = levels.slice(0, n), mx = Math.max(...s.map((l) => l[1]), 1e-12);
     return s.map((l) => `<div class="of-ob-row"><div class="of-ob-bar ${cls}" style="width:${Math.max(2, (l[1] / mx) * 100).toFixed(0)}%"></div><span class="of-ob-p ${cls === 'ask' ? 'down' : 'up'}">${formatPrice(l[0])}</span><span class="of-ob-s">${fmtVol(l[1])}</span></div>`).join('');
@@ -357,7 +470,7 @@ function prep(canvas, h) {
   return { ctx, w, h };
 }
 
-export function drawFootprint(canvas, { store, candles, res, price, dark }) {
+export function drawFootprint(canvas, { store, candles, res, price, dark, plan: planOverride }) {
   const g = prep(canvas, 380);
   if (!g) return null;
   const { ctx, w, h } = g;
@@ -374,7 +487,7 @@ export function drawFootprint(canvas, { store, candles, res, price, dark }) {
     slots.push({ t, bar: store.bars.get(t) || null, candle: candles.find((c) => c.time === t) || null });
   }
   const fg = dark ? '#e2e8f0' : '#0f172a', muted = '#6b7280', grid = dark ? '#263348' : '#e5e7eb';
-  const plan = res && res.plan && res.plan.signal !== 'WAIT' ? res.plan : null;
+  const plan = planOverride !== undefined ? planOverride : (res && res.plan && res.plan.signal !== 'WAIT' ? res.plan : null);
   let lo = Infinity, hi = -Infinity;
   for (const s of slots) {
     const b = s.bar || s.candle;

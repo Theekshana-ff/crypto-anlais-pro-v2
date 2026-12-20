@@ -249,11 +249,59 @@ export function flowDivergence(store, atr, tfMinutes = 5) {
   return { dir: 0, ready: true, priceChg, dPct };
 }
 
+// ---------------------------------------------------------------- data-quality gates + trend (v2.51.0)
+export const BOOK_MAX_AGE_MS = 15000;     // an order book older than this is not "live" any more
+const MAX_SPREAD_PCT = 0.15;              // wider than this = thin market, no signal
+const MIN_TRADES_1M = 12;                 // fewer prints than this in the last minute = dead market, no signal
+
+// How many prints arrived since `from`, and the price range they covered (the 500 ms tick can miss a spike, the tape cannot).
+export function rangeSince(store, from) {
+  let hi = -Infinity, lo = Infinity, n = 0;
+  for (let i = store.trades.length - 1; i >= 0; i--) {
+    const x = store.trades[i];
+    if (x.t < from) break;
+    n++; if (x.p > hi) hi = x.p; if (x.p < lo) lo = x.p;
+  }
+  return { n, hi: n ? hi : null, lo: n ? lo : null };
+}
+
+const emaLast = (vals, p) => {
+  if (!vals || vals.length < p) return null;
+  const k = 2 / (p + 1);
+  let e = vals.slice(0, p).reduce((a, b) => a + b, 0) / p;
+  for (let i = p; i < vals.length; i++) e = vals[i] * k + e * (1 - k);
+  return e;
+};
+
+// Trend of the selected timeframe from closed candles: price vs EMA21 vs EMA50 and the slope of EMA21.
+export function trendBias(candles) {
+  if (!Array.isArray(candles) || candles.length < 60) return { dir: 0, ready: false, label: 'n/a' };
+  const closes = candles.map((c) => c.close);
+  const last = closes[closes.length - 1];
+  const e21 = emaLast(closes, 21), e50 = emaLast(closes, 50), e21b = emaLast(closes.slice(0, -5), 21);
+  if (e21 == null || e50 == null || e21b == null) return { dir: 0, ready: false, label: 'n/a' };
+  let dir = 0;
+  if (last > e21 && e21 > e50 && e21 > e21b) dir = 1;
+  else if (last < e21 && e21 < e50 && e21 < e21b) dir = -1;
+  return { dir, ready: true, e21, e50, label: dir > 0 ? 'Up' : (dir < 0 ? 'Down' : 'Range') };
+}
+
+const FLOW_GROUPS = [
+  { id: 'aggr', label: 'Aggression (delta · CVD)', ids: ['delta1', 'delta5', 'div'] },
+  { id: 'spot', label: 'Spot confirm', ids: ['spot'] },
+  { id: 'book', label: 'Order book', ids: ['obi'] },
+  { id: 'hidden', label: 'Absorption · iceberg', ids: ['abs', 'ice'] },
+  { id: 'prints', label: 'Big prints · liquidations', ids: ['big', 'liq'] }
+];
+const GRADE_ORDER = { A: 0, B: 1, C: 2 };
+const capGrade = (g, cap) => (GRADE_ORDER[g] < GRADE_ORDER[cap] ? cap : g);
+
 // ---------------------------------------------------------------- signal
-export function analyzeFlow(store, { price, atr, candles = [], tfMinutes = 5, feedLive = true, recentMs = 120e3 } = {}) {
+export function analyzeFlow(store, { price, atr, candles = [], tfMinutes = 5, feedLive = true, recentMs = 120e3, bookAgeMs = 0, event = null } = {}) {
   const ref = store.lastTradeAt;
   const elapsed = store.firstTradeAt ? ref - store.firstTradeAt : 0;
-  const book = bookMetrics(store.book, price);
+  const bookStale = bookAgeMs > BOOK_MAX_AGE_MS;
+  const book = bookStale ? { ok: false, stale: true } : bookMetrics(store.book, price);
   for (const e of store.ice.evaluate(ref, Math.max(store.avgSize * 10, 0))) pushEvent(store, e);
   const profile = sessionProfile(store);
   const vwap = store.sumV > 0 ? store.sumPV / store.sumV : null;
@@ -290,9 +338,12 @@ export function analyzeFlow(store, { price, atr, candles = [], tfMinutes = 5, fe
   const supN = (d) => comps.filter((c) => c.dir === d).length;
 
   const ready = feedLive && elapsed >= 45e3 && store.nTrades >= 40 && book.ok;
+  const tape = rangeSince(store, ref - 60e3);
   let signal = 'WAIT', reason = null;
   if (!feedLive) reason = 'Live feed එක නෑ.';
-  else if (!ready) reason = `Live data එකතු කරමින් (${Math.min(45, Math.round(elapsed / 1000))}/45s, trades ${store.nTrades}/40${book.ok ? '' : ', order book නෑ'}).`;
+  else if (!ready) reason = `Live data එකතු කරමින් (${Math.min(45, Math.round(elapsed / 1000))}/45s, trades ${store.nTrades}/40${book.ok ? '' : (book.stale ? ', order book stale' : ', order book නෑ')}).`;
+  else if (book.spreadPct > MAX_SPREAD_PCT) reason = `Spread ${book.spreadPct.toFixed(3)}% ඉහළයි — market එක තුනීයි, signal නෑ.`;
+  else if (tape.n < MIN_TRADES_1M) reason = `Market එක නිසලයි (පසුගිය විනාඩියේ trades ${tape.n}). Signal නෑ.`;
   else if (score >= 2.5 && supN(1) >= 2 && sup(-1) <= sup(1) * 0.6) signal = 'LONG';
   else if (score <= -2.5 && supN(-1) >= 2 && sup(1) <= sup(-1) * 0.6) signal = 'SHORT';
   else reason = 'Order flow signals තවම එකම පැත්තකට එකඟ නෑ (score ' + score.toFixed(1) + ').';
@@ -305,7 +356,34 @@ export function analyzeFlow(store, { price, atr, candles = [], tfMinutes = 5, fe
 
   const plan = signal === 'WAIT' ? buildForecastPlan('WAIT', price, atr, null, null, null, null, false) : buildLevels(store, signal, { price, atr, candles, book, profile, vwap, recentEv });
   if (signal !== 'WAIT' && plan.signal === 'WAIT') { reason = plan.why || 'Plan එක risk rules පසු කළේ නෑ.'; signal = 'WAIT'; confidence = 50; }
-  return { ok: true, ready, reason, signal, confidence, score: Number(score.toFixed(2)), comps, plan, book, profile, vwap, d1, d5, sp5, elapsed, events: recentEv };
+
+  // Evidence groups: every group votes with its own components; the grade comes from HOW MANY INDEPENDENT groups agree (not from the raw score).
+  const trend = trendBias(candles);
+  const groups = FLOW_GROUPS.map((g) => {
+    const sum = comps.filter((c) => g.ids.includes(c.id)).reduce((s, c) => s + c.dir * c.w, 0);
+    return { id: g.id, label: g.label, stance: Math.sign(sum) };
+  });
+  groups.push({ id: 'trend', label: `Trend (${trend.label})`, stance: trend.dir });
+  const want = signal === 'LONG' ? 1 : (signal === 'SHORT' ? -1 : 0);
+  const aligned = want ? groups.filter((g) => g.stance === want).length : 0;
+  const against = want ? groups.filter((g) => g.stance === -want).length : 0;
+  const warnings = [];
+  let grade = '-';
+  if (want) {
+    const hiddenOk = groups.find((g) => g.id === 'hidden').stance === want;
+    grade = aligned >= 4 && against === 0 && plan.rr1 >= 1.2 ? 'A' : (aligned >= 3 && against <= 1 ? 'B' : 'C');
+    if (trend.dir === -want) {
+      grade = hiddenOk ? capGrade(grade, 'B') : 'C';
+      warnings.push('Trend (EMA) එකට විරුද්ධ signal එකක්. Absorption / iceberg confirm නැත්නම් skip කරන්න.');
+    }
+    if (groups.find((g) => g.id === 'spot').stance === -want) { grade = capGrade(grade, 'B'); warnings.push('Spot flow එක විරුද්ධයි (perp පමණක් එකඟයි).'); }
+    if (groups.find((g) => g.id === 'book').stance === -want) warnings.push('Order book imbalance එක විරුද්ධයි.');
+    if (!store.nSpot) warnings.push('Spot feed නෑ — spot confirm කරන්න බෑ.');
+    if (event && event.name) { grade = 'C'; warnings.push(`${event.name} ළඟයි — hasty moves / whipsaw. Size අඩු කරන්න හෝ skip කරන්න.`); }
+    confidence = Math.min(confidence, grade === 'A' ? 88 : (grade === 'B' ? 72 : 62));
+  }
+  const quality = { bookAgeS: store.book ? Math.round(bookAgeMs / 1000) : null, tradesPerMin: tape.n, spreadPct: book.ok ? book.spreadPct : null, spot: !!store.nSpot, trendReady: trend.ready };
+  return { ok: true, ready, reason, signal, confidence, grade, groups, aligned, against, warnings, quality, trend, score: Number(score.toFixed(2)), comps, plan, book, profile, vwap, d1, d5, sp5, elapsed, events: recentEv };
 }
 
 function buildLevels(store, dir, { price, atr, candles, book, profile, vwap, recentEv }) {
@@ -468,4 +546,95 @@ export function flowSteps(store, res, view, price, md) {
     state: sig === 'WAIT' ? 'neutral' : 'ok', note: sig === 'WAIT' ? `WAIT · එකඟ ${agree}/5` : `${sig} · එකඟ ${agree}/5${against ? ` · විරුද්ධ ${against}` : ''}`
   });
   return { steps, agree, against };
+}
+
+// ---------------------------------------------------------------- signal lock + live forward-test (v2.51.0)
+// The raw signal is recomputed every 500 ms, so on its own it flickers and its Entry moves with every tick. A trader cannot use that.
+// The tracker (1) confirms a signal only after it held for `confirmMs`, (2) FREEZES Entry / SL / TP at that moment,
+// (3) follows the frozen plan on the real tape (max / min price of every print, not only the last tick) until it hits SL, TP1 / TP2,
+// expires, or the opposite signal is confirmed, and (4) records the result. The result list is an honest live forward-test:
+// "if I had taken every locked signal at its Entry, what happened". Same-moment SL + TP counts as SL (the safe assumption).
+const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+export function trackStats(history, pred = null) {
+  const h = (history || []).filter((x) => x && x.outcome && (!pred || pred(x)));
+  const wins = h.filter((x) => x.outcome === 'TP1' || x.outcome === 'TP2').length;
+  const losses = h.filter((x) => x.outcome === 'SL').length;
+  const other = h.length - wins - losses;
+  const sumR = h.reduce((s, x) => s + (Number.isFinite(x.r) ? x.r : 0), 0);
+  return { n: h.length, wins, losses, other, winRate: wins + losses ? wins / (wins + losses) : null, avgR: h.length ? sumR / h.length : null, sumR };
+}
+
+export function createSignalTracker({ confirmMs = 6000, flickerMs = 2500, fadeMs = 20000, cooldownMs = 30000, maxHistory = 100, history = [], onClose = null } = {}) {
+  const T = { lock: null, cand: null, lastClosed: null, lastCloseAt: -Infinity, history: Array.isArray(history) ? history.slice(-maxHistory) : [], seq: 0 };
+
+  const close = (L, outcome, r, now) => {
+    L.status = 'closed'; L.outcome = outcome; L.r = Number.isFinite(r) ? Number(r.toFixed(2)) : 0; L.closedAt = now;
+    const rec = { id: L.id, pair: L.pair, tf: L.tf, dir: L.dir, grade: L.grade, t: L.t, closedAt: now, entry: L.plan.entry, sl: L.plan.sl, tp1: L.plan.tp1, tp2: L.plan.tp2, outcome, r: L.r, mfe: Number(L.mfe.toFixed(2)), mae: Number(L.mae.toFixed(2)) };
+    T.history.push(rec); if (T.history.length > maxHistory) T.history.shift();
+    T.lastClosed = L; T.lock = null; T.lastCloseAt = now;
+    if (onClose) { try { onClose(rec, T.history); } catch (_) { /* a storage problem never stops the tracker */ } }
+  };
+
+  const open = (res, now, price, ctx) => {
+    const p = res.plan;
+    const ttl = clampN(3 * (ctx.tfMs || 300e3), 5 * 60e3, 30 * 60e3);
+    T.lock = {
+      id: ++T.seq + '-' + now, pair: ctx.pair || '', tf: ctx.tf || '', t: now, dir: res.signal, ttlMs: ttl, status: 'active',
+      plan: { entry: p.entry, entryLow: p.entryLow, entryHigh: p.entryHigh, sl: p.sl, tp1: p.tp1, tp2: p.tp2, rr1: p.rr1, rr2: p.rr2, slPct: p.slPct, tp1Basis: p.tp1Basis, tp2Basis: p.tp2Basis, slBasis: p.slBasis },
+      grade: res.grade, aligned: res.aligned, against: res.against, confidence: res.confidence, score: res.score,
+      groups: res.groups.map((g) => ({ ...g })), warnings: (res.warnings || []).slice(), faded: false, waitSince: null, late: false, mfe: 0, mae: 0, price0: price, outcome: null, r: null
+    };
+    T.cand = null;
+  };
+
+  // price / hi / lo: last print and the extremes of every print since the previous update.
+  T.update = (res, now, { price, hi = null, lo = null, tfMs = 300e3, pair = '', tf = '' } = {}) => {
+    const hiP = Math.max(Number.isFinite(hi) ? hi : price, price), loP = Math.min(Number.isFinite(lo) ? lo : price, price);
+    const L = T.lock;
+    if (L) {
+      const long = L.dir === 'LONG', p = L.plan, risk = Math.abs(p.entry - p.sl) || 1e-12;
+      const favour = long ? (hiP - p.entry) / risk : (p.entry - loP) / risk;
+      const adverse = long ? (p.entry - loP) / risk : (hiP - p.entry) / risk;
+      L.mfe = Math.max(L.mfe, favour); L.mae = Math.max(L.mae, adverse);
+      const hitSl = long ? loP <= p.sl : hiP >= p.sl;
+      const hitTp1 = long ? hiP >= p.tp1 : loP <= p.tp1;
+      const hitTp2 = long ? hiP >= p.tp2 : loP <= p.tp2;
+      const unreal = ((long ? price - p.entry : p.entry - price) / risk);
+      if (L.status === 'active') {
+        if (hitSl) close(L, 'SL', -1, now);
+        else if (hitTp1) { if (hitTp2) close(L, 'TP2', p.rr2, now); else { L.status = 'tp1'; L.tp1At = now; } }
+        else if (now - L.t >= L.ttlMs) close(L, 'EXP', clampN(unreal, -1, p.rr1), now);
+      } else if (L.status === 'tp1') {
+        const backToEntry = long ? loP <= p.entry : hiP >= p.entry;
+        if (hitTp2) close(L, 'TP2', p.rr2, now);
+        else if (backToEntry || now - L.t >= L.ttlMs) close(L, 'TP1', p.rr1, now);
+      }
+      if (T.lock === L) {                                     // still open: fade / late flags
+        if (res.signal === L.dir) { L.waitSince = null; L.faded = false; }
+        else { if (L.waitSince == null) L.waitSince = now; if (now - L.waitSince >= fadeMs) L.faded = true; }
+        L.late = L.status === 'active' && ((long ? price - p.entryHigh : p.entryLow - price) / risk) > 0.5;
+      }
+    }
+    const sigDir = res.ready && (res.signal === 'LONG' || res.signal === 'SHORT') && res.plan && res.plan.signal !== 'WAIT' ? res.signal : null;
+    if (sigDir) { if (!T.cand || T.cand.dir !== sigDir) T.cand = { dir: sigDir, since: now, last: now }; else T.cand.last = now; }
+    else if (T.cand && now - T.cand.last > flickerMs) T.cand = null;
+    if (T.cand && sigDir === T.cand.dir && now - T.cand.since >= confirmMs) {
+      if (T.lock && T.lock.dir !== sigDir) {                  // the opposite signal held long enough: the old idea is over
+        const p = T.lock.plan, risk = Math.abs(p.entry - p.sl) || 1e-12;
+        close(T.lock, 'FLIP', clampN(((T.lock.dir === 'LONG' ? price - p.entry : p.entry - price) / risk), -1, p.rr1), now);
+        T.lastCloseAt = -Infinity;                            // a confirmed reversal may lock at once; the cooldown is for same-direction churn
+      }
+      if (!T.lock && now - T.lastCloseAt >= cooldownMs) open(res, now, price, { tfMs, pair, tf });
+    }
+    return T.view(now);
+  };
+
+  T.view = (now) => ({
+    state: T.lock ? 'locked' : (T.cand ? 'confirming' : 'idle'),
+    cand: T.cand ? { dir: T.cand.dir, secs: Math.max(0, (now - T.cand.since) / 1000), need: confirmMs / 1000 } : null,
+    lock: T.lock, lastClosed: T.lastClosed, stats: trackStats(T.history)
+  });
+  T.reset = () => { T.lock = null; T.cand = null; T.lastClosed = null; T.lastCloseAt = -Infinity; };
+  return T;
 }

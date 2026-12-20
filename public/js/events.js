@@ -20,3 +20,9 @@ export function eventNear(now = Date.now()) {
   const hit = EVENTS.find(([, at]) => Date.parse(at) - now <= 12 * HOUR && now - Date.parse(at) <= 2 * HOUR);
   return hit ? { name: hit[0], at: hit[1] } : null;
 }
+
+// The nearest listed event from 24 h before until 2 h after it, or null. The AI plan request carries it so the server can cap the grade.
+export function nextEvent(now = Date.now()) {
+  const hit = EVENTS.find(([, at]) => Date.parse(at) - now <= 24 * HOUR && now - Date.parse(at) <= 2 * HOUR);
+  return hit ? { name: hit[0], at: hit[1] } : null;
+}

@@ -953,7 +953,7 @@ function renderCurrentView() {
       const price = c.length ? c[c.length - 1].close : null;
       const confluence = enough ? analyzeConfluence(c, state.mtf, state.dataQuality) : null;
       const intelligence = enough ? runMarketIntelligence(c, state.mtf, state.dataQuality, state.newsState) : null;
-      return { pair: state.pair, tf: state.tf, context: buildAIContext({ pair: state.pair, tf: state.tf, price, isLive: state.isLive, confluence, intelligence }) };
+      return { pair: state.pair, tf: state.tf, livePrice: getCoinByPair(state.pair).price, context: buildAIContext({ pair: state.pair, tf: state.tf, price, isLive: state.isLive, confluence, intelligence }) };
     });
     return;
   }
