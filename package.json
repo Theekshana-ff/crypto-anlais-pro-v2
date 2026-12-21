@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.56.1",
-  "description": "Crypto Analyzer PRO v2.56.1: preserved engines with security hardening and regression coverage",
+  "version": "2.56.2",
+  "description": "Crypto Analyzer PRO v2.56.2: preserved engines with security hardening and regression coverage",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
