@@ -16,6 +16,9 @@ const handler = require('../api/trades-history');
     assert.equal(payload.trades[0][3], 0); assert.equal(payload.trades[1][3], 1);   // m=true -> aggressor sold
     await handler(req({ symbol: 'BTC<x>', startTime: '1', endTime: '2' }), res); assert.equal(status, 400);
     await handler(req({ symbol: 'BTCUSDT', startTime: '1', endTime: String(5 * 3600e3) }), res); assert.equal(status, 400);
+    global.fetch = async (url) => { if (/fapi\.binance\.com/.test(url)) return { ok: false, status: 451, json: async () => ({}) }; return { ok: true, json: async () => [{ a: 1, T: 1500, p: '100', q: '1', m: false }] }; };
+    await handler(req({ symbol: 'BTCUSDT', startTime: '1000', endTime: '5000' }), res);
+    assert.equal(status, 200); assert.equal(payload.source, 'binance-spot-aggTrades'); assert.equal(payload.count, 1);   // perp blocked -> spot mirror
     global.fetch = async () => ({ ok: false, status: 451, json: async () => ({}) });
     await handler(req({ symbol: 'BTCUSDT', startTime: '1000', endTime: '5000' }), res); assert.equal(status, 502);
     console.log('trades-history-api-test OK');

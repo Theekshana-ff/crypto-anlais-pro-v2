@@ -1,5 +1,5 @@
 // v2.56: history backfill for the footprint, HVN zones, liquidity heatmap (pure logic, no browser).
-import { createFlowStore, addTrade, addHistTrade, histWindow, setBook } from '../public/js/orderflow-engine.js';
+import { createFlowStore, addTrade, addHistTrade, addEstimatedBars, estSourceInterval, histWindow, setBook, sessionProfile } from '../public/js/orderflow-engine.js';
 import { buildLayout, createFpState, hvnZones } from '../public/js/footprint.js';
 import { buildLiquidity } from '../public/js/of-liquidity.js';
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
@@ -37,5 +37,25 @@ const hd = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, now: 1e12 + 90e3 
 ok(hd.ok && hd.cols >= 80 && hd.grid.length === hd.cols * hd.nRows && hd.maxV > 0, 'heatmap grid');
 ok(hd.events.length >= 1 && Math.abs(hd.events[0].price - 99.1) < 0.1 && hd.events[0].side === 'bid', 'wall eaten at price -> PRICE COLLECTS LIQUIDITY event');
 ok(buildLiquidity(createFlowStore({ tfMs: 60e3, tick: 1 }), {}).ok === false, 'no book yet -> collecting, no crash');
+// estimated footprint for ~120 older candles (klines with taker-buy volume)
+const es = createFlowStore({ tfMs: 300e3, tick: 0.5 });
+addTrade(es, { t: now, p: 100, v: 1, side: 'buy' });
+const liveBarT = Math.floor(now / 300e3) * 300e3, kl = [];
+for (let i = 1; i <= 600; i++) { const t = liveBarT - i * 60e3; kl.push([t, 100, 101 + (i % 5) * 0.2, 99 - (i % 3) * 0.2, 100.4, 10, t + 59999, 0, 0, 7]); }
+kl.reverse();
+ok(estSourceInterval(300e3) === '1m' && estSourceInterval(86400e3) === '4h', 'estimate source interval');
+const made = addEstimatedBars(es, kl);
+const eb = [...es.bars.values()].filter((b) => b.est);
+ok(made === 600 && eb.length === 120, 'estimated bars: ' + eb.length);
+ok(eb.every((b) => b.hist && Math.abs(b.buy / (b.buy + b.sell) - 0.7) < 1e-9 && b.levels.size > 2), 'est uses taker buy split, flagged hist + est');
+ok(!es.bars.get(liveBarT).est, 'live bar never replaced by an estimate');
+ok(sessionProfile(es) && sessionProfile(es).total <= 1.0001, 'estimates stay out of the session profile');
+const Le = buildLayout(createFpState(), { store: es, candles: [], price: 100, res: null }, 340);
+ok(Le.slots.filter((q) => q.bar).length >= 100, 'footprint shows 100+ columns: ' + Le.slots.filter((q) => q.bar).length);
+ok(hvnZones(es, Le).length === 0, 'no HVN from estimates');
+const lz1 = buildLiquidity(hs, { windowMs: 3600e3, price: 99.15, now: 1e12 + 90e3 });
+ok(lz1.ok === false || lz1.cols > 0, '1H window does not crash with the 30s buffer');
+const zin = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zoom: 2, now: 1e12 + 90e3 }), zout = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zoom: 0.5, now: 1e12 + 90e3 });
+ok(zin.ok && zout.ok && (zin.hi - zin.lo) < (hd.hi - hd.lo) && (zout.hi - zout.lo) > (hd.hi - hd.lo), 'zoom + narrows, zoom - widens the price range');
 if (fails) { console.log(fails + ' FAIL'); process.exit(1); }
 console.log('footprint-history-test OK (events: ' + hd.events.length + ')');
