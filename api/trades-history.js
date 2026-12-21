@@ -4,7 +4,12 @@ const globalLimits = require('../lib/global-limits');
 // Source: Binance USDT-M futures aggTrades (public, has the aggressor side). Paged forward by aggregate id inside one time budget;
 // the client keeps calling with `fromId` until `done` is true. Nothing is synthesized: if the exchange is unreachable the answer is a clean error.
 const BUDGET_MS = 7000;
-const HOSTS = ['https://fapi.binance.com'];
+// perp first (same instrument as the live Bybit perp tape), then spot mirrors that are not region-blocked (the klines API already uses them)
+const SOURCES = [
+  { name: 'binance-futures-aggTrades', url: (sym, q) => `https://fapi.binance.com/fapi/v1/aggTrades?symbol=${sym}&${q}&limit=1000` },
+  { name: 'binance-spot-aggTrades', url: (sym, q) => `https://data-api.binance.vision/api/v3/aggTrades?symbol=${sym}&${q}&limit=1000` },
+  { name: 'binance-spot-aggTrades', url: (sym, q) => `https://api.binance.com/api/v3/aggTrades?symbol=${sym}&${q}&limit=1000` }
+];
 const MAX_WINDOW_MS = 3 * 3600e3;
 
 async function getJson(url, ms) {
@@ -30,16 +35,20 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'Invalid time window (max 3h).' });
   }
   const started = Date.now();
-  const rows = [];           // compact [t, p, v, sideBit] (1 = buyer aggressor)
-  let cursor = fromId, done = false, lastId = fromId, error = null;
-  try {
-    outer:
-    for (const host of HOSTS) {
+  const preferred = String(req.query.src || '');
+  let rows = [], cursor = fromId, done = false, lastId = fromId, error = null, used = null;
+  const order = SOURCES.filter((x) => x.name === preferred).concat(SOURCES.filter((x) => x.name !== preferred || false));
+  const seen = new Set();
+  for (const src of order) {
+    const key = src.url('X', 'Y'); if (seen.has(key)) continue; seen.add(key);
+    if (Date.now() - started > BUDGET_MS - 900) break;
+    try {
       while (Date.now() - started < BUDGET_MS - 700) {
         const q = cursor === null ? `startTime=${startTime}&endTime=${Math.min(endTime, startTime + 3599e3)}` : `fromId=${cursor}`;
-        const list = await getJson(`${host}/fapi/v1/aggTrades?symbol=${symbol}&${q}&limit=1000`, Math.max(800, BUDGET_MS - (Date.now() - started)));
+        const list = await getJson(src.url(symbol, q), Math.max(800, BUDGET_MS - (Date.now() - started)));
         if (!Array.isArray(list)) throw new Error('bad response');
-        if (!list.length) { done = true; break outer; }
+        used = src.name;
+        if (!list.length) { done = true; break; }
         let reached = false;
         for (const x of list) {
           const t = Number(x.T), p = Number(x.p), v = Number(x.q);
@@ -47,14 +56,16 @@ module.exports = async function handler(req, res) {
           if (Number.isFinite(t) && p > 0 && v > 0) rows.push([t, p, v, x.m ? 0 : 1]);   // m = buyer is the maker -> the aggressor SOLD
           lastId = Number(x.a);
         }
-        if (reached || list.length < 1000) { done = true; break outer; }
+        if (reached || list.length < 1000) { done = true; break; }
         cursor = lastId + 1;
       }
-      break;
+      error = null;
+      break;                                    // this source answered: stay on it (ids differ between sources)
+    } catch (e) {
+      error = e && e.status ? `Exchange HTTP ${e.status}` : 'Exchange request failed';
+      if (rows.length || fromId !== null) break;   // never switch source in the middle of an id cursor
     }
-  } catch (e) {
-    error = e && e.status ? `Exchange HTTP ${e.status}` : 'Exchange request failed';
   }
   if (error && !rows.length) return res.status(502).json({ ok: false, error });
-  return res.status(200).json({ ok: true, symbol, trades: rows, count: rows.length, done, nextFromId: done ? null : (lastId === null ? null : lastId + 1), source: 'binance-futures-aggTrades', note: error ? 'partial: ' + error : undefined });
+  return res.status(200).json({ ok: true, symbol, trades: rows, count: rows.length, done, nextFromId: done ? null : (lastId === null ? null : lastId + 1), source: used, note: error ? 'partial: ' + error : undefined });
 };
