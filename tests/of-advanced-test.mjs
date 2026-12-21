@@ -30,3 +30,7 @@ const got = drawLiqs({ getContext: () => g }, { t0: 0, t1: 10, lo: 1, hi: 3 }, {
 assert.equal(got.length, 1);
 assert.ok(calls.includes('fill'));
 console.log('liq-overlay-test OK');
+const { buildSeries } = await import('../public/js/of-keychart.js');
+const bs = buildSeries({ bars: new Map([[60, { t: 60, open: 5, high: 6, low: 5, close: 6, buy: 1, sell: 0 }]]) }, [{ time: 60, open: 3, high: 7, low: 2, close: 4, volume: 9 }]);
+assert.deepEqual([bs.length, bs[0].o, bs[0].h, bs[0].l, bs[0].c], [1, 3, 7, 2, 6]);
+console.log('keychart-first-bar-test OK');
