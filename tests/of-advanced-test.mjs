@@ -11,3 +11,22 @@ assert.ok(a.ok && a.score > 0 && a.score <= 100);
 assert.ok(!advancedHtml(a).includes('NaN'));
 assert.equal(computeAdvanced(createFlowStore({ tfMs: 1, tick: 1 }), 1).ok, false);
 console.log('of-advanced-test OK');
+
+const { buildLiq } = await import('../public/js/of-liqheat.js');
+const h = buildLiq([[0, 100, 101, 99, 100, 10, 1, 0, 0, 5], [1, 100, 115, 99, 110, 10, 2, 0, 0, 5]]);
+assert.ok(h.bands.some((b) => b.short && b.start === 0 && b.end === 1)); // swept
+assert.ok(h.bands.every((b) => Number.isFinite(b.size) && b.p > 0));
+console.log('of-liqheat-test OK');
+const { drawLiquidity, liqsInWindow } = await import('../public/js/of-liquidity.js');
+assert.equal(liqsInWindow({ liqs: [{ t: 5, p: 2, v: 3 }, { t: 99999, p: 1, v: 1 }] }, { t0: 0, t1: 10 })[0].usd, 6);
+const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => ({ addColorStop() {} })) });
+let arcs = 0; ctx.arc = () => arcs++;
+drawLiquidity({ style: {}, getContext: () => ctx }, { ok: true, t0: 0, t1: 10, windowMs: 10, lo: 1, hi: 3, cols: 2, nRows: 2, grid: new Float32Array(4), maxV: 1, mids: [2, 2], cw: [0, 1], times: [0, 10], events: [], bigs: [], step: 1 }, { price: 2, store: { liqs: [{ t: 5, p: 2, v: 3, longLiquidated: true }] } });
+assert.ok(arcs >= 1);
+console.log('liq-bubble-test OK');
+const { drawLiqs } = await import('../public/js/of-liquidity.js');
+const calls = [], g = new Proxy({}, { get: (_, k) => () => calls.push(k), set: () => true });
+const got = drawLiqs({ getContext: () => g }, { t0: 0, t1: 10, lo: 1, hi: 3 }, { plotL: 0, plotR: 10, plotT: 0, plotB: 10 }, [{ t: 5, p: 2, v: 1, longLiquidated: true }, { t: 50, p: 2, v: 1 }]);
+assert.equal(got.length, 1);
+assert.ok(calls.includes('fill'));
+console.log('liq-overlay-test OK');
