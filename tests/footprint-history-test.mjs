@@ -57,5 +57,15 @@ const lz1 = buildLiquidity(hs, { windowMs: 3600e3, price: 99.15, now: 1e12 + 90e
 ok(lz1.ok === false || lz1.cols > 0, '1H window does not crash with the 30s buffer');
 const zin = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zoom: 2, now: 1e12 + 90e3 }), zout = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zoom: 0.5, now: 1e12 + 90e3 });
 ok(zin.ok && zout.ok && (zin.hi - zin.lo) < (hd.hi - hd.lo) && (zout.hi - zout.lo) > (hd.hi - hd.lo), 'zoom + narrows, zoom - widens the price range');
+// v2.56.2 heatmap: fits the data that exists, separate time / price zoom, pan
+const yg = buildLiquidity(hs, { windowMs: 86400e3, price: 99.15, now: 1e12 + 90e3 });
+ok(yg.ok && yg.viewMs < 120e3, '1D button on a young session fits the data (view ' + (yg.viewMs / 1000) + 's), not 24h squeezed');
+const tz = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zt: 2, now: 1e12 + 90e3 }), pz = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zp: 2, now: 1e12 + 90e3 });
+const base = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, now: 1e12 + 90e3 });
+ok(tz.viewMs < base.viewMs * 0.6 && Math.abs((tz.hi - tz.lo) - (base.hi - base.lo)) < 1e-9, 'time zoom only changes the time span');
+ok(pz.viewMs === base.viewMs && (pz.hi - pz.lo) < (base.hi - base.lo) * 0.6, 'price zoom only changes the price span');
+const pan = buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zt: 3, panT: 20e3, panP: 0.1, now: 1e12 + 90e3 });
+ok(pan.ok && pan.t1 < base.t1 && !pan.atLive && pan.lo > buildLiquidity(hs, { windowMs: 600e3, price: 99.15, zt: 3, now: 1e12 + 90e3 }).lo, 'pan back in time and up in price');
+ok(base.times.every((t, i, a) => !i || t >= a[i - 1]) && base.cw.every((c) => c >= 0 && c < base.cols), 'columns inside the grid');
 if (fails) { console.log(fails + ' FAIL'); process.exit(1); }
 console.log('footprint-history-test OK (events: ' + hd.events.length + ')');
