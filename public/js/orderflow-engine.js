@@ -137,7 +137,9 @@ function trim(arr, from) {
 
 // tr = { t (ms), p (price), v (base size), side: 'buy' | 'sell' (the aggressor) }
 export function addTrade(store, tr) {
-  if (!tr || !(tr.p > 0) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return;
+  // Reject malformed exchange payloads before they can poison timestamps, candle keys, VWAP or detectors.
+  if (!tr || !Number.isFinite(tr.t) || tr.t <= 0 || !Number.isFinite(tr.p) || !(tr.p > 0) ||
+      !Number.isFinite(tr.v) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return false;
   store.nTrades++;
   store.liveFirstT = Math.min(store.liveFirstT || Infinity, tr.t);
   if (!store.firstTradeAt) store.firstTradeAt = tr.t;
@@ -164,12 +166,29 @@ export function addTrade(store, tr) {
   }
   for (const e of store.abs.onTrade(tr)) pushEvent(store, e);
   store.ice.onTrade(tr, store.book);
+  return true;
+}
+
+// Merge REST-fetched older prints without disturbing live state: detectors are not fed, tape stays time-ordered, bar closes stay live.
+export function seedTrades(store, list) {
+  const { abs, ice } = store;
+  const live = new Map([...store.bars].map(([k, b]) => [k, b.close]));
+  store.abs = { onTrade: () => [] }; store.ice = { onTrade: () => {} };
+  let n = 0;
+  for (const tr of [...list].sort((a, b) => a.t - b.t)) if (addTrade(store, tr)) n++;
+  store.abs = abs; store.ice = ice;
+  for (const [k, close] of live) { const b = store.bars.get(k); if (b) b.close = close; }
+  store.trades.sort((a, b) => a.t - b.t);
+  store.bigPrints.sort((a, b) => a.t - b.t);
+  if (store.trades.length) store.firstTradeAt = store.trades[0].t;
+  return n;
 }
 
 // v2.56: history trades (real executed trades fetched for candles that closed before the page opened). They only fill footprint bars:
 // no detectors, no signal inputs, no live tape - so the live signal logic is untouched.
 export function addHistTrade(store, tr) {
-  if (!tr || !(tr.p > 0) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return false;
+  if (!tr || !Number.isFinite(tr.t) || tr.t <= 0 || !Number.isFinite(tr.p) || !(tr.p > 0) ||
+      !Number.isFinite(tr.v) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return false;
   const open = Math.floor(tr.t / store.tfMs) * store.tfMs;
   let bar = store.bars.get(open);
   const liveFirst = store.liveFirstT || Infinity;
@@ -238,17 +257,21 @@ export function addEstimatedBars(store, klines, { maxRows = 160 } = {}) {
 }
 
 export function addSpotTrade(store, tr) {
-  if (!tr || !(tr.p > 0) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return;
+  if (!tr || !Number.isFinite(tr.t) || tr.t <= 0 || !Number.isFinite(tr.p) || !(tr.p > 0) ||
+      !Number.isFinite(tr.v) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return false;
   store.nSpot++; store.lastSpotAt = Math.max(store.lastSpotAt, tr.t);
   store.spot.push(tr);
   trim(store.spot, store.lastSpotAt - MAX_TRADE_AGE);
+  return true;
 }
 
 // l = { t, p, v, longLiquidated: boolean }
 export function addLiquidation(store, l) {
-  if (!l || !(l.p > 0) || !(l.v > 0)) return;
+  if (!l || !Number.isFinite(l.t) || l.t <= 0 || !Number.isFinite(l.p) || !(l.p > 0) ||
+      !Number.isFinite(l.v) || !(l.v > 0) || typeof l.longLiquidated !== 'boolean') return false;
   store.liqs.push(l);
   if (store.liqs.length > 200) store.liqs.shift();
+  return true;
 }
 
 // book = { bids: [[price, size]...] best first, asks: [[price, size]...] best first }

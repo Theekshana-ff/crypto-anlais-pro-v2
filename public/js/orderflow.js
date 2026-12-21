@@ -1,8 +1,9 @@
 // Live Order Flow page (CryptoAnlais Pro): Bybit WebSocket feed -> footprint, Delta/CVD, book imbalance, big prints, signal + Entry / SL / TP.
+import { computeAdvanced, advancedHtml } from './of-advanced.js';
 import { formatPrice, escapeHtml, coinLogoHtml, bybitPerpFor } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
-  OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, addHistTrade, histWindow, addEstimatedBars, estSourceInterval, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
+  OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, seedTrades, addHistTrade, histWindow, addEstimatedBars, estSourceInterval, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
   liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics, detectExhaustion
 } from './orderflow-engine.js';
 import { mountFootprint, createFpState } from './footprint.js';
@@ -63,18 +64,18 @@ export function renderOrderFlowShell({ coin, ofTf, isLive, isStale }) {
 
 // ---------------------------------------------------------------- WebSocket helper (auto reconnect, ping, re-subscribe)
 function openFeed(url, topics, onMsg, onState) {
-  let ws = null, stopped = false, attempt = 0, pingT = null, retryT = null;
+  let ws = null, seen = 0, stopped = false, attempt = 0, pingT = null, retryT = null;
   const clear = () => { clearInterval(pingT); pingT = null; };
   const connect = () => {
     if (stopped || typeof WebSocket === 'undefined') return;
     onState('connecting');
     try { ws = new WebSocket(url); } catch (_) { schedule(); return; }
     ws.onopen = () => {
-      attempt = 0; onState('open');
+      attempt = 0; seen = Date.now(); onState('open');
       try { ws.send(JSON.stringify({ op: 'subscribe', args: topics })); } catch (_) { /* reconnect handles it */ }
-      clear(); pingT = setInterval(() => { try { ws.send(JSON.stringify({ op: 'ping' })); } catch (_) { /* closed */ } }, 20000);
+      clear(); pingT = setInterval(() => { if (Date.now() - seen > 45000) { try { ws.close(); } catch (_) { /* closed */ } return; } try { ws.send(JSON.stringify({ op: 'ping' })); } catch (_) { /* closed */ } }, 20000);
     };
-    ws.onmessage = (ev) => { let m = null; try { m = JSON.parse(ev.data); } catch (_) { return; } if (m) onMsg(m); };
+    ws.onmessage = (ev) => { seen = Date.now(); let m = null; try { m = JSON.parse(ev.data); } catch (_) { return; } if (m) onMsg(m); };
     ws.onerror = () => { onState('error'); };
     ws.onclose = () => { clear(); if (!stopped) { onState('closed'); schedule(); } };
   };
@@ -177,7 +178,7 @@ function createSession(pair, tf, seedCandles) {
     .then(j => {
       if (!j.ok || !Array.isArray(j.trades)) throw new Error(j.error || 'Invalid trade response');
       // Keep a small overlap buffer out to avoid duplicating prints received by the live socket.
-      for (const tr of j.trades) if (tr.t < historyRequestedAt - 2500) addTrade(store, tr);
+      seedTrades(store, j.trades.filter(tr => tr.t < historyRequestedAt - 2500));
       store.historicalTradeMeta = { source:'Bybit public recent executed trades', count:j.trades.filter(tr=>tr.t < historyRequestedAt - 2500).length,
         completeHistoricalArchive:false, coverage:j.coverage, note:j.note, fetchedAt:Date.now() };
       S.historicalLoading = false; S.last = {}; if (S.tick) S.tick();
@@ -243,6 +244,7 @@ function createSession(pair, tf, seedCandles) {
       <div id="of-status"></div>
       <section class="chart-card of-card kc-card" id="of-kc-card"></section>
       <section class="card" id="of-signal"></section>
+      <section class="card" id="of-adv"></section>
       <section class="chart-card of-card" id="of-fp-card"></section>
       <section class="chart-card of-card" id="of-lq-card"></section>
       <section class="chart-card of-card">
@@ -275,7 +277,7 @@ function createSession(pair, tf, seedCandles) {
       <section class="card" id="of-tape"></section>
       <section class="card" id="of-checks"></section>
       <section class="card of-new" id="of-steps"></section>`;
-    S.dom = { status: root.querySelector('#of-status'), kcCard: root.querySelector('#of-kc-card'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), lqCard: root.querySelector('#of-lq-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
+    S.dom = { adv: root.querySelector('#of-adv'), status: root.querySelector('#of-status'), kcCard: root.querySelector('#of-kc-card'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), lqCard: root.querySelector('#of-lq-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
     try { S.kc = mountKeyChart(S.dom.kcCard, S.kcState); } catch (e) { S.kc = null; if (typeof console !== 'undefined') console.warn('key chart mount', e); }
     try { S.fp = mountFootprint(S.dom.fpCard, S.fpState); } catch (e) { S.fp = null; if (typeof console !== 'undefined') console.warn('footprint mount', e); }
     try { S.lq = mountLiquidity(S.dom.lqCard, S.lqState); } catch (e) { S.lq = null; if (typeof console !== 'undefined') console.warn('liquidity mount', e); }
@@ -318,6 +320,7 @@ function createSession(pair, tf, seedCandles) {
       if (view0.lock && view0.lock.id !== S.lockId) { S.lockId = view0.lock.id; if (S.alert) beep(S); }
       const set = (el, html, k) => { if (el && S.last[k] !== html) { S.last[k] = html; el.innerHTML = html; } };
       set(S.dom.status, statusHtml(S, res), 'status');
+      set(S.dom.adv, advancedHtml(computeAdvanced(store, price, nowMs)), 'adv');
       set(S.dom.signal, signalHtml(S, res, view0, price, nowMs), 'signal');
       set(S.dom.track, trackHtml(S, view0), 'track');
       const view = liveCandleView(store, price, 9);
