@@ -131,7 +131,8 @@ export function mountLiqHeat(el, pair, st) {
   });
   for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, (e) => pts.delete(e.pointerId));
   cv.addEventListener('wheel', (e) => { e.preventDefault(); const f = e.deltaY < 0 ? 1.15 : 0.87; zoom(f, f); draw(); }, { passive: false });
-  document.addEventListener('fullscreenchange', () => { if (cv.isConnected) draw(); });
+  const onFs = () => { if (cv.isConnected) draw(); };
+  document.addEventListener('fullscreenchange', onFs);
   sync(); load();
   const timer = setInterval(() => { if (!cv.isConnected) clearInterval(timer); else if (!document.hidden) load(); }, 15000);
   // tick the forming candle with the live trade price every second
@@ -148,5 +149,5 @@ export function mountLiqHeat(el, pair, st) {
     for (const b of data.bands) if (b.end === null && (b.short ? p >= b.p : p <= b.p)) b.end = data.k.length;
     levels(); draw();
   }, 1000);
-  return () => { clearInterval(timer); clearInterval(tick); };
+  return () => { clearInterval(timer); clearInterval(tick); document.removeEventListener('fullscreenchange', onFs); };
 }

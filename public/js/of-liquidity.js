@@ -250,8 +250,8 @@ export function mountLiquidity(host, st) {
   if (!host) return null;
   host.innerHTML = `
     <div class="card-title-row"><div class="card-title">Price Collects Liquidity · Heatmap</div><span class="stat-sub" id="of-lq-sub"></span></div>
-    <div class="fp-bar fp-bar-inline">${WINDOWS.map(([, l], i) => `<button class="fp-btn ${st.win === i ? 'on' : ''}" data-lq="${i}">${l}</button>`).join('')}
-      <button class="fp-btn" data-lqz="out" aria-label="Zoom out">−</button><button class="fp-btn" data-lqz="in" aria-label="Zoom in">+</button><button class="fp-btn" data-lqz="auto">Auto</button><button class="fp-btn" data-lqlock>✋ Chart</button><button class="fp-btn" data-lqfull aria-label="Full screen">⛶</button></div>
+    <div class="fp-bar fp-bar-inline">${WINDOWS.map(([, l], i) => `<button type="button" class="fp-btn ${st.win === i ? 'on' : ''}" data-lq="${i}" aria-pressed="${st.win === i ? 'true' : 'false'}">${l}</button>`).join('')}
+      <button type="button" class="fp-btn" data-lqz="out" aria-label="Zoom out">−</button><button type="button" class="fp-btn" data-lqz="in" aria-label="Zoom in">+</button><button type="button" class="fp-btn" data-lqz="auto">Auto</button><button type="button" class="fp-btn" data-lqlock aria-pressed="true">✋ Chart</button><button type="button" class="fp-btn" data-lqfull aria-label="Full screen">⛶</button></div>
     <div class="of-canvas-wrap"><canvas class="of-canvas lq-canvas"></canvas></div>
     <div class="fp-info lq-info"></div>
     <div class="stat-sub lq-liqs"></div>
@@ -288,23 +288,42 @@ export function mountLiquidity(host, st) {
   // one finger: price (up/down) and time (sideways). two fingers: pinch zoom. "Page" mode gives vertical scrolling back.
   let locked = true;
   const pts = new Map();
+  let resizeObserver = null;
+  const redrawOnResize = () => { if (st.lastD) api.draw(st.lastD); };
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => redrawOnResize());
+    resizeObserver.observe(host);
+  } else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', redrawOnResize);
+  }
   if (canvas && canvas.addEventListener) {
     canvas.style.touchAction = 'none';
-    canvas.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!locked) return;
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* browser may already own the pointer */ }
+    });
     for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, (e) => pts.delete(e.pointerId));
     canvas.addEventListener('pointermove', (e) => {
+      if (!locked) return;
       const old = pts.get(e.pointerId); if (!old) return;
-      const now = [e.clientX, e.clientY], other = [...pts].find(([id]) => id !== e.pointerId)?.[1];
+      const now = [e.clientX, e.clientY], otherEntry = [...pts].find(([id]) => id !== e.pointerId), other = otherEntry?.[1];
       pts.set(e.pointerId, now);
       if (other) {
-        const dist = (p) => Math.max(30, Math.hypot(p[0] - other[0], p[1] - other[1]));
-        st.zoom = Math.min(ZMAX, Math.max(ZMIN, st.zoom * dist(now) / dist(old)));
+        // Pinch distance controls price/time zoom; moving the midpoint pans the viewed region.
+        const beforeDist = Math.max(24, Math.hypot(old[0] - other[0], old[1] - other[1]));
+        const afterDist = Math.max(24, Math.hypot(now[0] - other[0], now[1] - other[1]));
+        st.zoom = Math.min(ZMAX, Math.max(ZMIN, st.zoom * afterDist / beforeDist));
+        const midDx = (now[0] - old[0]) * 0.5;
+        const midDy = (now[1] - old[1]) * 0.5;
+        st.panMs = Math.max(0, (st.panMs || 0) + midDx / Math.max(1, canvas.clientWidth) * WINDOWS[st.win][0]);
+        st.panY = (st.panY || 0) + midDy / Math.max(1, canvas.clientHeight);
       } else {
-        st.panY = (st.panY || 0) + (now[1] - old[1]) / canvas.clientHeight;
-        st.panMs = Math.max(0, (st.panMs || 0) + (now[0] - old[0]) / canvas.clientWidth * WINDOWS[st.win][0]);
-        const heat = (WINDOWS[st.win][0] <= 1200e3 ? st.lastD?.store.heat : st.lastD?.store.heatSlow) || [];
-        st.panMs = Math.min(st.panMs, heat.length > 3 ? heat[heat.length - 1].t - heat[3].t : 0);   // never scroll past the recorded data
+        st.panY = (st.panY || 0) + (now[1] - old[1]) / Math.max(1, canvas.clientHeight);
+        st.panMs = Math.max(0, (st.panMs || 0) + (now[0] - old[0]) / Math.max(1, canvas.clientWidth) * WINDOWS[st.win][0]);
       }
+      const heat = (WINDOWS[st.win][0] <= 1200e3 ? st.lastD?.store.heat : st.lastD?.store.heatSlow) || [];
+      st.panMs = Math.min(st.panMs, heat.length > 3 ? heat[heat.length - 1].t - heat[3].t : 0);
       redraw();
     });
   }
@@ -339,19 +358,58 @@ export function mountLiquidity(host, st) {
     if (info && info.__t !== txt) { info.__t = txt; info.textContent = txt; }
     return data;
   };
+  const syncWindowButtons = () => {
+    if (typeof host.querySelectorAll !== 'function') return;
+    host.querySelectorAll('[data-lq]').forEach((x) => {
+      const active = Number(x.dataset.lq) === st.win;
+      x.classList.toggle('on', active);
+      x.setAttribute('aria-pressed', String(active));
+    });
+  };
+  // Capture timeframe clicks before page-level handlers. Explicit button types also
+  // prevent accidental form submission/reload when this chart is embedded in a form.
   host.addEventListener('click', (e) => {
-    const full = e.target?.closest?.('[data-lqfull]'), lock = e.target?.closest?.('[data-lqlock]');
-    if (full) { if (document.fullscreenElement) document.exitFullscreen(); else host.requestFullscreen?.(); host.style.overflow = 'auto'; return; }
-    if (lock) { locked = !locked; lock.textContent = locked ? '✋ Chart' : '↕ Page'; canvas.style.touchAction = locked ? 'none' : 'pan-y'; return; }
-    const z = e.target && e.target.closest ? e.target.closest('[data-lqz]') : null;
-    const b = e.target && e.target.closest ? e.target.closest('[data-lq]') : null;
-    if (!b && !z) return;
-    if (z) st.zoom = z.dataset.lqz === 'in' ? Math.min(ZMAX, +(st.zoom * 1.4).toFixed(3)) : (z.dataset.lqz === 'out' ? Math.max(ZMIN, +(st.zoom / 1.4).toFixed(3)) : 1);
+    const target = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!target || !host.contains(target)) return;
+    const full = target.matches('[data-lqfull]');
+    const lock = target.matches('[data-lqlock]');
+    const z = target.matches('[data-lqz]') ? target : null;
+    const b = target.matches('[data-lq]') ? target : null;
+    if (!full && !lock && !z && !b) return;
+    e.preventDefault();
+    if (full) {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (host.requestFullscreen) host.requestFullscreen();
+      host.style.overflow = 'auto';
+      return;
+    }
+    if (lock) {
+      locked = !locked; pts.clear();
+      lock.textContent = locked ? '✋ Chart' : '↕ Page';
+      canvas.style.touchAction = locked ? 'none' : 'pan-y';
+      lock.setAttribute('aria-pressed', String(locked));
+      return;
+    }
+    if (b) {
+      const nextWin = Number.parseInt(b.dataset.lq, 10);
+      if (Number.isInteger(nextWin) && nextWin >= 0 && nextWin < WINDOWS.length) {
+        st.win = nextWin;
+        st.panY = 0; st.panMs = 0; st.zoom = 1;
+        syncWindowButtons();
+      }
+    }
+    if (z) st.zoom = z.dataset.lqz === 'in'
+      ? Math.min(ZMAX, +(st.zoom * 1.4).toFixed(3))
+      : (z.dataset.lqz === 'out' ? Math.max(ZMIN, +(st.zoom / 1.4).toFixed(3)) : 1);
     if (!z || z.dataset.lqz === 'auto') { st.panY = 0; st.panMs = 0; }
-    else st.win = Number(b.dataset.lq) || 0;
-    host.querySelectorAll('[data-lq]').forEach((x) => x.classList.toggle('on', Number(x.dataset.lq) === st.win));
     if (st.lastD) api.draw(st.lastD);
-  });
+  }, true);
+  syncWindowButtons();
   const drawOrig = api.draw; api.draw = (d) => { st.lastD = d; return drawOrig(d); };
+  api.destroy = () => {
+    pts.clear();
+    if (resizeObserver) resizeObserver.disconnect();
+    else if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('resize', redrawOnResize);
+  };
   return api;
 }

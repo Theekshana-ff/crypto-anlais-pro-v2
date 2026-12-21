@@ -73,7 +73,10 @@ function openFeed(url, topics, onMsg, onState) {
     try { ws = new WebSocket(url); } catch (_) { schedule(); return; }
     ws.onopen = () => {
       attempt = 0; seen = Date.now(); onState('open');
-      try { ws.send(JSON.stringify({ op: 'subscribe', args: topics })); } catch (_) { /* reconnect handles it */ }
+      // trades + book go in the first message; each liquidation topic is sent alone (a rejected optional topic must not cancel the rest)
+      const isOptional = (t) => /^(allLiquidation|liquidation)\./.test(t);
+      const groups = [topics.filter((t) => !isOptional(t)), ...topics.filter(isOptional).map((t) => [t])].filter((g) => g.length);
+      for (const g of groups) { try { ws.send(JSON.stringify({ op: 'subscribe', args: g })); } catch (_) { /* reconnect handles it */ } }
       clear(); pingT = setInterval(() => { if (Date.now() - seen > 45000) { try { ws.close(); } catch (_) { /* closed */ } return; } try { ws.send(JSON.stringify({ op: 'ping' })); } catch (_) { /* closed */ } }, 20000);
     };
     ws.onmessage = (ev) => { seen = Date.now(); let m = null; try { m = JSON.parse(ev.data); } catch (_) { return; } if (m) onMsg(m); };
@@ -92,7 +95,7 @@ const LS_ALERT = 'ca_of_alert';
 function loadTrack() {
   try {
     const j = JSON.parse(localStorage.getItem(LS_TRACK) || '[]');
-    return Array.isArray(j) ? j.filter((x) => x && typeof x.outcome === 'string' && Number.isFinite(x.r)).slice(-100) : [];
+    return Array.isArray(j) ? j.filter((x) => x && typeof x.outcome === 'string' && Number.isFinite(x.r) && Number.isFinite(x.t)).slice(-100) : [];
   } catch (_) { return []; }
 }
 function saveTrack(h) { try { localStorage.setItem(LS_TRACK, JSON.stringify(h.slice(-100))); } catch (_) { /* storage blocked */ } }
@@ -101,6 +104,7 @@ function beep(S) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) {
       S.ac = S.ac || new AC();
+      if (S.ac.state === 'suspended' && S.ac.resume) { try { S.ac.resume(); } catch (_) { /* needs a tap first */ } }
       const o = S.ac.createOscillator(), g = S.ac.createGain();
       o.connect(g); g.connect(S.ac.destination); o.frequency.value = 880; g.gain.value = 0.08; o.start(); o.stop(S.ac.currentTime + 0.18);
     }
@@ -282,7 +286,7 @@ function createSession(pair, tf, seedCandles) {
       <section class="card" id="of-tape"></section>
       <section class="card" id="of-checks"></section>
       <section class="card of-new" id="of-steps"></section>`;
-    S.stopHeat?.(); S.heatState = S.heatState || {};
+    S.stopHeat?.(); S.lq?.destroy?.(); S.heatState = S.heatState || {};
     const heatEl = root.querySelector('#of-liqheat');
     if (heatEl?.addEventListener) { try { S.stopHeat = mountLiqHeat(heatEl, S.pair, S.heatState); } catch (e) { console.warn('liq heatmap mount', e); } }
     S.dom = { adv: root.querySelector('#of-adv'), status: root.querySelector('#of-status'), kcCard: root.querySelector('#of-kc-card'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), lqCard: root.querySelector('#of-lq-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
@@ -349,16 +353,17 @@ function createSession(pair, tf, seedCandles) {
         if (L) { const risk = Math.abs(L.plan.entry - L.plan.sl) || 1e-12; openR = (L.dir === 'LONG' ? price - L.plan.entry : L.plan.entry - price) / risk; }
         S.kc.draw({ store, candles: S.candles, res, price, atr, dark, pair: S.pair, tf: S.tf, plan: L ? { ...L.plan, signal: L.dir } : null, pnl: { inst: S.pair.replace(/USDT$/, ''), side: L ? L.dir : null, openR, closedR: st0 && st0.n ? st0.sumR : null, n: st0 ? st0.n : 0 } });
       }
-      if (S.fp) S.fp.draw({ store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
-      if (S.heatState) S.heatState.live = price;
-      if (S.lq) S.lq.draw({ pair: S.pair, store, price, dark });
-      if (S.fp && S.fp.el.sub) {
-        const realN = [...store.bars.values()].filter((b) => b.hist && !b.est).length, estN = [...store.bars.values()].filter((b) => b.est).length;
+      let fpExtra = '';
+      {
+        let realN = 0;
+        for (const b of store.bars.values()) if (b.hist && !b.est) realN++;
         const hs = { loading: ' · history loading…', error: ` · history ✗ (${S.histError || ''})`, empty: ' · history ✗ (no trades)', ok: '' }[S.histState] || '';
         const es = S.estState === 'loading' ? ' · est loading…' : (S.estState === 'error' ? ' · est ✗' : '');
-        S.fp.el.sub.textContent += `${hs}${realN ? ` · real hist ${realN}` : ''}${es}${S.histSource ? ' · ' + S.histSource.replace('binance-', '').replace('-aggTrades', '') : ''}`;
-        void estN;
+        fpExtra = `${hs}${realN ? ` · real hist ${realN}` : ''}${es}${S.histSource ? ' · ' + S.histSource.replace('binance-', '').replace('-aggTrades', '') : ''}`;
       }
+      if (S.fp) S.fp.draw({ store, candles: S.candles, res, price, dark, subExtra: fpExtra, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
+      if (S.heatState) S.heatState.live = price;
+      if (S.lq) S.lq.draw({ pair: S.pair, store, price, dark });
       drawCvd(S.dom.cvd, { store, price, dark });
       const bm = bookMetrics(store.book, price);
       if (bm.ok && nowMs - S.obiAt >= 1000) { S.obiAt = nowMs; S.obiHist.push({ t: nowMs, obi: bm.obi }); if (S.obiHist.length > 300) S.obiHist.shift(); }
@@ -374,7 +379,7 @@ function createSession(pair, tf, seedCandles) {
     } catch (e) { if (typeof console !== 'undefined') console.warn('order flow tick', e); }
   };
   S.timer = setInterval(S.tick, 500);
-  S.stop = () => { S.stopped = true; clearInterval(S.timer); S.stopHeat?.(); for (const f of S.feeds) f.close(); S.root = null; };
+  S.stop = () => { S.stopped = true; clearInterval(S.timer); S.stopHeat?.(); S.lq?.destroy?.(); for (const f of S.feeds) f.close(); S.root = null; };
   return S;
 }
 
@@ -460,7 +465,7 @@ function trackHtml(S, view) {
   if (!st.n) return `${head}<div class="stat-sub" style="margin-top:6px;">Lock වුණු හැම signal එකකම ප්‍රතිඵලය (SL / TP1 / TP2) live tape එකෙන්ම මෙතන සටහන් වෙනවා. "Entry එකේ ඇතුල් වුණා නම් මොකද වෙන්නේ" කියන honest ගණන. තවම signals නෑ.</div>`;
   const g = (k) => trackStats(h, (x) => x.grade === k);
   const gl = ['A', 'B', 'C'].map((k) => { const x = g(k); return x.n ? `<span class="of-chip">${k}: ${x.n} · ${x.avgR >= 0 ? '+' : ''}${x.avgR.toFixed(2)}R</span>` : ''; }).join('');
-  const rows = h.slice(-6).reverse().map((x) => `<div class="of-kv"><span class="of-time">${new Date(x.t).toISOString().slice(11, 16)} ${escapeHtml(String(x.pair || '').replace(/USDT$/, ''))} ${escapeHtml(x.tf || '')}</span><span class="${x.dir === 'LONG' ? 'up' : 'down'}">${escapeHtml(x.dir)} ${escapeHtml(x.grade || '')}</span><span class="of-tag ${x.r > 0 ? 'up' : (x.r < 0 ? 'down' : '')}">${OUTCOME_TXT[x.outcome] || escapeHtml(x.outcome)} · ${rTxt(x.r)}</span></div>`).join('');
+  const rows = h.slice(-6).reverse().map((x) => `<div class="of-kv"><span class="of-time">${Number.isFinite(x.t) ? new Date(x.t).toISOString().slice(11, 16) : '--:--'} ${escapeHtml(String(x.pair || '').replace(/USDT$/, ''))} ${escapeHtml(x.tf || '')}</span><span class="${x.dir === 'LONG' ? 'up' : 'down'}">${escapeHtml(x.dir)} ${escapeHtml(x.grade || '')}</span><span class="of-tag ${x.r > 0 ? 'up' : (x.r < 0 ? 'down' : '')}">${OUTCOME_TXT[x.outcome] || escapeHtml(x.outcome)} · ${rTxt(x.r)}</span></div>`).join('');
   const small = st.n < 30 ? `<div class="stat-sub" style="margin-top:6px;">⚠ Signals ${st.n}ක් පමණයි — 30ට අඩු sample එකකින් win rate එකට විශ්වාස කරන්න බෑ.</div>` : '';
   return `${head}<div class="grid-2" style="margin-top:8px;">
     <div class="stat-box-soft"><div class="stat-label">Signals</div><div class="stat-val-sm">${st.n}</div><div class="stat-sub">✅ ${st.wins} · ❌ ${st.losses} · ⏱ ${st.other}</div></div>

@@ -1,6 +1,7 @@
 import { killZoneList, kzLabel } from './datetime.js';
 import { onlineBadgeHtml } from './online.js';
 import { formatHeaderDateTime } from './datetime.js';
+
 export { formatHeaderDateTime };
 import { eventWarning } from './events.js';
 import { MTF_TIMEFRAMES, MTF_WEIGHTS, MTF_METHODS, MTF_METHOD_IDS, MTF_THEORY_IDS, MTF_MIN_TFS, MTF_MIN_COVERAGE, MTF_ALL_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, MTF_PRESETS, summarizeMTF, biasStrength, weightOf, buildMarketSummary, presetLabel, sameTfs, tfMinutes as tfMinutesOf, PLAN_METHODS } from './mtf.js';
@@ -25,6 +26,9 @@ function pageChartControls() {
       </div>`;
 }
 
+
+// localStorage can throw (blocked storage / private mode): never let it break rendering
+function safeLsGet(key) { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(key)) || ''; } catch (_) { return ''; } }
 
 export const SITE_NAME = 'CryptoAnlais';
 
@@ -405,16 +409,16 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
       <div class="calc-grid">
         <div class="calc-field">
           <label>Bot Token</label>
-          <input id="tg-token" type="password" class="calc-input" placeholder="123456:ABC-DEF..." value="${escapeHtml((typeof localStorage !== 'undefined' && localStorage.getItem('ca_tg_token')) || '')}" />
+          <input id="tg-token" type="password" class="calc-input" placeholder="123456:ABC-DEF..." value="${escapeHtml(safeLsGet('ca_tg_token'))}" />
         </div>
         <div class="calc-field">
           <label>Chat ID</label>
-          <input id="tg-chat" type="text" class="calc-input" placeholder="e.g. 987654321" value="${escapeHtml((typeof localStorage !== 'undefined' && localStorage.getItem('ca_tg_chat')) || '')}" />
+          <input id="tg-chat" type="text" class="calc-input" placeholder="e.g. 987654321" value="${escapeHtml(safeLsGet('ca_tg_chat'))}" />
         </div>
       </div>
       <div class="calc-field">
         <label>Alert Key (only for server credentials; saved as you type)</label>
-        <input id="tg-key" type="password" class="calc-input" value="${escapeHtml((typeof localStorage !== 'undefined' && localStorage.getItem('ca_tg_key')) || '')}" />
+        <input id="tg-key" type="password" class="calc-input" value="${escapeHtml(safeLsGet('ca_tg_key'))}" />
       </div>
       <div style="display:flex;gap:8px;margin-top:8px;">
         <button type="button" id="tg-save-btn" class="alert-btn" style="flex:1;">Save Telegram</button>

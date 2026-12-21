@@ -225,7 +225,7 @@ function drawMain(ctx, L, d, st, ox) {
         dir = dd; run = dd ? 1 : 0;
       }
     }
-    if (s.bar.est) { ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(100,116,139,0.7)'; ctx.lineWidth = 1; ctx.strokeRect(cx0 + 0.5, L.yOfRow(Math.max(...rows.keys())) + 0.5, cw - 1, (Math.max(...rows.keys()) - Math.min(...rows.keys()) + 1) * rowH - 1); ctx.setLineDash([]); }
+    if (s.bar.est && rows.size) { ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(100,116,139,0.7)'; ctx.lineWidth = 1; ctx.strokeRect(cx0 + 0.5, L.yOfRow(Math.max(...rows.keys())) + 0.5, cw - 1, (Math.max(...rows.keys()) - Math.min(...rows.keys()) + 1) * rowH - 1); ctx.setLineDash([]); }
     if (pocR >= 0) { ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.8; ctx.strokeRect(cx0 + 0.5, L.yOfRow(pocR) + 1, cw - 1, rowH - 2); }
     if (st.sel && st.sel.t === s.t) { ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2; ctx.strokeRect(cx0 + 1, L.yOfRow(st.sel.r) + 1, cw - 2, rowH - 2); }
     hit.push(s);
@@ -410,8 +410,11 @@ export function mountFootprint(host, st) {
     drawAxis(actx, L, d);
     drawTags(tctx, L, d);
     last = { L, ox, hit };
-    if (el.sub) el.sub.textContent = `tick ${formatPrice(L.tick * L.m)} · ${ofTfLabel(d.store.tfMs)} · bars ${L.slots.filter((s) => s.bar).length}${L.slots.some((s) => s.bar && s.bar.est) ? ` (est ${L.slots.filter((s) => s.bar && s.bar.est).length})` : ''}`;
-    if (st.follow && el.scroll) { st.programmatic = true; el.scroll.scrollLeft = el.scroll.scrollWidth; }
+    if (el.sub) el.sub.textContent = `tick ${formatPrice(L.tick * L.m)} · ${ofTfLabel(d.store.tfMs)} · bars ${L.slots.filter((s) => s.bar).length}${L.slots.some((s) => s.bar && s.bar.est) ? ` (est ${L.slots.filter((s) => s.bar && s.bar.est).length})` : ''}${d.subExtra || ''}`;
+    if (st.follow && el.scroll) {
+      const target = Math.max(0, el.scroll.scrollWidth - (el.scroll.clientWidth || 0));
+      if (Math.abs((el.scroll.scrollLeft || 0) - target) > 1) { st.programmatic = true; el.scroll.scrollLeft = el.scroll.scrollWidth; }
+    }
     return L;
   };
 
