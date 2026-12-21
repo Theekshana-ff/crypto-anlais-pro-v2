@@ -1,10 +1,31 @@
 // v2.49.0: live Order Flow engine. Synthetic trade streams: bullish absorption, bearish flow, warm-up, plan invariants, fuzz (no throw / NaN).
-import { createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, niceTick, atrOf, imbalanceOf, sessionProfile, bookMetrics } from '../public/js/orderflow-engine.js';
+import { createFlowStore, addTrade, addHistTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, niceTick, atrOf, imbalanceOf, sessionProfile, bookMetrics } from '../public/js/orderflow-engine.js';
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 ok(niceTick(0.3) === 0.2 && niceTick(12) === 10 && niceTick(0) === 0.01, 'niceTick');
 ok(imbalanceOf([1, 4], 3) === 'buy' && imbalanceOf([5, 1], 3) === 'sell' && imbalanceOf([2, 3], 3) === null, 'imbalanceOf');
+
+// Reject malformed feed rows before they can corrupt live state with NaN / Infinity.
+{
+  const st = createFlowStore({ tfMs: 300e3, tick: 0.01 });
+  const before = { nTrades: st.nTrades, nSpot: st.nSpot, sumV: st.sumV };
+  for (const bad of [
+    { t: NaN, p: 100, v: 1, side: 'buy' },
+    { t: 0, p: 100, v: 1, side: 'buy' },
+    { t: Date.now(), p: Infinity, v: 1, side: 'buy' },
+    { t: Date.now(), p: 100, v: Infinity, side: 'buy' },
+    { t: Date.now(), p: 100, v: 1, side: 'unknown' }
+  ]) {
+    ok(addTrade(st, bad) === false, 'invalid live trade rejected');
+    ok(addHistTrade(st, bad) === false, 'invalid historical trade rejected');
+    ok(addSpotTrade(st, bad) === false, 'invalid spot trade rejected');
+  }
+  ok(addLiquidation(st, { t: NaN, p: 100, v: 1, longLiquidated: true }) === false, 'invalid liquidation rejected');
+  ok(st.nTrades === before.nTrades && st.nSpot === before.nSpot && st.sumV === before.sumV, 'invalid feed does not mutate store');
+  ok(st.bars.size === 0 && st.trades.length === 0 && st.spot.length === 0 && st.liqs.length === 0, 'invalid feed leaves collections clean');
+}
+
 
 const candles = Array.from({ length: 40 }, (_, i) => ({ time: i * 300e3, open: 100 + i * 0.01, high: 100.8 + i * 0.01, low: 99.2 + i * 0.01, close: 100 + i * 0.01, volume: 100 }));
 const atr = atrOf(candles); ok(atr > 1.5 && atr < 1.7, 'atr ' + atr);

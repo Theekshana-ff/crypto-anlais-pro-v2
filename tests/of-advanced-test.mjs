@@ -1,0 +1,13 @@
+import assert from 'node:assert';
+import { createFlowStore, addTrade, seedTrades } from '../public/js/orderflow-engine.js';
+import { computeAdvanced, advancedHtml } from '../public/js/of-advanced.js';
+const now = Date.now(), s = createFlowStore({ tfMs: 300000, tick: 0.1 });
+addTrade(s, { t: now, p: 101, v: 1, side: 'buy' });
+seedTrades(s, Array.from({ length: 60 }, (_, i) => ({ t: now - 1000 - i * 1000, p: 100, v: 1, side: 'buy' })));
+assert.equal(s.trades.at(-1).p, 101);
+assert.ok(s.trades.every((t, i, a) => !i || a[i - 1].t <= t.t));
+const a = computeAdvanced(s, 101, now);
+assert.ok(a.ok && a.score > 0 && a.score <= 100);
+assert.ok(!advancedHtml(a).includes('NaN'));
+assert.equal(computeAdvanced(createFlowStore({ tfMs: 1, tick: 1 }), 1).ok, false);
+console.log('of-advanced-test OK');
