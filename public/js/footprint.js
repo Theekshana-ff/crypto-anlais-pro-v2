@@ -31,7 +31,7 @@ const hhmm = (t, short = false) => {
 const escapeTxt = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 export function createFpState() {
-  return { zoom: 1, mode: 'ba', mult: 0, follow: true, full: false, sel: null, data: null };
+  return { zoom: 1, mode: 'ba', mult: 0, follow: true, full: false, sel: null, data: null, hvn: true, abs: true };
 }
 
 function sizeCanvas(canvas, w, h) {
@@ -116,6 +116,26 @@ function levelTags(d) {
   return out.filter((t) => Number.isFinite(t.p));
 }
 
+// High Volume Nodes of the visible footprint (all bars, history + live): local peaks of the row volume. pct = share of the dominant side at that row.
+export function hvnZones(store, L, max = 3) {
+  const n = L.nRows, tot = new Array(n).fill(0), buy = new Array(n).fill(0);
+  for (const bar of store.bars.values()) for (const [idx, lv] of bar.levels) { const r = L.rowOfIdx(idx); if (r >= 0 && r < n) { tot[r] += lv[0] + lv[1]; buy[r] += lv[1]; } }
+  const pos = tot.filter((v) => v > 0).sort((a, b) => a - b);
+  if (pos.length < 5) return [];
+  const thr = pos[Math.floor(pos.length * 0.8)];
+  const peaks = [];
+  for (let r = 0; r < n; r++) {
+    if (tot[r] < thr || tot[r] <= 0) continue;
+    let isPeak = true;
+    for (let k = Math.max(0, r - 2); k <= Math.min(n - 1, r + 2); k++) if (k !== r && (tot[k] > tot[r] || (tot[k] === tot[r] && k < r))) { isPeak = false; break; }
+    if (isPeak) peaks.push(r);
+  }
+  return peaks.sort((a, b) => tot[b] - tot[a]).slice(0, max).map((r) => {
+    const b = buy[r], sl = tot[r] - b;
+    return { r, vol: tot[r], pct: Math.round((Math.max(b, sl) / tot[r]) * 100), side: b >= sl ? 'buy' : 'sell', price: (L.loI + r * L.m) * L.tick };
+  });
+}
+
 // ---------------------------------------------------------------- drawing
 function drawMain(ctx, L, d, st, ox) {
   const { store, price, res, dark } = d;
@@ -132,6 +152,15 @@ function drawMain(ctx, L, d, st, ox) {
   if (pr && Number.isFinite(pr.vah) && Number.isFinite(pr.val)) {
     const y1 = Math.max(top, L.yOfPrice(pr.vah + L.tick / 2)), y2 = Math.min(top + nRows * rowH, L.yOfPrice(pr.val - L.tick / 2));
     if (y2 > y1) { ctx.fillStyle = dark ? 'rgba(245,158,11,0.07)' : 'rgba(245,158,11,0.08)'; ctx.fillRect(0, y1, L.plotW, y2 - y1); }
+  }
+  // HVN (high volume node) bands + "volume | %" tag, like the ATAS / NinjaTrader HVN profile view
+  const hvn = st.hvn !== false ? hvnZones(store, L) : [];
+  const hvnRows = new Set(hvn.map((z) => z.r));
+  for (const z of hvn) {
+    const y = L.yOfRow(z.r);
+    ctx.fillStyle = z.side === 'buy' ? 'rgba(34,197,94,0.13)' : 'rgba(239,68,68,0.13)'; ctx.fillRect(0, y, L.plotW, rowH);
+    ctx.strokeStyle = z.side === 'buy' ? 'rgba(22,163,74,0.55)' : 'rgba(220,38,38,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(L.plotW, y + 0.5); ctx.moveTo(0, y + rowH - 0.5); ctx.lineTo(L.plotW, y + rowH - 0.5); ctx.stroke(); ctx.setLineDash([]);
   }
   // cell statistics (for colour scale + z-score emphasis)
   const grouped = L.slots.map((s) => (s.bar ? groupBar(L, s.bar) : null));
@@ -209,19 +238,42 @@ function drawMain(ctx, L, d, st, ox) {
     ctx.textAlign = 'center'; ctx.font = '600 9.5px Inter, sans-serif';
     ctx.fillStyle = muted; ctx.fillText('Σ ' + fmtVol(s.bar.buy + s.bar.sell), cx, PAD_T + 8);
     ctx.fillStyle = dl >= 0 ? buyTx : sellTx; ctx.fillText('Δ ' + sgnTxt(dl), cx, PAD_T + 21);
-    ctx.fillStyle = muted; ctx.font = '500 9px Inter, sans-serif'; ctx.fillText(hhmm(s.t), cx, L.top + nRows * rowH + 9);
+    ctx.fillStyle = muted; ctx.font = '500 9px Inter, sans-serif'; ctx.fillText(hhmm(s.t) + (s.bar.hist ? '·h' : ''), cx, L.top + nRows * rowH + 9);
   });
-  if (!L.hasBars) { ctx.fillStyle = muted; ctx.textAlign = 'left'; ctx.font = '500 11px Inter, sans-serif'; ctx.fillText('Live trades එනකම් footprint cells පේන්නේ නෑ…', 24, top + 18); }
+  if (!L.hasBars) { ctx.fillStyle = muted; ctx.textAlign = 'left'; ctx.font = '500 11px Inter, sans-serif'; ctx.fillText('Live / history trades එනකම් footprint cells පේන්නේ නෑ…', 24, top + 18); }
 
-  // absorption / iceberg markers
+  // absorption / iceberg markers (heavy absorption: bigger ring + volume; on an HVN row it is tagged "ABS @ HVN")
+  const evMax = Math.max(1e-12, ...store.events.map((e) => e.volume || 0));
+  let hvnTagged = 0;
   for (const e of store.events) {
+    if (e.kind === 'absorption' && st.abs === false) continue;
     const s = L.slots.find((q) => q.bar && q.t === Math.floor(e.t / store.tfMs) * store.tfMs);
     if (!s) continue;
     const y = L.yOfPrice(e.price) - rowH / 2, x = s.x + s.w - 7;
     if (y < top || y > top + nRows * rowH) continue;
-    ctx.lineWidth = 1.6; ctx.strokeStyle = e.kind === 'absorption' ? '#f59e0b' : '#8b5cf6'; ctx.beginPath();
-    if (e.kind === 'absorption') ctx.arc(x, y, 4.5, 0, Math.PI * 2); else { ctx.moveTo(x, y - 5); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 5, y); ctx.closePath(); }
+    const heavy = e.kind === 'absorption' && (e.ratio >= 2 || (e.volume || 0) >= evMax * 0.6);
+    ctx.lineWidth = heavy ? 2.2 : 1.6; ctx.strokeStyle = e.kind === 'absorption' ? (heavy ? '#ef4444' : '#f59e0b') : '#8b5cf6'; ctx.beginPath();
+    if (e.kind === 'absorption') ctx.arc(x, y, heavy ? 8 : 4.5, 0, Math.PI * 2); else { ctx.moveTo(x, y - 5); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 5, y); ctx.closePath(); }
+    if (heavy) { ctx.fillStyle = 'rgba(239,68,68,0.22)'; ctx.fill(); }
     ctx.stroke();
+    if (heavy) {
+      ctx.font = '700 8.5px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = fg; ctx.fillText(fmtVol(e.volume), x, y + 0.5);
+      const rr0 = L.rowOfIdx(Math.round(e.price / L.tick));
+      if (hvnRows.has(rr0) && hvnTagged < 2) {
+        hvnTagged++;
+        const label = 'ABSORPTION @ HVN', tw = (ctx.measureText ? ctx.measureText(label).width : 90) + 10;
+        const lx = Math.max(2, Math.min(L.plotW - tw - 2, x - tw - 12)), ly = Math.max(top + 2, Math.min(top + nRows * rowH - 16, y - 8));
+        ctx.fillStyle = dark ? '#f8fafc' : '#0f172a'; ctx.fillRect(lx, ly, tw, 14); ctx.fillStyle = dark ? '#0f172a' : '#f8fafc'; ctx.textAlign = 'left'; ctx.fillText(label, lx + 5, ly + 7.5);
+      }
+    }
+  }
+  // HVN tags (right edge of the plot, before the profile): "volume | dominant side %"
+  for (const z of hvn) {
+    const label = `${fmtVol(z.vol)} | ${z.pct}%`;
+    ctx.font = '700 8.5px Inter, sans-serif';
+    const tw = (ctx.measureText ? ctx.measureText(label).width : 40) + 8, y = L.yOfRow(z.r);
+    ctx.fillStyle = z.side === 'buy' ? 'rgba(22,163,74,0.9)' : 'rgba(220,38,38,0.9)'; ctx.fillRect(L.profX - tw - 2, y + 1, tw, rowH - 2);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(label, L.profX - tw + 2, y + rowH / 2 + 0.5);
   }
 
   // session volume profile + live DOM (resting liquidity) on the right
@@ -310,6 +362,8 @@ export function mountFootprint(host, st) {
       <button class="fp-btn" data-fp="zin" aria-label="Zoom in">+</button>
       <button class="fp-btn" data-fp="mode">${modeLabel()}</button>
       <button class="fp-btn" data-fp="tick">${tickLabel()}</button>
+      <button class="fp-btn ${st.hvn !== false ? 'on' : ''}" data-fp="hvn">HVN</button>
+      <button class="fp-btn ${st.abs !== false ? 'on' : ''}" data-fp="abs">ABS</button>
       <button class="fp-btn ${st.follow ? 'on' : ''}" data-fp="live">⏩ Live</button>
       <button class="fp-btn" data-fp="full">${st.full ? '✕ Close' : '⛶'}</button>
     </div>
@@ -326,7 +380,8 @@ export function mountFootprint(host, st) {
       <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> POC (කොටුව) / VAH / VAL</span>
       <span class="legend-item"><b>bold</b> = imbalance 3×</span><span class="legend-item">▮ stacked imbalance</span>
       <span class="legend-item">VP = volume profile</span><span class="legend-item">DOM = order book</span>
-      <span class="legend-item">◯ Absorption</span><span class="legend-item">◆ Iceberg</span>
+      <span class="legend-item">◯ Absorption (රතු = heavy)</span><span class="legend-item">◆ Iceberg</span>
+      <span class="legend-item">HVN band = high volume node (volume | %)</span><span class="legend-item">·h = history candle (Binance real trades)</span>
     </div>`;
   const q = (s) => (host.querySelector ? host.querySelector(s) : null);
   const el = { axis: q('.fp-axis'), main: q('.fp-main'), tags: q('.fp-tags'), scroll: q('.fp-scroll'), info: q('.fp-info'), sub: q('#of-fp-sub') };
@@ -335,7 +390,7 @@ export function mountFootprint(host, st) {
 
   const refreshBar = () => {
     const set = (k, txt, on) => { const b = host.querySelector(`[data-fp="${k}"]`); if (b) { b.textContent = txt; if (b.classList) b.classList.toggle('on', !!on); } };
-    set('mode', modeLabel()); set('tick', tickLabel(), st.mult > 0); set('live', '⏩ Live', st.follow); set('full', st.full ? '✕ Close' : '⛶');
+    set('mode', modeLabel()); set('tick', tickLabel(), st.mult > 0); set('live', '⏩ Live', st.follow); set('hvn', 'HVN', st.hvn !== false); set('abs', 'ABS', st.abs !== false); set('full', st.full ? '✕ Close' : '⛶');
     if (host.classList) host.classList.toggle('fp-full', !!st.full);
   };
 
@@ -419,6 +474,8 @@ export function mountFootprint(host, st) {
       else if (k === 'mode') st.mode = MODES[(MODES.findIndex((m) => m[0] === st.mode) + 1) % MODES.length][0];
       else if (k === 'tick') st.mult = MULTS[(MULTS.indexOf(st.mult) + 1) % MULTS.length];
       else if (k === 'live') { st.follow = true; }
+      else if (k === 'hvn') { st.hvn = st.hvn === false; }
+      else if (k === 'abs') { st.abs = st.abs === false; }
       else if (k === 'full') { st.full = !st.full; }
       redraw();
     });

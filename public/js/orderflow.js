@@ -2,11 +2,12 @@
 import { formatPrice, escapeHtml, coinLogoHtml, bybitPerpFor } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
-  OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
+  OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, addHistTrade, histWindow, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
   liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics, detectExhaustion
 } from './orderflow-engine.js';
 import { mountFootprint, createFpState } from './footprint.js';
 import { mountKeyChart, createKcState } from './of-keychart.js';
+import { mountLiquidity, createLqState } from './of-liquidity.js';
 import { prep, VP_MODES, drawProfile, drawDepth, drawObi, drawZ, profileStats } from './of-charts.js';
 import { eventNear } from './events.js';
 
@@ -137,7 +138,7 @@ function createSession(pair, tf, seedCandles) {
     key: `${pair}|${tf}`, pair, tf, store, candles: seedCandles, root: null, dom: {}, last: {},
     perp: 'connecting', spot: 'connecting', perpMissing: false, recvAt: 0, bookAt: 0, startedAt: Date.now(), lastRes: null,
     bids: new Map(), asks: new Map(), feeds: [], timer: null,
-    tracker: createSignalTracker({ history: loadTrack(), onClose: (rec, hist) => saveTrack(hist) }), evalT: 0, lockId: null, view: null, fpState: createFpState(), fp: null, kcState: createKcState(), kc: null, vpMode: 'total', obiHist: [], obiAt: 0,
+    tracker: createSignalTracker({ history: loadTrack(), onClose: (rec, hist) => saveTrack(hist) }), evalT: 0, lockId: null, view: null, fpState: createFpState(), fp: null, kcState: createKcState(), kc: null, lqState: createLqState(), lq: null, histState: 'idle', histBars: 0, vpMode: 'total', obiHist: [], obiAt: 0,
     alert: (() => { try { return localStorage.getItem(LS_ALERT) === '1'; } catch (_) { return false; } })()
   };
 
@@ -180,7 +181,41 @@ function createSession(pair, tf, seedCandles) {
       store.historicalTradeMeta = { source:'Bybit public recent executed trades', count:j.trades.filter(tr=>tr.t < historyRequestedAt - 2500).length,
         completeHistoricalArchive:false, coverage:j.coverage, note:j.note, fetchedAt:Date.now() };
       S.historicalLoading = false; S.last = {}; if (S.tick) S.tick();
-    }).catch(e => { S.historicalLoading=false; S.historicalError=String(e.message||e); store.historicalTradeMeta={source:'none',count:0,completeHistoricalArchive:false,error:S.historicalError}; S.last={}; if(S.tick) S.tick(); });
+      S.backfill();
+    }).catch(e => { S.historicalLoading=false; S.historicalError=String(e.message||e); store.historicalTradeMeta={source:'none',count:0,completeHistoricalArchive:false,error:S.historicalError}; S.last={}; if(S.tick) S.tick(); S.backfill(); });
+
+
+  // v2.56: footprint numbers for the candles that closed BEFORE the page was opened. Real executed trades (Binance futures aggTrades, same symbol),
+  // fetched forward in pages; only complete bars are kept. History bars are tagged hist and never feed the live signal.
+  S.backfill = async () => {
+    if (S.histState !== 'idle') return;
+    const win = histWindow(store);
+    if (!win) { S.histState = 'skip'; return; }
+    S.histState = 'loading';
+    const rows = [];
+    let fromId = null, done = false, reqs = 0, total = 0;
+    try {
+      while (!done && reqs < 14 && total < 120000 && !S.stopped) {
+        const q = `/api/trades-history?symbol=${encodeURIComponent(px.symbol)}&startTime=${win.startMs}&endTime=${Math.floor(win.endMs)}` + (fromId !== null ? `&fromId=${fromId}` : '');
+        const r = await fetch(q, { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        if (!j.ok || !Array.isArray(j.trades)) throw new Error(j.error || 'bad response');
+        reqs++; total += j.trades.length;
+        for (const x of j.trades) { const tr = { t: x[0], p: x[1] / px.mult, v: x[2] * px.mult, side: x[3] ? 'buy' : 'sell' }; rows.push(tr); addHistTrade(store, tr); }
+        done = !!j.done || j.nextFromId == null;
+        fromId = j.nextFromId;
+        S.last = {}; if (S.tick) S.tick();
+      }
+      if (!done && rows.length) {            // ran out of budget: drop the bars that were not fully covered
+        const covered = Math.floor(rows[rows.length - 1].t / store.tfMs) * store.tfMs;
+        for (const [t, b] of [...store.bars]) if (b.hist && t >= covered) store.bars.delete(t);
+      }
+      S.histBars = [...store.bars.values()].filter((b) => b.hist || b.partialFilled).length;
+      S.histState = rows.length ? 'ok' : 'empty';
+    } catch (e) { S.histState = 'error'; S.histError = String((e && e.message) || e); }
+    S.last = {}; if (S.tick) S.tick();
+  };
 
   S.feeds.push(openFeed(WS_PERP, [`publicTrade.${px.symbol}`, `orderbook.50.${px.symbol}`, `allLiquidation.${px.symbol}`], onPerp, (st) => { S.perp = st; }));
   S.feeds.push(openFeed(WS_SPOT, [`publicTrade.${pair}`], onSpot, (st) => { S.spot = st; }));
@@ -192,6 +227,7 @@ function createSession(pair, tf, seedCandles) {
       <section class="chart-card of-card kc-card" id="of-kc-card"></section>
       <section class="card" id="of-signal"></section>
       <section class="chart-card of-card" id="of-fp-card"></section>
+      <section class="chart-card of-card" id="of-lq-card"></section>
       <section class="chart-card of-card">
         <div class="card-title-row"><div class="card-title">Delta + CVD (15s buckets, 10 min)</div></div>
         <div class="of-canvas-wrap"><canvas id="of-cvd" class="of-canvas"></canvas></div>
@@ -222,9 +258,10 @@ function createSession(pair, tf, seedCandles) {
       <section class="card" id="of-tape"></section>
       <section class="card" id="of-checks"></section>
       <section class="card of-new" id="of-steps"></section>`;
-    S.dom = { status: root.querySelector('#of-status'), kcCard: root.querySelector('#of-kc-card'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
+    S.dom = { status: root.querySelector('#of-status'), kcCard: root.querySelector('#of-kc-card'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), lqCard: root.querySelector('#of-lq-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
     try { S.kc = mountKeyChart(S.dom.kcCard, S.kcState); } catch (e) { S.kc = null; if (typeof console !== 'undefined') console.warn('key chart mount', e); }
     try { S.fp = mountFootprint(S.dom.fpCard, S.fpState); } catch (e) { S.fp = null; if (typeof console !== 'undefined') console.warn('footprint mount', e); }
+    try { S.lq = mountLiquidity(S.dom.lqCard, S.lqState); } catch (e) { S.lq = null; if (typeof console !== 'undefined') console.warn('liquidity mount', e); }
     if (!root.__ofBound && typeof root.addEventListener === 'function') {
       root.__ofBound = true;
       root.addEventListener('click', (e) => {
@@ -283,6 +320,8 @@ function createSession(pair, tf, seedCandles) {
         S.kc.draw({ store, candles: S.candles, res, price, atr, dark, pair: S.pair, tf: S.tf, plan: L ? { ...L.plan, signal: L.dir } : null, pnl: { inst: S.pair.replace(/USDT$/, ''), side: L ? L.dir : null, openR, closedR: st0 && st0.n ? st0.sumR : null, n: st0 ? st0.n : 0 } });
       }
       if (S.fp) S.fp.draw({ store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
+      if (S.lq) S.lq.draw({ store, price, dark });
+      if (S.fp && S.fp.el.sub) { const hs = { loading: ' · history loading…', error: ' · history ✗', empty: ' · history ✗ (no trades)', ok: ` · history ✓ ${S.histBars} bars` }[S.histState]; if (hs) S.fp.el.sub.textContent += hs; }
       drawCvd(S.dom.cvd, { store, price, dark });
       const bm = bookMetrics(store.book, price);
       if (bm.ok && nowMs - S.obiAt >= 1000) { S.obiAt = nowMs; S.obiHist.push({ t: nowMs, obi: bm.obi }); if (S.obiHist.length > 300) S.obiHist.shift(); }
@@ -298,7 +337,7 @@ function createSession(pair, tf, seedCandles) {
     } catch (e) { if (typeof console !== 'undefined') console.warn('order flow tick', e); }
   };
   S.timer = setInterval(S.tick, 500);
-  S.stop = () => { clearInterval(S.timer); for (const f of S.feeds) f.close(); S.root = null; };
+  S.stop = () => { S.stopped = true; clearInterval(S.timer); for (const f of S.feeds) f.close(); S.root = null; };
   return S;
 }
 

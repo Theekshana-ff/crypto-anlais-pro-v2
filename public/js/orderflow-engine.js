@@ -139,6 +139,7 @@ function trim(arr, from) {
 export function addTrade(store, tr) {
   if (!tr || !(tr.p > 0) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return;
   store.nTrades++;
+  store.liveFirstT = Math.min(store.liveFirstT || Infinity, tr.t);
   if (!store.firstTradeAt) store.firstTradeAt = tr.t;
   store.lastTradeAt = Math.max(store.lastTradeAt, tr.t);
   const open = Math.floor(tr.t / store.tfMs) * store.tfMs;
@@ -165,6 +166,40 @@ export function addTrade(store, tr) {
   store.ice.onTrade(tr, store.book);
 }
 
+// v2.56: history trades (real executed trades fetched for candles that closed before the page opened). They only fill footprint bars:
+// no detectors, no signal inputs, no live tape - so the live signal logic is untouched.
+export function addHistTrade(store, tr) {
+  if (!tr || !(tr.p > 0) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return false;
+  const open = Math.floor(tr.t / store.tfMs) * store.tfMs;
+  let bar = store.bars.get(open);
+  const liveFirst = store.liveFirstT || Infinity;
+  if (!bar) {
+    bar = { t: open, open: tr.p, high: tr.p, low: tr.p, close: tr.p, buy: 0, sell: 0, levels: new Map(), hist: true, firstT: tr.t, lastT: tr.t };
+    store.bars.set(open, bar);
+  } else if (!bar.hist && !(tr.t < liveFirst - 1500)) return false;   // a bar the live feed owns only accepts trades from BEFORE its first live print (no double counting)
+  else if (!bar.hist) { if (bar.firstT === undefined) bar.firstT = liveFirst; if (tr.t < bar.firstT) { bar.firstT = tr.t; bar.open = tr.p; bar.partialFilled = true; } }
+  if (bar.hist) {
+    if (tr.t < bar.firstT) { bar.firstT = tr.t; bar.open = tr.p; }
+    if (tr.t >= bar.lastT) { bar.lastT = tr.t; bar.close = tr.p; }
+  }
+  bar.high = Math.max(bar.high, tr.p); bar.low = Math.min(bar.low, tr.p);
+  const idx = Math.round(tr.p / store.tick);
+  let lv = bar.levels.get(idx);
+  if (!lv) { lv = [0, 0]; bar.levels.set(idx, lv); }
+  if (tr.side === 'buy') { lv[1] += tr.v; bar.buy += tr.v; } else { lv[0] += tr.v; bar.sell += tr.v; }
+  while (store.bars.size > MAX_BARS) { let mn = Infinity; for (const k of store.bars.keys()) mn = Math.min(mn, k); store.bars.delete(mn); }
+  return true;
+}
+
+// Which history to ask for: bars that closed before the first live print (plus the missing start of the first live bar). Returns { startMs, endMs, nBars } or null.
+export function histWindow(store, now = Date.now(), maxMs = 3600e3, maxBars = 20) {
+  const liveFirst = store.liveFirstT || now;
+  const nBars = Math.min(maxBars, Math.floor(maxMs / store.tfMs));
+  if (nBars < 1) return null;
+  const startMs = Math.floor(liveFirst / store.tfMs) * store.tfMs - nBars * store.tfMs;
+  return { startMs, endMs: liveFirst - 1500, nBars };
+}
+
 export function addSpotTrade(store, tr) {
   if (!tr || !(tr.p > 0) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return;
   store.nSpot++; store.lastSpotAt = Math.max(store.lastSpotAt, tr.t);
@@ -180,9 +215,15 @@ export function addLiquidation(store, l) {
 }
 
 // book = { bids: [[price, size]...] best first, asks: [[price, size]...] best first }
-export function setBook(store, book) {
+export function setBook(store, book, now = Date.now()) {
   store.book = book;
   store.ice.onBook(book);
+  // liquidity heatmap memory: one resting-order snapshot per second, last 20 minutes (drawn by the "Price collects liquidity" chart)
+  const heat = store.heat || (store.heat = []);
+  if (!heat.length || now - heat[heat.length - 1].t >= 1000) {
+    heat.push({ t: now, bids: book.bids.slice(0, 50), asks: book.asks.slice(0, 50) });
+    if (heat.length > 1200) heat.splice(0, heat.length - 1200);
+  }
 }
 
 function pushEvent(store, e) {
@@ -414,7 +455,7 @@ function buildLevels(store, dir, { price, atr, candles, book, profile, vwap, rec
   const struct = [...evPrices];
   const wall = long ? book.bidWall : book.askWall;
   if (wall) struct.push(wall.p);
-  const bars = [...store.bars.values()].slice(-2);
+  const bars = [...store.bars.values()].filter((b) => !b.hist).sort((a, b) => a.t - b.t).slice(-2);
   if (bars.length) struct.push(long ? Math.min(...bars.map((b) => b.low)) : Math.max(...bars.map((b) => b.high)));
   const near = struct.filter((p) => (long ? p < price && price - p <= atr * 1.5 : p > price && p - price <= atr * 1.5));
   // For LONG, the nearest valid support is the highest level below price.
@@ -461,7 +502,7 @@ const pctTxt = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`;
 // The live (still forming) candle as footprint rows: high price first, [bid x ask] per price, per-row delta, POC, imbalance, absorption / iceberg marks.
 export function liveCandleView(store, price, maxRows = 9, now = store.lastTradeAt) {
   let bar = null;
-  for (const b of store.bars.values()) if (!bar || b.t > bar.t) bar = b;
+  for (const b of store.bars.values()) if (!b.hist && (!bar || b.t > bar.t)) bar = b;
   if (!bar || !bar.levels.size) return null;
   const tick = store.tick;
   const idxs = [...bar.levels.keys()];
@@ -665,7 +706,7 @@ export function createSignalTracker({ confirmMs = 6000, flickerMs = 2500, fadeMs
 // Rule-based exhaustion hint: directional aggressor delta contracts across three completed trade bars.
 // This is a heuristic, not proof of reversal; it requires executed-trade volume in each bar.
 export function detectExhaustion(store) {
-  const bars=[...store.bars.values()].sort((a,b)=>a.t-b.t).slice(-3);
+  const bars=[...store.bars.values()].filter((b)=>!b.hist).sort((a,b)=>a.t-b.t).slice(-3);
   if (bars.length<3) return { ready:false, side:null, reason:'Need three trade-populated bars.' };
   const d=bars.map(b=>b.buy-b.sell), v=bars.map(b=>b.buy+b.sell);
   if (v.some(x=>!(x>0)) || d.some(x=>!Number.isFinite(x))) return {ready:false,side:null,reason:'Insufficient executed volume.'};
