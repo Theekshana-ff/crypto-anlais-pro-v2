@@ -48,6 +48,8 @@ export function buildSeries(store, candles = []) {
   const out = [];
   for (const c of hist) out.push({ t: c.time, o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume || 0, live: false, bar: null, delta: null });
   for (const b of bars) out.push({ t: b.t, o: b.open, h: b.high, l: b.low, c: b.close, v: b.buy + b.sell, live: true, bar: b, delta: b.buy - b.sell });
+  const same = bars.length && (candles || []).find((c) => c && c.time === bars[0].t && c.open > 0 && c.low > 0);
+  if (same) { const first = out[out.length - bars.length]; first.o = same.open; first.h = Math.max(first.h, same.high); first.l = Math.min(first.l, same.low); }
   return out.slice(-MAX_SERIES);
 }
 
@@ -348,6 +350,9 @@ export function mountKeyChart(host, st) {
       ctx.fillText('Candles / live trades එනකම් බලාපොරොත්තුවෙන්…', plotW / 2, H / 2);
       return null;
     }
+    const lastT = series[n - 1].t, key = `${d.pair}|${d.tf}`;
+    if (st.off > 0.01 && st.lastKey === key && lastT > st.lastT) st.off += Math.round((lastT - st.lastT) / store.tfMs);
+    st.lastT = lastT; st.lastKey = key;
     st.off = clamp(st.off, 0, Math.max(0, n - 5));
     const base = chartRight - barW / 2 + st.off * barW;
     const xOf = (i) => base - (n - 1 - i) * barW;
@@ -635,7 +640,7 @@ export function mountKeyChart(host, st) {
     cv.addEventListener('pointerdown', (e) => {
       ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { if (cv.setPointerCapture) cv.setPointerCapture(e.pointerId); } catch (_) { /* not supported */ }
-      if (ptr.size === 1) drag = { x: e.clientX, off: st.off, moved: false };
+      if (ptr.size === 1) drag = { x: e.clientX, off: st.off, lastT: st.lastT, moved: false };
       else if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, w: st.barW }; drag = null; }
     });
     cv.addEventListener('pointermove', (e) => {
@@ -647,7 +652,7 @@ export function mountKeyChart(host, st) {
       } else if (drag) {
         const dx = e.clientX - drag.x;
         if (Math.abs(dx) > 4) drag.moved = true;
-        if (drag.moved) { st.off = drag.off + dx / (st.barW || 8); st.hover = null; sched(); }
+        if (drag.moved) { st.off = drag.off + dx / (st.barW || 8) + Math.round(((st.lastT || 0) - (drag.lastT || st.lastT || 0)) / (st.data?.store?.tfMs || 1)); st.hover = null; sched(); }
       }
     });
     const up = (e, cancel) => {

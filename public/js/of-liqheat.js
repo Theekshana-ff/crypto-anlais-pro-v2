@@ -1,5 +1,5 @@
 // Liquidation heatmap - ESTIMATE from candles (volume + common leverage), not exchange liquidation orders.
-const RANGES = { '12H': ['5m', 144], '24H': ['5m', 288], '3D': ['15m', 288], '7D': ['1h', 168] };
+const RANGES = { '1H': ['1m', 60], '4H': ['1m', 240], '12H': ['5m', 144], '24H': ['5m', 288], '3D': ['15m', 288], '7D': ['1h', 168] };
 const LEVS = [[10, 0.3], [25, 0.35], [50, 0.25], [100, 0.1]];
 
 export function buildLiq(rows) {
@@ -133,6 +133,20 @@ export function mountLiqHeat(el, pair, st) {
   cv.addEventListener('wheel', (e) => { e.preventDefault(); const f = e.deltaY < 0 ? 1.15 : 0.87; zoom(f, f); draw(); }, { passive: false });
   document.addEventListener('fullscreenchange', () => { if (cv.isConnected) draw(); });
   sync(); load();
-  const timer = setInterval(() => { if (!cv.isConnected) clearInterval(timer); else if (!document.hidden) load(); }, 60000);
-  return () => clearInterval(timer);
+  const timer = setInterval(() => { if (!cv.isConnected) clearInterval(timer); else if (!document.hidden) load(); }, 15000);
+  // tick the forming candle with the live trade price every second
+  let seen = 0;
+  const tick = setInterval(() => {
+    if (!cv.isConnected) { clearInterval(tick); return; }
+    const p = st.live;
+    if (!data || !(p > 0) || p === seen || document.hidden) return;
+    seen = p;
+    let c = data.k[data.k.length - 1];
+    const span = c.t - (data.k[data.k.length - 2]?.t ?? c.t);
+    if (span > 0 && Date.now() >= c.t + span) { c = { t: c.t + span, o: p, h: p, l: p, c: p, v: 0, buy: 0 }; data.k.push(c); }
+    c.c = p; c.h = Math.max(c.h, p); c.l = Math.min(c.l, p);
+    for (const b of data.bands) if (b.end === null && (b.short ? p >= b.p : p <= b.p)) b.end = data.k.length;
+    levels(); draw();
+  }, 1000);
+  return () => { clearInterval(timer); clearInterval(tick); };
 }

@@ -232,7 +232,10 @@ function createSession(pair, tf, seedCandles) {
       if (!Array.isArray(rows)) throw new Error('bad klines');
       S.estBars = addEstimatedBars(store, rows);
       S.estState = S.estBars ? 'ok' : 'empty';
-    } catch (e) { S.estState = 'error'; S.estError = String((e && e.message) || e); }
+    } catch (e) {
+      S.estState = 'error'; S.estError = String((e && e.message) || e);
+      setTimeout(() => { if (!S.stopped) { S.estState = null; S.estimate(); } }, 30000);
+    }
     S.last = {}; if (S.tick) S.tick();
   };
 
@@ -286,11 +289,13 @@ function createSession(pair, tf, seedCandles) {
     try { S.kc = mountKeyChart(S.dom.kcCard, S.kcState); } catch (e) { S.kc = null; if (typeof console !== 'undefined') console.warn('key chart mount', e); }
     try { S.fp = mountFootprint(S.dom.fpCard, S.fpState); } catch (e) { S.fp = null; if (typeof console !== 'undefined') console.warn('footprint mount', e); }
     try { S.lq = mountLiquidity(S.dom.lqCard, S.lqState); } catch (e) { S.lq = null; if (typeof console !== 'undefined') console.warn('liquidity mount', e); }
+    root.__ofS = S;   // the listener is bound once per root, so it must look up the CURRENT session
     if (!root.__ofBound && typeof root.addEventListener === 'function') {
       root.__ofBound = true;
       root.addEventListener('click', (e) => {
         const b = e.target && e.target.closest ? e.target.closest('[data-of-act]') : null;
         if (!b) return;
+        const S = root.__ofS;
         if (b.dataset.ofAct === 'alert') {
           S.alert = !S.alert;
           try { localStorage.setItem(LS_ALERT, S.alert ? '1' : '0'); } catch (_) { /* ignore */ }
@@ -345,7 +350,8 @@ function createSession(pair, tf, seedCandles) {
         S.kc.draw({ store, candles: S.candles, res, price, atr, dark, pair: S.pair, tf: S.tf, plan: L ? { ...L.plan, signal: L.dir } : null, pnl: { inst: S.pair.replace(/USDT$/, ''), side: L ? L.dir : null, openR, closedR: st0 && st0.n ? st0.sumR : null, n: st0 ? st0.n : 0 } });
       }
       if (S.fp) S.fp.draw({ store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
-      if (S.lq) S.lq.draw({ store, price, dark });
+      if (S.heatState) S.heatState.live = price;
+      if (S.lq) S.lq.draw({ pair: S.pair, store, price, dark });
       if (S.fp && S.fp.el.sub) {
         const realN = [...store.bars.values()].filter((b) => b.hist && !b.est).length, estN = [...store.bars.values()].filter((b) => b.est).length;
         const hs = { loading: ' · history loading…', error: ` · history ✗ (${S.histError || ''})`, empty: ' · history ✗ (no trades)', ok: '' }[S.histState] || '';
