@@ -1,4 +1,5 @@
 // Live Order Flow page (CryptoAnlais Pro): Bybit WebSocket feed -> footprint, Delta/CVD, book imbalance, big prints, signal + Entry / SL / TP.
+import { mountLiqHeat } from './of-liqheat.js';
 import { computeAdvanced, advancedHtml } from './of-advanced.js';
 import { formatPrice, escapeHtml, coinLogoHtml, bybitPerpFor } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
@@ -246,6 +247,7 @@ function createSession(pair, tf, seedCandles) {
       <section class="card" id="of-signal"></section>
       <section class="card" id="of-adv"></section>
       <section class="chart-card of-card" id="of-fp-card"></section>
+      <section class="chart-card of-card" id="of-liqheat"></section>
       <section class="chart-card of-card" id="of-lq-card"></section>
       <section class="chart-card of-card">
         <div class="card-title-row"><div class="card-title">Delta + CVD (15s buckets, 10 min)</div></div>
@@ -277,6 +279,9 @@ function createSession(pair, tf, seedCandles) {
       <section class="card" id="of-tape"></section>
       <section class="card" id="of-checks"></section>
       <section class="card of-new" id="of-steps"></section>`;
+    S.stopHeat?.(); S.heatState = S.heatState || {};
+    const heatEl = root.querySelector('#of-liqheat');
+    if (heatEl?.addEventListener) { try { S.stopHeat = mountLiqHeat(heatEl, S.pair, S.heatState); } catch (e) { console.warn('liq heatmap mount', e); } }
     S.dom = { adv: root.querySelector('#of-adv'), status: root.querySelector('#of-status'), kcCard: root.querySelector('#of-kc-card'), signal: root.querySelector('#of-signal'), fpCard: root.querySelector('#of-fp-card'), lqCard: root.querySelector('#of-lq-card'), cvd: root.querySelector('#of-cvd'), vp: root.querySelector('#of-vp'), depth: root.querySelector('#of-depth'), depthSub: root.querySelector('#of-depth-sub'), obi: root.querySelector('#of-obi'), obiSub: root.querySelector('#of-obi-sub'), z: root.querySelector('#of-z'), metrics: root.querySelector('#of-metrics'), book: root.querySelector('#of-book'), tape: root.querySelector('#of-tape'), checks: root.querySelector('#of-checks'), track: root.querySelector('#of-track'), dir: root.querySelector('#of-dir'), guide: root.querySelector('#of-guide'), steps: root.querySelector('#of-steps') };
     try { S.kc = mountKeyChart(S.dom.kcCard, S.kcState); } catch (e) { S.kc = null; if (typeof console !== 'undefined') console.warn('key chart mount', e); }
     try { S.fp = mountFootprint(S.dom.fpCard, S.fpState); } catch (e) { S.fp = null; if (typeof console !== 'undefined') console.warn('footprint mount', e); }
@@ -363,7 +368,7 @@ function createSession(pair, tf, seedCandles) {
     } catch (e) { if (typeof console !== 'undefined') console.warn('order flow tick', e); }
   };
   S.timer = setInterval(S.tick, 500);
-  S.stop = () => { S.stopped = true; clearInterval(S.timer); for (const f of S.feeds) f.close(); S.root = null; };
+  S.stop = () => { S.stopped = true; clearInterval(S.timer); S.stopHeat?.(); for (const f of S.feeds) f.close(); S.root = null; };
   return S;
 }
 

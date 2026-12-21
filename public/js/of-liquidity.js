@@ -21,15 +21,18 @@ const timeLbl = (t, win) => { const d = new Date(t), p = (n) => String(n).padSta
 const clock = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const pctile = (arr, q) => { if (!arr.length) return 0; const a = arr.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * q))]; };
 
+const usdTxt = (v) => '$' + (v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : v.toFixed(0));
+export const liqsInWindow = (store, data) => ((store && store.liqs) || []).filter((l) => l.t >= data.t0 && l.t <= data.t1 + 5000).map((l) => ({ ...l, usd: l.v * l.p }));
+
 export function createLqState() { return { win: 0, zoom: 1, data: null, hover: null }; }
 
 // ---------------------------------------------------------------- pure data builder (tested in Node)
 // Returns { ok, t0, t1, cols, nRows, lo, hi, step, grid (Float32Array cols*nRows, row 0 = lowest price), maxV, mids[], events[] } or { ok:false, reason }.
-export function buildLiquidity(store, { windowMs = 600e3, nRows = 80, price = 0, zoom = 1, now = Date.now() } = {}) {
+export function buildLiquidity(store, { windowMs = 600e3, nRows = 80, price = 0, zoom = 1, panY = 0, panMs = 0, now = Date.now() } = {}) {
   // windows up to 20 min use the 1s snapshots, longer ones the 30s snapshots (both only cover the time this page has been open)
   const src = windowMs <= 1200e3 ? (store && store.heat) || [] : (store && store.heatSlow) || [];
-  const t1 = src.length ? src[src.length - 1].t : now, t0 = t1 - windowMs;
-  const snaps = src.filter((s) => s.t >= t0 && s.bids.length && s.asks.length);
+  const t1 = (src.length ? src[src.length - 1].t : now) - panMs, t0 = t1 - windowMs;
+  const snaps = src.filter((s) => s.t >= t0 && s.t <= t1 && s.bids.length && s.asks.length);
   if (snaps.length < 3) return { ok: false, reason: 'collecting', have: snaps.length };
   const have = snaps[snaps.length - 1].t - snaps[0].t;
   const mids = snaps.map((s) => (s.bids[0][0] + s.asks[0][0]) / 2);
@@ -39,7 +42,7 @@ export function buildLiquidity(store, { windowMs = 600e3, nRows = 80, price = 0,
   const pad = Math.max((hi - lo) * 0.6, p * 0.0012);
   lo = Math.max(lo - pad, p * 0.995); hi = Math.min(hi + pad, p * 1.005);
   if (!(hi > lo)) { lo = p * 0.999; hi = p * 1.001; }
-  const z = Math.min(ZMAX, Math.max(ZMIN, zoom || 1)), mid0 = (lo + hi) / 2, half = (hi - lo) / 2 / z;
+  const z = Math.min(ZMAX, Math.max(ZMIN, zoom || 1)), half = (hi - lo) / 2 / z, mid0 = (lo + hi) / 2 + panY * 2 * half;
   lo = mid0 - half; hi = mid0 + half;
   const step = (hi - lo) / nRows;
   const rowOf = (px) => Math.floor((px - lo) / step);
@@ -179,31 +182,111 @@ export function drawLiquidity(canvas, data, { price, dark, store, hover = null }
     ctx.fillStyle = '#f8fafc'; ctx.fillRect(plotR + DOM_W, yp - 7, AXIS_W, 14); ctx.fillStyle = '#0f172a'; ctx.font = '700 9.5px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(formatPrice(price), plotR + DOM_W + 3, yp + 0.5);
   }
   ctx.textBaseline = 'alphabetic';
+  // REAL executed liquidations (Bybit feed): bubble + zone line. Green = long liquidated, red = short liquidated.
+  const liqs = liqsInWindow(store, data).filter((l) => l.p >= data.lo && l.p <= data.hi);
+  const biggest = liqs.reduce((m, l) => Math.max(m, l.usd), 0);
+  ctx.save();
+  ctx.font = '700 10px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 1.5;
+  const labelled = new Set([...liqs].sort((a, b) => b.usd - a.usd).slice(0, 5));
+  for (const l of liqs) {
+    const x = plotL + Math.min(1, (l.t - data.t0) / data.windowMs) * pw, y = yOf(l.p), r = 4 + 12 * Math.sqrt(l.usd / biggest);
+    const rgb = l.longLiquidated ? '34,197,94' : '239,68,68';
+    ctx.strokeStyle = `rgba(${rgb},0.55)`; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(plotR, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = `rgba(${rgb},0.55)`; ctx.strokeStyle = `rgb(${rgb})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (labelled.has(l)) { ctx.fillStyle = '#fff'; ctx.fillText(usdTxt(l.usd), Math.max(22, Math.min(plotR - 22, x)), y - r - 7); }
+  }
+  ctx.restore();
   return { plotL, plotR, plotT, plotB };
 }
 
 // ---------------------------------------------------------------- mount
+// Executed liquidations from the live feed: a zone line from the event to the right edge plus a diamond sized by USD value.
+export function drawLiqs(canvas, data, box, liqs) {
+  const shown = liqs.filter((l) => l.t >= data.t0 && l.t <= data.t1 && l.p >= data.lo && l.p <= data.hi);
+  const g = canvas.getContext && canvas.getContext('2d');
+  if (!g || !box || !shown.length) return liqs.filter((l) => l.t >= data.t0 && l.t <= data.t1);
+  const max = Math.max(...shown.map((l) => l.v * l.p));
+  g.save();
+  for (const l of shown) {
+    const x = box.plotL + (l.t - data.t0) / (data.t1 - data.t0) * (box.plotR - box.plotL);
+    const y = box.plotB - (l.p - data.lo) / (data.hi - data.lo) * (box.plotB - box.plotT);
+    const r = 4 + 9 * Math.sqrt(l.v * l.p / max);
+    g.fillStyle = g.strokeStyle = l.longLiquidated ? '#22c55e' : '#ef4444';
+    g.globalAlpha = 0.3; g.fillRect(x, y - 2, box.plotR - x, 4);
+    g.globalAlpha = 0.9; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill();
+  }
+  g.restore();
+  return liqs.filter((l) => l.t >= data.t0 && l.t <= data.t1);
+}
+
 export function mountLiquidity(host, st) {
   if (!host) return null;
   host.innerHTML = `
     <div class="card-title-row"><div class="card-title">Price Collects Liquidity · Heatmap</div><span class="stat-sub" id="of-lq-sub"></span></div>
     <div class="fp-bar fp-bar-inline">${WINDOWS.map(([, l], i) => `<button class="fp-btn ${st.win === i ? 'on' : ''}" data-lq="${i}">${l}</button>`).join('')}
-      <button class="fp-btn" data-lqz="out" aria-label="Zoom out">−</button><button class="fp-btn" data-lqz="in" aria-label="Zoom in">+</button><button class="fp-btn" data-lqz="auto">Auto</button></div>
+      <button class="fp-btn" data-lqz="out" aria-label="Zoom out">−</button><button class="fp-btn" data-lqz="in" aria-label="Zoom in">+</button><button class="fp-btn" data-lqz="auto">Auto</button><button class="fp-btn" data-lqlock>✋ Chart</button><button class="fp-btn" data-lqfull aria-label="Full screen">⛶</button></div>
     <div class="of-canvas-wrap"><canvas class="of-canvas lq-canvas"></canvas></div>
     <div class="fp-info lq-info"></div>
+    <div class="stat-sub lq-liqs"></div>
+    <div class="stat-sub lq-walls"></div>
     <div class="chart-legend">
       <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> වැඩි resting liquidity (වෙළඳ order book)</span>
       <span class="legend-item"><span class="legend-line" style="background:#1d4ed8"></span> අඩු liquidity</span>
-      <span class="legend-item">⚪ Price</span><span class="legend-item">🟢/🔴 Big prints</span><span class="legend-item">◌ Price collects liquidity</span>
+      <span class="legend-item">⚪ Price</span><span class="legend-item">Liquidation bubbles: කොළ = Long, රතු = Short</span><span class="legend-item">🟢/🔴 Big prints</span><span class="legend-item">◌ Price collects liquidity</span><span class="legend-item">◆ ඇත්ත liquidation (කොළ Long / රතු Short)</span>
     </div>
     <div class="stat-sub">Live Bybit order book (≤20m: 1s snapshots, 1H+: 30s snapshots) — page එක open වෙලා ඉඳන් එකතු කරපු දේ පමණයි (exchange එකෙන් පරණ order book ගන්න බෑ), ඒ නිසා 4H / 12H / 1D වල වම පැත්ත හිස්. Wall එකක් price ළඟදී කෑවම (size 60%+ අඩුවීම) තමයි “collects liquidity” කියලා tag කරන්නේ. Educational only.</div>`;
   const canvas = host.querySelector('.lq-canvas'), sub = host.querySelector('#of-lq-sub'), info = host.querySelector('.lq-info');
   const api = { el: { canvas, sub, info } };
+  const walls = host.querySelector('.lq-walls');
+  const liqOut = host.querySelector('.lq-liqs');
+  const redraw = () => { if (st.lastD) api.draw(st.lastD); };
+  // one finger: price (up/down) and time (sideways). two fingers: pinch zoom. "Page" mode gives vertical scrolling back.
+  let locked = true;
+  const pts = new Map();
+  if (canvas && canvas.addEventListener) {
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); });
+    for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, (e) => pts.delete(e.pointerId));
+    canvas.addEventListener('pointermove', (e) => {
+      const old = pts.get(e.pointerId); if (!old) return;
+      const now = [e.clientX, e.clientY], other = [...pts].find(([id]) => id !== e.pointerId)?.[1];
+      pts.set(e.pointerId, now);
+      if (other) {
+        const dist = (p) => Math.max(30, Math.hypot(p[0] - other[0], p[1] - other[1]));
+        st.zoom = Math.min(ZMAX, Math.max(ZMIN, st.zoom * dist(now) / dist(old)));
+      } else {
+        st.panY = (st.panY || 0) + (now[1] - old[1]) / canvas.clientHeight;
+        st.panMs = Math.max(0, (st.panMs || 0) + (now[0] - old[0]) / canvas.clientWidth * WINDOWS[st.win][0]);
+        const heat = (WINDOWS[st.win][0] <= 1200e3 ? st.lastD?.store.heat : st.lastD?.store.heatSlow) || [];
+        st.panMs = Math.min(st.panMs, heat.length > 3 ? heat[heat.length - 1].t - heat[3].t : 0);   // never scroll past the recorded data
+      }
+      redraw();
+    });
+  }
   api.draw = (d) => {
     if (!d || !d.store || !canvas) return null;
-    const data = buildLiquidity(d.store, { windowMs: WINDOWS[st.win][0], price: d.price, zoom: st.zoom });
+    const data = buildLiquidity(d.store, { windowMs: WINDOWS[st.win][0], price: d.price, zoom: st.zoom, panY: st.panY || 0, panMs: st.panMs || 0 });
+    const bk = d.store.book;
+    if (walls && bk) {
+      const top = (a, col, name) => `<div style="color:${col}"><b>${name}</b></div>` + [...a].sort((x, y) => y[1] - x[1]).slice(0, 4).sort((x, y) => y[0] - x[0])
+        .map(([p, s]) => `<div style="display:flex;justify-content:space-between"><span>${formatPrice(p)}</span><span>${fmtVol(s)} · ${((p / d.price - 1) * 100).toFixed(3)}%</span></div>`).join('');
+      const sum = (a) => a.reduce((t, l) => t + l[1], 0), b = sum(bk.bids), a = sum(bk.asks);
+      const ql = data.ok ? liqsInWindow(d.store, data) : [];
+      const tot = (long) => ql.filter((l) => l.longLiquidated === long).reduce((t, l) => t + l.usd, 0);
+      const liqLine = `<div><b>ඇත්ත liquidations (chart කාලය තුළ):</b> <span style="color:#22c55e">Long ${usdTxt(tot(true))}</span> · <span style="color:#ef4444">Short ${usdTxt(tot(false))}</span>${ql.length ? '' : ' — තවම නෑ'}</div>`;
+      const html = liqLine + top(bk.asks, '#ef4444', 'උඩ: ලොකු Ask walls') + top(bk.bids, '#22c55e', 'යට: ලොකු Bid walls') + `<div>Bids ${Math.round(b / (a + b || 1) * 100)}% · Asks ${Math.round(a / (a + b || 1) * 100)}%</div>`;
+      if (walls.__h !== html) { walls.__h = html; walls.innerHTML = html; }
+    }
     st.data = data;
-    drawLiquidity(canvas, data, { price: d.price, dark: d.dark, store: d.store });
+    const box = drawLiquidity(canvas, data, { price: d.price, dark: d.dark, store: d.store });
+    const lq = data.ok ? drawLiqs(canvas, data, box, d.store.liqs || []) : [];
+    if (liqOut) {
+      const usd = (x) => '$' + Math.round(x).toLocaleString('en-US');
+      const total = (long) => lq.filter((l) => !!l.longLiquidated === long).reduce((s, l) => s + l.v * l.p, 0);
+      const html = `<div><b>ඇත්ත liquidations (Bybit, මේ chart කාලය)</b></div><div>Long ${usd(total(true))} · Short ${usd(total(false))}</div>`
+        + (lq.length ? lq.slice(-5).reverse().map((l) => `<div style="color:${l.longLiquidated ? '#22c55e' : '#ef4444'}">${clock(l.t)} · ${l.longLiquidated ? 'Long' : 'Short'} · ${formatPrice(l.p)} · ${usd(l.v * l.p)}</div>`).join('') : '<div>තවම liquidation එකක් ආවේ නෑ.</div>');
+      if (liqOut.__h !== html) { liqOut.__h = html; liqOut.innerHTML = html; }
+    }
     if (sub) sub.textContent = data.ok ? `${WINDOWS[st.win][1]} · data ${Math.max(1, Math.round(data.haveMs / 60000))}m · zoom ×${st.zoom.toFixed(2)} · walls ≥ ${fmtVol(data.wallMin)} · collected ${data.events.length}` : 'collecting…';
     const last = data.ok && data.events.length ? data.events[data.events.length - 1] : null;
     const txt = last ? `${clock(last.t)} · ${last.side === 'bid' ? 'Bid' : 'Ask'} wall ${fmtVol(last.size)} @ ${formatPrice(last.price)} – price එක කෑවා (collected)` : 'තවම collected wall නෑ';
@@ -211,10 +294,14 @@ export function mountLiquidity(host, st) {
     return data;
   };
   host.addEventListener('click', (e) => {
+    const full = e.target?.closest?.('[data-lqfull]'), lock = e.target?.closest?.('[data-lqlock]');
+    if (full) { if (document.fullscreenElement) document.exitFullscreen(); else host.requestFullscreen?.(); host.style.overflow = 'auto'; return; }
+    if (lock) { locked = !locked; lock.textContent = locked ? '✋ Chart' : '↕ Page'; canvas.style.touchAction = locked ? 'none' : 'pan-y'; return; }
     const z = e.target && e.target.closest ? e.target.closest('[data-lqz]') : null;
     const b = e.target && e.target.closest ? e.target.closest('[data-lq]') : null;
     if (!b && !z) return;
     if (z) st.zoom = z.dataset.lqz === 'in' ? Math.min(ZMAX, +(st.zoom * 1.4).toFixed(3)) : (z.dataset.lqz === 'out' ? Math.max(ZMIN, +(st.zoom / 1.4).toFixed(3)) : 1);
+    if (!z || z.dataset.lqz === 'auto') { st.panY = 0; st.panMs = 0; }
     else st.win = Number(b.dataset.lq) || 0;
     host.querySelectorAll('[data-lq]').forEach((x) => x.classList.toggle('on', Number(x.dataset.lq) === st.win));
     if (st.lastD) api.draw(st.lastD);
