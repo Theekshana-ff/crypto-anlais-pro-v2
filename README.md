@@ -591,3 +591,8 @@ Results are cached for 5 minutes and the scan runs in the background (3 coins at
 - Added regression tests for the shared limiter and recent-trade API response validation.
 - The Bybit public recent-trade endpoint remains a capped recent window, not a complete historical trade archive. No missing trades are fabricated.
 - Production shared rate limiting requires `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; configure both in Vercel Environment Variables.
+
+## v2.56.0 — Order Flow footprint
+- Footprint (Bid × Ask) now shows numbers on candles that closed before the page was opened (real Binance futures aggTrades via `/api/trades-history`, marked `·h`; 1m–1H timeframes, up to 1 hour back).
+- HVN bands with `volume | %` tags, heavy absorption rings, `ABSORPTION @ HVN` tag (HVN / ABS toggle buttons).
+- New "Price Collects Liquidity" heatmap (live Bybit order book, 1s snapshots) under the footprint.
