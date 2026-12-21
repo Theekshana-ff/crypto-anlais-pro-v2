@@ -596,3 +596,7 @@ Results are cached for 5 minutes and the scan runs in the background (3 coins at
 - Footprint (Bid × Ask) now shows numbers on candles that closed before the page was opened (real Binance futures aggTrades via `/api/trades-history`, marked `·h`; 1m–1H timeframes, up to 1 hour back).
 - HVN bands with `volume | %` tags, heavy absorption rings, `ABSORPTION @ HVN` tag (HVN / ABS toggle buttons).
 - New "Price Collects Liquidity" heatmap (live Bybit order book, 1s snapshots) under the footprint.
+
+## v2.56.1
+- Footprint shows up to 120 candles. Candles with real trades (live / Binance perp, falling back to Binance spot) carry `·h`; older candles carry an ESTIMATED footprint (`·e`, dashed) built from klines (taker buy/sell split). Estimates never feed the signal, profile or HVN.
+- Liquidity heatmap: 5m / 15m / 1H / 4H / 12H / 1D windows and − / + / Auto zoom.
