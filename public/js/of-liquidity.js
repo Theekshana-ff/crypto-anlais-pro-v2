@@ -4,7 +4,8 @@
 // has been open for a few seconds the chart simply says it is still collecting.
 import { formatPrice } from './coins.js';
 
-const WINDOWS = [[300e3, '5m'], [600e3, '10m'], [1200e3, '20m']];
+const WINDOWS = [[300e3, '5m'], [900e3, '15m'], [3600e3, '1H'], [14400e3, '4H'], [43200e3, '12H'], [86400e3, '1D']];
+const ZMIN = 0.25, ZMAX = 8, MAXCOLS = 360;
 const AXIS_W = 58, PAD_T = 8, PAD_B = 18, DOM_W = 34;
 const fmtVol = (v) => {
   const a = Math.abs(v);
@@ -16,62 +17,70 @@ const fmtVol = (v) => {
   if (a >= 10) return a.toFixed(1);
   return a.toFixed(2);
 };
+const timeLbl = (t, win) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return win > 43200e3 ? `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}h` : `${p(d.getHours())}:${p(d.getMinutes())}`; };
 const clock = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const pctile = (arr, q) => { if (!arr.length) return 0; const a = arr.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * q))]; };
 
-export function createLqState() { return { win: 1, data: null, hover: null }; }
+export function createLqState() { return { win: 0, zoom: 1, data: null, hover: null }; }
 
 // ---------------------------------------------------------------- pure data builder (tested in Node)
 // Returns { ok, t0, t1, cols, nRows, lo, hi, step, grid (Float32Array cols*nRows, row 0 = lowest price), maxV, mids[], events[] } or { ok:false, reason }.
-export function buildLiquidity(store, { windowMs = 600e3, nRows = 80, price = 0, now = Date.now() } = {}) {
-  const all = store && store.heat ? store.heat : [];
-  const t1 = all.length ? all[all.length - 1].t : now, t0 = t1 - windowMs;
-  const snaps = all.filter((s) => s.t >= t0 && s.bids.length && s.asks.length);
+export function buildLiquidity(store, { windowMs = 600e3, nRows = 80, price = 0, zoom = 1, now = Date.now() } = {}) {
+  // windows up to 20 min use the 1s snapshots, longer ones the 30s snapshots (both only cover the time this page has been open)
+  const src = windowMs <= 1200e3 ? (store && store.heat) || [] : (store && store.heatSlow) || [];
+  const t1 = src.length ? src[src.length - 1].t : now, t0 = t1 - windowMs;
+  const snaps = src.filter((s) => s.t >= t0 && s.bids.length && s.asks.length);
   if (snaps.length < 3) return { ok: false, reason: 'collecting', have: snaps.length };
+  const have = snaps[snaps.length - 1].t - snaps[0].t;
   const mids = snaps.map((s) => (s.bids[0][0] + s.asks[0][0]) / 2);
   const p = Number.isFinite(price) && price > 0 ? price : mids[mids.length - 1];
-  // visible price range: where price has been, padded; walls further than ~0.5% away are not drawn
+  // visible price range: where price has been, padded (auto: at most +-0.5% of price); zoom narrows (+) or widens (-) it around the centre
   let lo = Math.min(...mids), hi = Math.max(...mids);
   const pad = Math.max((hi - lo) * 0.6, p * 0.0012);
   lo = Math.max(lo - pad, p * 0.995); hi = Math.min(hi + pad, p * 1.005);
   if (!(hi > lo)) { lo = p * 0.999; hi = p * 1.001; }
+  const z = Math.min(ZMAX, Math.max(ZMIN, zoom || 1)), mid0 = (lo + hi) / 2, half = (hi - lo) / 2 / z;
+  lo = mid0 - half; hi = mid0 + half;
   const step = (hi - lo) / nRows;
   const rowOf = (px) => Math.floor((px - lo) / step);
-  const cols = snaps.length, grid = new Float32Array(cols * nRows);
+  // time axis = the whole window, so a young session shows its data on the right and an empty area on the left (nothing is stretched)
+  const cols = Math.min(MAXCOLS, Math.max(30, Math.round(windowMs / (windowMs <= 1200e3 ? 1000 : 30000))));
+  const colOf = (t) => Math.min(cols - 1, Math.max(0, Math.floor(((t - t0) / windowMs) * cols)));
+  const grid = new Float32Array(cols * nRows);
   const sizes = [];
-  snaps.forEach((s, c) => {
-    for (const side of [s.bids, s.asks]) for (const [px, sz] of side) { const r = rowOf(px); if (r >= 0 && r < nRows) { grid[c * nRows + r] += sz; } }
+  const cw = snaps.map((s) => colOf(s.t));
+  snaps.forEach((s, i) => {
+    const c = cw[i], tmp = new Map();
+    for (const side of [s.bids, s.asks]) for (const [px, sz] of side) { const r = rowOf(px); if (r >= 0 && r < nRows) tmp.set(r, (tmp.get(r) || 0) + sz); }
+    for (const [r, v] of tmp) { const k = c * nRows + r; if (v > grid[k]) grid[k] = v; }       // several snapshots in one column: keep the biggest resting size
   });
-  for (let i = 0; i < grid.length; i += 7) if (grid[i] > 0) sizes.push(grid[i]);
+  for (let i = 0; i < grid.length; i += 3) if (grid[i] > 0) sizes.push(grid[i]);
   const maxV = Math.max(1e-12, pctile(sizes, 0.985));
-  // ---- walls + collection events
+  // ---- walls + collection events (per snapshot, so they do not depend on the column binning)
   const med = pctile(sizes, 0.5), p90 = pctile(sizes, 0.9);
   const wallMin = Math.max(p90, med * 2.5);
+  const holdMs = windowMs <= 1200e3 ? 4000 : 60000;
   const events = [];
   const walls = new Map();      // row -> { side, size, since }
-  snaps.forEach((s, c) => {
-    const mid = mids[c], pr = rowOf(mid);
-    for (let r = 0; r < nRows; r++) {
-      const v = grid[c * nRows + r], w = walls.get(r);
-      if (w) {
-        const near = Math.abs(r - pr) <= 2;   // price is at (or one row from) the wall
-        if (v < w.size * 0.4) {
-          if (near && s.t - w.since >= 4000) events.push({ t: s.t, col: c, row: r, price: lo + (r + 0.5) * step, side: w.side, size: w.size });
-          walls.delete(r);
-        } else if (v > w.size) w.size = v;
-      } else if (v >= wallMin && wallMin > 0) {
-        walls.set(r, { side: (lo + (r + 0.5) * step) < mid ? 'bid' : 'ask', size: v, since: s.t });
-      }
+  snaps.forEach((s, i) => {
+    const mid = mids[i], pr = rowOf(mid), cur = new Map();
+    for (const side of [s.bids, s.asks]) for (const [px, sz] of side) { const r = rowOf(px); if (r >= 0 && r < nRows) cur.set(r, (cur.get(r) || 0) + sz); }
+    for (const [r, w] of [...walls]) {
+      const v = cur.get(r) || 0;
+      if (v < w.size * 0.4) {
+        if (Math.abs(r - pr) <= 2 && s.t - w.since >= holdMs) events.push({ t: s.t, col: cw[i], row: r, price: lo + (r + 0.5) * step, side: w.side, size: w.size });
+        walls.delete(r);
+      } else if (v > w.size) w.size = v;
     }
+    if (wallMin > 0) for (const [r, v] of cur) if (v >= wallMin && !walls.has(r)) walls.set(r, { side: (lo + (r + 0.5) * step) < mid ? 'bid' : 'ask', size: v, since: s.t });
   });
-  // merge events that sit in neighbouring rows within 3s (one wall usually collapses across 2-3 rows)
   const merged = [];
   for (const e of events) {
-    const m = merged.find((q) => q.side === e.side && Math.abs(q.row - e.row) <= 2 && Math.abs(q.t - e.t) <= 3000);
+    const m = merged.find((q) => q.side === e.side && Math.abs(q.row - e.row) <= 2 && Math.abs(q.t - e.t) <= holdMs);
     if (m) { m.size = Math.max(m.size, e.size); } else merged.push({ ...e });
   }
-  const bigs = (store.bigPrints || []).filter((b) => b.t >= t0 && b.p >= lo && b.p <= hi).map((b) => ({ ...b, col: Math.min(cols - 1, Math.max(0, Math.round(((b.t - t0) / windowMs) * (cols - 1)))) }));
-  return { ok: true, t0, t1, cols, nRows, lo, hi, step, grid, maxV, mids, times: snaps.map((s) => s.t), events: merged.slice(-12), bigs, wallMin };
+  const bigs = (store.bigPrints || []).filter((b) => b.t >= t0 && b.p >= lo && b.p <= hi).map((b) => ({ ...b, col: colOf(b.t) }));
+  return { ok: true, t0, t1, windowMs, cols, nRows, lo, hi, step, grid, maxV, mids, cw, times: snaps.map((s) => s.t), events: merged.slice(-12), bigs, wallMin, haveMs: have, zoom: z };
 }
 
 // ---------------------------------------------------------------- drawing
@@ -104,7 +113,7 @@ export function drawLiquidity(canvas, data, { price, dark, store, hover = null }
   }
   const plotL = 0, plotR = w - AXIS_W - DOM_W, plotT = PAD_T, plotB = h - PAD_B, pw = plotR - plotL, ph = plotB - plotT;
   const yOf = (px) => plotB - ((px - data.lo) / (data.hi - data.lo)) * ph;
-  const xOf = (c) => plotL + (c / Math.max(1, data.cols - 1)) * pw;
+  const xOf = (c) => plotL + ((c + 0.5) / data.cols) * pw;
   // heat pixels via a small offscreen canvas (cols x rows), scaled up
   if (typeof document !== 'undefined') {
     const off = drawLiquidity.__off || (drawLiquidity.__off = document.createElement('canvas'));
@@ -130,10 +139,10 @@ export function drawLiquidity(canvas, data, { price, dark, store, hover = null }
   }
   // time labels
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.textBaseline = 'alphabetic';
-  for (let i = 0; i <= 4; i++) { const t = data.t0 + ((data.t1 - data.t0) * i) / 4; ctx.fillText(clock(t).slice(0, 5) + (i === 4 ? '' : ''), plotL + (pw * i) / 4 + (i === 0 ? 14 : (i === 4 ? -14 : 0)), h - 5); }
+  for (let i = 0; i <= 4; i++) { const t = data.t0 + ((data.t1 - data.t0) * i) / 4; ctx.fillText(timeLbl(t, data.windowMs), plotL + (pw * i) / 4 + (i === 0 ? 14 : (i === 4 ? -14 : 0)), h - 5); }
   // price line (mid price of each snapshot)
   ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 1.6; ctx.beginPath();
-  data.mids.forEach((m, c) => { const x = xOf(c), y = Math.max(plotT, Math.min(plotB, yOf(m))); if (c) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+  data.mids.forEach((m, i) => { const c = data.cw[i]; const x = xOf(c), y = Math.max(plotT, Math.min(plotB, yOf(m))); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
   ctx.stroke();
   // big prints as bubbles (green = buyers hit the offer, red = sellers hit the bid)
   const maxBig = Math.max(1e-12, ...data.bigs.map((b) => b.v));
@@ -178,7 +187,8 @@ export function mountLiquidity(host, st) {
   if (!host) return null;
   host.innerHTML = `
     <div class="card-title-row"><div class="card-title">Price Collects Liquidity · Heatmap</div><span class="stat-sub" id="of-lq-sub"></span></div>
-    <div class="fp-bar fp-bar-inline">${WINDOWS.map(([, l], i) => `<button class="fp-btn ${st.win === i ? 'on' : ''}" data-lq="${i}">${l}</button>`).join('')}</div>
+    <div class="fp-bar fp-bar-inline">${WINDOWS.map(([, l], i) => `<button class="fp-btn ${st.win === i ? 'on' : ''}" data-lq="${i}">${l}</button>`).join('')}
+      <button class="fp-btn" data-lqz="out" aria-label="Zoom out">−</button><button class="fp-btn" data-lqz="in" aria-label="Zoom in">+</button><button class="fp-btn" data-lqz="auto">Auto</button></div>
     <div class="of-canvas-wrap"><canvas class="of-canvas lq-canvas"></canvas></div>
     <div class="fp-info lq-info"></div>
     <div class="chart-legend">
@@ -186,24 +196,26 @@ export function mountLiquidity(host, st) {
       <span class="legend-item"><span class="legend-line" style="background:#1d4ed8"></span> අඩු liquidity</span>
       <span class="legend-item">⚪ Price</span><span class="legend-item">🟢/🔴 Big prints</span><span class="legend-item">◌ Price collects liquidity</span>
     </div>
-    <div class="stat-sub">Live Bybit order book (1s snapshots, page open වෙලා ඉඳන්) පමණයි. Wall එකක් price ළඟදී කෑවම (size 60%+ අඩුවීම) තමයි “collects liquidity” කියලා tag කරන්නේ. Educational only.</div>`;
+    <div class="stat-sub">Live Bybit order book (≤20m: 1s snapshots, 1H+: 30s snapshots) — page එක open වෙලා ඉඳන් එකතු කරපු දේ පමණයි (exchange එකෙන් පරණ order book ගන්න බෑ), ඒ නිසා 4H / 12H / 1D වල වම පැත්ත හිස්. Wall එකක් price ළඟදී කෑවම (size 60%+ අඩුවීම) තමයි “collects liquidity” කියලා tag කරන්නේ. Educational only.</div>`;
   const canvas = host.querySelector('.lq-canvas'), sub = host.querySelector('#of-lq-sub'), info = host.querySelector('.lq-info');
   const api = { el: { canvas, sub, info } };
   api.draw = (d) => {
     if (!d || !d.store || !canvas) return null;
-    const data = buildLiquidity(d.store, { windowMs: WINDOWS[st.win][0], price: d.price });
+    const data = buildLiquidity(d.store, { windowMs: WINDOWS[st.win][0], price: d.price, zoom: st.zoom });
     st.data = data;
     drawLiquidity(canvas, data, { price: d.price, dark: d.dark, store: d.store });
-    if (sub) sub.textContent = data.ok ? `${data.cols}s · walls ≥ ${fmtVol(data.wallMin)} · collected ${data.events.length}` : 'collecting…';
+    if (sub) sub.textContent = data.ok ? `${WINDOWS[st.win][1]} · data ${Math.max(1, Math.round(data.haveMs / 60000))}m · zoom ×${st.zoom.toFixed(2)} · walls ≥ ${fmtVol(data.wallMin)} · collected ${data.events.length}` : 'collecting…';
     const last = data.ok && data.events.length ? data.events[data.events.length - 1] : null;
     const txt = last ? `${clock(last.t)} · ${last.side === 'bid' ? 'Bid' : 'Ask'} wall ${fmtVol(last.size)} @ ${formatPrice(last.price)} – price එක කෑවා (collected)` : 'තවම collected wall නෑ';
     if (info && info.__t !== txt) { info.__t = txt; info.textContent = txt; }
     return data;
   };
   host.addEventListener('click', (e) => {
+    const z = e.target && e.target.closest ? e.target.closest('[data-lqz]') : null;
     const b = e.target && e.target.closest ? e.target.closest('[data-lq]') : null;
-    if (!b) return;
-    st.win = Number(b.dataset.lq) || 0;
+    if (!b && !z) return;
+    if (z) st.zoom = z.dataset.lqz === 'in' ? Math.min(ZMAX, +(st.zoom * 1.4).toFixed(3)) : (z.dataset.lqz === 'out' ? Math.max(ZMIN, +(st.zoom / 1.4).toFixed(3)) : 1);
+    else st.win = Number(b.dataset.lq) || 0;
     host.querySelectorAll('[data-lq]').forEach((x) => x.classList.toggle('on', Number(x.dataset.lq) === st.win));
     if (st.lastD) api.draw(st.lastD);
   });

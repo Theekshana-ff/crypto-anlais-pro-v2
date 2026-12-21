@@ -42,7 +42,7 @@ export function niceStep(raw) {
 // ---------------------------------------------------------------- data (pure functions, tested in Node)
 // One series: older closed candles (OHLC + volume only) followed by the live footprint bars (OHLC + bid / ask per price row).
 export function buildSeries(store, candles = []) {
-  const bars = [...store.bars.values()].sort((a, b) => a.t - b.t);
+  const bars = [...store.bars.values()].filter((b) => !b.est).sort((a, b) => a.t - b.t);
   const firstT = bars.length ? bars[0].t : Infinity;
   const hist = (candles || []).filter((c) => c && c.time < firstT && c.high > 0 && c.low > 0 && c.open > 0 && c.close > 0).slice(-(MAX_SERIES - bars.length));
   const out = [];

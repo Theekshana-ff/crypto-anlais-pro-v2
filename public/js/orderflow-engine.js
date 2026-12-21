@@ -20,7 +20,7 @@ export function ofClock(ms) {
 // Signal lifetime: unchanged up to 1H (3 candles, 5 to 30 min). On 4H and longer, 30 minutes would always expire before a 4H-sized stop or target can be reached.
 export const ofSignalTtl = (tfMs) => (tfMs <= 3600e3 ? Math.min(30 * 60e3, Math.max(5 * 60e3, 3 * tfMs)) : Math.min(12 * 3600e3, Math.max(2 * 3600e3, tfMs)));
 const MAX_TRADE_AGE = 20 * 60e3;
-const MAX_BARS = 80;
+const MAX_BARS = 200;
 
 export function niceTick(raw) {
   if (!(raw > 0) || !Number.isFinite(raw)) return 0.01;
@@ -147,7 +147,7 @@ export function addTrade(store, tr) {
   if (!bar) {
     bar = { t: open, open: tr.p, high: tr.p, low: tr.p, close: tr.p, buy: 0, sell: 0, levels: new Map() };
     store.bars.set(open, bar);
-    if (store.bars.size > MAX_BARS) store.bars.delete(store.bars.keys().next().value);
+    if (store.bars.size > MAX_BARS) { let mn = Infinity; for (const k of store.bars.keys()) mn = Math.min(mn, k); store.bars.delete(mn); }
   }
   bar.high = Math.max(bar.high, tr.p); bar.low = Math.min(bar.low, tr.p); bar.close = tr.p;
   const idx = Math.round(tr.p / store.tick);
@@ -200,6 +200,43 @@ export function histWindow(store, now = Date.now(), maxMs = 3600e3, maxBars = 20
   return { startMs, endMs: liveFirst - 1500, nBars };
 }
 
+// Older candles that no executed-trade data could be fetched for: an ESTIMATED footprint from exchange klines (flagged est + hist, drawn dashed,
+// never used for the signal, the profile or the HVN zones). Each source candle's volume is spread over its own high-low range (heavier inside the body);
+// the buy / sell split is the exchange taker-buy volume when the kline carries it (Binance k[9]), otherwise a split from the candle direction.
+export const estSourceInterval = (tfMs) => (tfMs <= 60e3 ? '1m' : tfMs <= 300e3 ? '1m' : tfMs <= 900e3 ? '5m' : tfMs <= 3600e3 ? '15m' : tfMs <= 14400e3 ? '1h' : '4h');
+export function addEstimatedBars(store, klines, { maxRows = 160 } = {}) {
+  let made = 0;
+  const liveFirstBar = store.liveFirstT ? Math.floor(store.liveFirstT / store.tfMs) * store.tfMs : Infinity;
+  for (const k of klines || []) {
+    const t = Number(k[0]), o = Number(k[1]), h = Number(k[2]), l = Number(k[3]), c = Number(k[4]), vol = Number(k[5]);
+    if (![t, o, h, l, c, vol].every(Number.isFinite) || !(vol > 0) || !(l > 0) || h < l) continue;
+    const barT = Math.floor(t / store.tfMs) * store.tfMs;
+    const ex = store.bars.get(barT);
+    if (barT >= liveFirstBar || (ex && !ex.est)) continue;                 // real data always wins
+    let bar = ex;
+    if (!bar) { bar = { t: barT, open: o, high: h, low: l, close: c, buy: 0, sell: 0, levels: new Map(), hist: true, est: true, firstT: t, lastT: t }; store.bars.set(barT, bar); }
+    if (t < bar.firstT) { bar.firstT = t; bar.open = o; }
+    if (t >= bar.lastT) { bar.lastT = t; bar.close = c; }
+    bar.high = Math.max(bar.high, h); bar.low = Math.min(bar.low, l);
+    const lo = Math.round(l / store.tick), hi = Math.round(h / store.tick), n = hi - lo + 1, g = Math.max(1, Math.ceil(n / maxRows));
+    const bLo = Math.min(o, c), bHi = Math.max(o, c);
+    const idxs = [], w = []; let wsum = 0;
+    for (let i = lo; i <= hi; i += g) { const px = i * store.tick, wt = px >= bLo - store.tick && px <= bHi + store.tick ? 2.2 : 1; idxs.push(i); w.push(wt); wsum += wt; }
+    const tb = Number(k[9]);
+    const range = h - l;
+    let buyV = Number.isFinite(tb) && tb >= 0 && tb <= vol * 1.0001 ? tb : vol * Math.min(0.9, Math.max(0.1, 0.5 + (range > 0 ? (c - o) / range : 0) * 0.4));
+    const sellV = vol - buyV;
+    idxs.forEach((i, j) => {
+      let lv = bar.levels.get(i); if (!lv) { lv = [0, 0]; bar.levels.set(i, lv); }
+      lv[1] += buyV * w[j] / wsum; lv[0] += sellV * w[j] / wsum;
+    });
+    bar.buy += buyV; bar.sell += sellV;
+    made++;
+  }
+  while (store.bars.size > MAX_BARS) { let mn = Infinity; for (const k of store.bars.keys()) mn = Math.min(mn, k); store.bars.delete(mn); }
+  return made;
+}
+
 export function addSpotTrade(store, tr) {
   if (!tr || !(tr.p > 0) || !(tr.v > 0) || (tr.side !== 'buy' && tr.side !== 'sell')) return;
   store.nSpot++; store.lastSpotAt = Math.max(store.lastSpotAt, tr.t);
@@ -218,11 +255,17 @@ export function addLiquidation(store, l) {
 export function setBook(store, book, now = Date.now()) {
   store.book = book;
   store.ice.onBook(book);
-  // liquidity heatmap memory: one resting-order snapshot per second, last 20 minutes (drawn by the "Price collects liquidity" chart)
+  // liquidity heatmap memory: 1s snapshots for the last 20 minutes (store.heat) + 30s snapshots of the top 30 levels for the last 24h (store.heatSlow).
+  // This is only what this page has seen live; exchanges do not publish resting-order history.
   const heat = store.heat || (store.heat = []);
   if (!heat.length || now - heat[heat.length - 1].t >= 1000) {
     heat.push({ t: now, bids: book.bids.slice(0, 50), asks: book.asks.slice(0, 50) });
     if (heat.length > 1200) heat.splice(0, heat.length - 1200);
+  }
+  const slow = store.heatSlow || (store.heatSlow = []);
+  if (!slow.length || now - slow[slow.length - 1].t >= 30000) {
+    slow.push({ t: now, bids: book.bids.slice(0, 30), asks: book.asks.slice(0, 30) });
+    if (slow.length > 2880) slow.splice(0, slow.length - 2880);
   }
 }
 
@@ -244,7 +287,7 @@ export function sumWin(arr, from) {
 
 export function sessionProfile(store) {
   const tot = new Map();
-  for (const bar of store.bars.values()) for (const [idx, lv] of bar.levels) tot.set(idx, (tot.get(idx) || 0) + lv[0] + lv[1]);
+  for (const bar of store.bars.values()) if (!bar.est) for (const [idx, lv] of bar.levels) tot.set(idx, (tot.get(idx) || 0) + lv[0] + lv[1]);
   if (!tot.size) return null;
   const idxs = [...tot.keys()].sort((a, b) => a - b);
   let pocI = idxs[0], max = -1, all = 0;

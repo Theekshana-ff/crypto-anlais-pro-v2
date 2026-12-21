@@ -34,7 +34,7 @@ export const VP_MODES = [['total', 'Total'], ['buy', 'Buy'], ['sell', 'Sell'], [
 
 export function profileRows(store, mode = 'total', maxRows = 38) {
   const map = new Map();
-  for (const bar of store.bars.values()) for (const [idx, lv] of bar.levels) { const c = map.get(idx) || [0, 0]; c[0] += lv[0]; c[1] += lv[1]; map.set(idx, c); }
+  for (const bar of store.bars.values()) if (!bar.est) for (const [idx, lv] of bar.levels) { const c = map.get(idx) || [0, 0]; c[0] += lv[0]; c[1] += lv[1]; map.set(idx, c); }
   if (!map.size) return null;
   const idxs = [...map.keys()];
   const lo = Math.min(...idxs), hi = Math.max(...idxs);
@@ -198,7 +198,7 @@ export function drawZ(canvas, { store, dark }) {
 
 // v2.55: transparent profile statistics from executed trades only.
 export function profileStats(store, bars = null, valueAreaPct = 0.70) {
-  const selected = bars || [...store.bars.values()];
+  const selected = (bars || [...store.bars.values()]).filter((b) => !b.est);
   const map = new Map();
   for (const bar of selected) for (const [idx, lv] of bar.levels) map.set(idx, (map.get(idx) || 0) + lv[0] + lv[1]);
   if (!map.size) return { ok:false, source:'none', reason:'No executed-trade volume available.' };
@@ -218,7 +218,7 @@ export function profileStats(store, bars = null, valueAreaPct = 0.70) {
 }
 
 export function fixedRangeProfile(store, startMs, endMs) {
-  const bars=[...store.bars.values()].filter(b=>b.t>=startMs && b.t<=endMs);
+  const bars=[...store.bars.values()].filter(b=>!b.est && b.t>=startMs && b.t<=endMs);
   if (!bars.length) return { ok:false, reason:'No executed trades in selected range.' };
   return profileStats(store,bars);
 }

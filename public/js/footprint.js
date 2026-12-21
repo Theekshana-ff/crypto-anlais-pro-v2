@@ -7,7 +7,7 @@ import { imbalanceOf, ofTfLabel } from './orderflow-engine.js';
 
 const MODES = [['ba', 'Bid×Ask'], ['delta', 'Delta'], ['vol', 'Volume']];
 const MULTS = [0, 1, 2, 5, 10, 20];
-const AXIS_W = 46, TAGS_W = 68, PROFILE_W = 58, HDR = 30, FTR = 16, PAD_T = 4, CANDLE_ONLY_W = 12, MAX_BARS = 40, MAX_BODY_PX = 560;
+const AXIS_W = 46, TAGS_W = 68, PROFILE_W = 58, HDR = 30, FTR = 16, PAD_T = 4, CANDLE_ONLY_W = 12, MAX_BARS = 120, MAX_BODY_PX = 560;
 const ZMIN = 0.8, ZMAX = 2;
 
 const fmtVol = (v) => {
@@ -119,7 +119,7 @@ function levelTags(d) {
 // High Volume Nodes of the visible footprint (all bars, history + live): local peaks of the row volume. pct = share of the dominant side at that row.
 export function hvnZones(store, L, max = 3) {
   const n = L.nRows, tot = new Array(n).fill(0), buy = new Array(n).fill(0);
-  for (const bar of store.bars.values()) for (const [idx, lv] of bar.levels) { const r = L.rowOfIdx(idx); if (r >= 0 && r < n) { tot[r] += lv[0] + lv[1]; buy[r] += lv[1]; } }
+  for (const bar of store.bars.values()) if (!bar.est) for (const [idx, lv] of bar.levels) { const r = L.rowOfIdx(idx); if (r >= 0 && r < n) { tot[r] += lv[0] + lv[1]; buy[r] += lv[1]; } }
   const pos = tot.filter((v) => v > 0).sort((a, b) => a - b);
   if (pos.length < 5) return [];
   const thr = pos[Math.floor(pos.length * 0.8)];
@@ -191,11 +191,11 @@ function drawMain(ctx, L, d, st, ox) {
     for (const [r, lv] of rows) {
       const tot = lv[0] + lv[1];
       if (tot > pocV) { pocV = tot; pocR = r; }
-      imb[r] = Math.max(lv[0], lv[1]) >= maxCell * 0.04 ? imbalanceOf(lv, 3) : null;
+      imb[r] = !s.bar.est && Math.max(lv[0], lv[1]) >= maxCell * 0.04 ? imbalanceOf(lv, 3) : null;
     }
     for (const [r, lv] of rows) {
       const y = L.yOfRow(r), tot = lv[0] + lv[1], dl = lv[1] - lv[0];
-      const a = 0.1 + 0.5 * Math.min(1, tot / maxCell);
+      const a = (0.1 + 0.5 * Math.min(1, tot / maxCell)) * (s.bar.est ? 0.55 : 1);
       ctx.fillStyle = dl >= 0 ? `rgba(22,163,74,${a.toFixed(2)})` : `rgba(220,38,38,${a.toFixed(2)})`;
       if (st.mode === 'vol') { ctx.fillStyle = `rgba(37,99,235,${(0.08 + 0.55 * Math.min(1, tot / maxCell)).toFixed(2)})`; }
       ctx.fillRect(cx0, y + 0.5, cw, rowH - 1);
@@ -225,6 +225,7 @@ function drawMain(ctx, L, d, st, ox) {
         dir = dd; run = dd ? 1 : 0;
       }
     }
+    if (s.bar.est) { ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(100,116,139,0.7)'; ctx.lineWidth = 1; ctx.strokeRect(cx0 + 0.5, L.yOfRow(Math.max(...rows.keys())) + 0.5, cw - 1, (Math.max(...rows.keys()) - Math.min(...rows.keys()) + 1) * rowH - 1); ctx.setLineDash([]); }
     if (pocR >= 0) { ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.8; ctx.strokeRect(cx0 + 0.5, L.yOfRow(pocR) + 1, cw - 1, rowH - 2); }
     if (st.sel && st.sel.t === s.t) { ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2; ctx.strokeRect(cx0 + 1, L.yOfRow(st.sel.r) + 1, cw - 2, rowH - 2); }
     hit.push(s);
@@ -236,9 +237,9 @@ function drawMain(ctx, L, d, st, ox) {
     if (!s.bar) return;
     const dl = s.bar.buy - s.bar.sell, cx = s.x + 12 + (s.w - 14) / 2;
     ctx.textAlign = 'center'; ctx.font = '600 9.5px Inter, sans-serif';
-    ctx.fillStyle = muted; ctx.fillText('Σ ' + fmtVol(s.bar.buy + s.bar.sell), cx, PAD_T + 8);
-    ctx.fillStyle = dl >= 0 ? buyTx : sellTx; ctx.fillText('Δ ' + sgnTxt(dl), cx, PAD_T + 21);
-    ctx.fillStyle = muted; ctx.font = '500 9px Inter, sans-serif'; ctx.fillText(hhmm(s.t) + (s.bar.hist ? '·h' : ''), cx, L.top + nRows * rowH + 9);
+    ctx.fillStyle = muted; ctx.fillText((s.bar.est ? '~Σ ' : 'Σ ') + fmtVol(s.bar.buy + s.bar.sell), cx, PAD_T + 8);
+    ctx.fillStyle = dl >= 0 ? buyTx : sellTx; ctx.fillText((s.bar.est ? '~Δ ' : 'Δ ') + sgnTxt(dl), cx, PAD_T + 21);
+    ctx.fillStyle = muted; ctx.font = '500 9px Inter, sans-serif'; ctx.fillText(hhmm(s.t) + (s.bar.est ? '·e' : (s.bar.hist ? '·h' : '')), cx, L.top + nRows * rowH + 9);
   });
   if (!L.hasBars) { ctx.fillStyle = muted; ctx.textAlign = 'left'; ctx.font = '500 11px Inter, sans-serif'; ctx.fillText('Live / history trades එනකම් footprint cells පේන්නේ නෑ…', 24, top + 18); }
 
@@ -278,7 +279,7 @@ function drawMain(ctx, L, d, st, ox) {
 
   // session volume profile + live DOM (resting liquidity) on the right
   const tot = new Array(nRows).fill(0), buy = new Array(nRows).fill(0);
-  for (const bar of store.bars.values()) for (const [idx, lv] of bar.levels) { const r = L.rowOfIdx(idx); if (r >= 0 && r < nRows) { tot[r] += lv[0] + lv[1]; buy[r] += lv[1]; } }
+  for (const bar of store.bars.values()) if (!bar.est) for (const [idx, lv] of bar.levels) { const r = L.rowOfIdx(idx); if (r >= 0 && r < nRows) { tot[r] += lv[0] + lv[1]; buy[r] += lv[1]; } }
   const maxP = Math.max(1e-12, ...tot);
   const px = L.profX, pw = 32;
   ctx.fillStyle = muted; ctx.font = '600 8.5px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('VP', px, PAD_T + 8); ctx.fillText('DOM', px + pw + 2, PAD_T + 8);
@@ -381,7 +382,7 @@ export function mountFootprint(host, st) {
       <span class="legend-item"><b>bold</b> = imbalance 3×</span><span class="legend-item">▮ stacked imbalance</span>
       <span class="legend-item">VP = volume profile</span><span class="legend-item">DOM = order book</span>
       <span class="legend-item">◯ Absorption (රතු = heavy)</span><span class="legend-item">◆ Iceberg</span>
-      <span class="legend-item">HVN band = high volume node (volume | %)</span><span class="legend-item">·h = history candle (Binance real trades)</span>
+      <span class="legend-item">HVN band = high volume node (volume | %)</span><span class="legend-item">·h = history candle (Binance real trades)</span><span class="legend-item">·e / ~ / dashed = ESTIMATE (volume spread over the candle range, taker buy/sell split)</span>
     </div>`;
   const q = (s) => (host.querySelector ? host.querySelector(s) : null);
   const el = { axis: q('.fp-axis'), main: q('.fp-main'), tags: q('.fp-tags'), scroll: q('.fp-scroll'), info: q('.fp-info'), sub: q('#of-fp-sub') };
@@ -409,7 +410,7 @@ export function mountFootprint(host, st) {
     drawAxis(actx, L, d);
     drawTags(tctx, L, d);
     last = { L, ox, hit };
-    if (el.sub) el.sub.textContent = `tick ${formatPrice(L.tick * L.m)} · ${ofTfLabel(d.store.tfMs)} · bars ${L.slots.filter((s) => s.bar).length}`;
+    if (el.sub) el.sub.textContent = `tick ${formatPrice(L.tick * L.m)} · ${ofTfLabel(d.store.tfMs)} · bars ${L.slots.filter((s) => s.bar).length}${L.slots.some((s) => s.bar && s.bar.est) ? ` (est ${L.slots.filter((s) => s.bar && s.bar.est).length})` : ''}`;
     if (st.follow && el.scroll) { st.programmatic = true; el.scroll.scrollLeft = el.scroll.scrollWidth; }
     return L;
   };
@@ -432,9 +433,10 @@ export function mountFootprint(host, st) {
     const r = Math.max(0, Math.min(L.nRows - 1, L.nRows - 1 - Math.floor((cy - L.top) / L.rowH)));
     const rows = groupBar(L, s.bar), lv = rows.get(r) || [0, 0];
     st.sel = { t: s.t, r };
-    const im = imbalanceOf(lv, 3);
+    const im = s.bar.est ? null : imbalanceOf(lv, 3);
+    const estTxt = s.bar.est ? ' · ESTIMATE (real bid/ask නෙවෙයි)' : '';
     const p0 = (L.loI + r * L.m) * L.tick;
-    return `${formatPrice(p0)}${L.m > 1 ? ' – ' + formatPrice(p0 + (L.m - 1) * L.tick) : ''} · Bid ${fmtVol(lv[0])} × Ask ${fmtVol(lv[1])} · Δ ${sgnTxt(lv[1] - lv[0])} · Σ ${fmtVol(lv[0] + lv[1])}${im ? ' · ' + (im === 'buy' ? 'Buy imbalance (ask ≥ 3× bid)' : 'Sell imbalance (bid ≥ 3× ask)') : ''}`;
+    return `${formatPrice(p0)}${L.m > 1 ? ' – ' + formatPrice(p0 + (L.m - 1) * L.tick) : ''} · Bid ${fmtVol(lv[0])} × Ask ${fmtVol(lv[1])} · Δ ${sgnTxt(lv[1] - lv[0])} · Σ ${fmtVol(lv[0] + lv[1])}${estTxt}${im ? ' · ' + (im === 'buy' ? 'Buy imbalance (ask ≥ 3× bid)' : 'Sell imbalance (bid ≥ 3× ask)') : ''}`;
   };
 
   if (el.main && el.main.addEventListener) {

@@ -2,7 +2,7 @@
 import { formatPrice, escapeHtml, coinLogoHtml, bybitPerpFor } from './coins.js';
 import { formatHeaderDateTime } from './datetime.js';
 import {
-  OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, addHistTrade, histWindow, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
+  OF_TFS, ofTfMs, ofTfMinutes, ofClock, niceTick, atrOf, createFlowStore, addTrade, addHistTrade, histWindow, addEstimatedBars, estSourceInterval, addSpotTrade, addLiquidation, setBook, analyzeFlow, imbalanceOf,
   liveCandleView, marketDirection, flowGuide, flowSteps, createSignalTracker, rangeSince, trackStats, bookMetrics, detectExhaustion
 } from './orderflow-engine.js';
 import { mountFootprint, createFpState } from './footprint.js';
@@ -190,18 +190,18 @@ function createSession(pair, tf, seedCandles) {
   S.backfill = async () => {
     if (S.histState !== 'idle') return;
     const win = histWindow(store);
-    if (!win) { S.histState = 'skip'; return; }
+    if (!win) { S.histState = 'skip'; await S.estimate(); return; }
     S.histState = 'loading';
     const rows = [];
-    let fromId = null, done = false, reqs = 0, total = 0;
+    let fromId = null, done = false, reqs = 0, total = 0, src = '';
     try {
       while (!done && reqs < 14 && total < 120000 && !S.stopped) {
-        const q = `/api/trades-history?symbol=${encodeURIComponent(px.symbol)}&startTime=${win.startMs}&endTime=${Math.floor(win.endMs)}` + (fromId !== null ? `&fromId=${fromId}` : '');
+        const q = `/api/trades-history?symbol=${encodeURIComponent(px.symbol)}&startTime=${win.startMs}&endTime=${Math.floor(win.endMs)}` + (fromId !== null ? `&fromId=${fromId}` : '') + (src ? `&src=${src}` : '');
         const r = await fetch(q, { cache: 'no-store' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const j = await r.json();
         if (!j.ok || !Array.isArray(j.trades)) throw new Error(j.error || 'bad response');
-        reqs++; total += j.trades.length;
+        reqs++; total += j.trades.length; src = j.source || src; S.histSource = src;
         for (const x of j.trades) { const tr = { t: x[0], p: x[1] / px.mult, v: x[2] * px.mult, side: x[3] ? 'buy' : 'sell' }; rows.push(tr); addHistTrade(store, tr); }
         done = !!j.done || j.nextFromId == null;
         fromId = j.nextFromId;
@@ -214,6 +214,23 @@ function createSession(pair, tf, seedCandles) {
       S.histBars = [...store.bars.values()].filter((b) => b.hist || b.partialFilled).length;
       S.histState = rows.length ? 'ok' : 'empty';
     } catch (e) { S.histState = 'error'; S.histError = String((e && e.message) || e); }
+    S.last = {}; if (S.tick) S.tick();
+    await S.estimate();
+  };
+
+  // Candles that real trades could not cover (before the window, or the exchange was unreachable): ESTIMATED footprint from klines (clearly flagged).
+  S.estimate = async () => {
+    if (S.estState) return;
+    S.estState = 'loading';
+    try {
+      const iv = estSourceInterval(store.tfMs);
+      const r = await fetch(`/api/klines?symbol=${encodeURIComponent(pair)}&interval=${iv}&limit=1000`, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const rows = await r.json();
+      if (!Array.isArray(rows)) throw new Error('bad klines');
+      S.estBars = addEstimatedBars(store, rows);
+      S.estState = S.estBars ? 'ok' : 'empty';
+    } catch (e) { S.estState = 'error'; S.estError = String((e && e.message) || e); }
     S.last = {}; if (S.tick) S.tick();
   };
 
@@ -321,7 +338,13 @@ function createSession(pair, tf, seedCandles) {
       }
       if (S.fp) S.fp.draw({ store, candles: S.candles, res, price, dark, plan: view0.lock ? { ...view0.lock.plan, signal: view0.lock.dir } : null });
       if (S.lq) S.lq.draw({ store, price, dark });
-      if (S.fp && S.fp.el.sub) { const hs = { loading: ' · history loading…', error: ' · history ✗', empty: ' · history ✗ (no trades)', ok: ` · history ✓ ${S.histBars} bars` }[S.histState]; if (hs) S.fp.el.sub.textContent += hs; }
+      if (S.fp && S.fp.el.sub) {
+        const realN = [...store.bars.values()].filter((b) => b.hist && !b.est).length, estN = [...store.bars.values()].filter((b) => b.est).length;
+        const hs = { loading: ' · history loading…', error: ` · history ✗ (${S.histError || ''})`, empty: ' · history ✗ (no trades)', ok: '' }[S.histState] || '';
+        const es = S.estState === 'loading' ? ' · est loading…' : (S.estState === 'error' ? ' · est ✗' : '');
+        S.fp.el.sub.textContent += `${hs}${realN ? ` · real hist ${realN}` : ''}${es}${S.histSource ? ' · ' + S.histSource.replace('binance-', '').replace('-aggTrades', '') : ''}`;
+        void estN;
+      }
       drawCvd(S.dom.cvd, { store, price, dark });
       const bm = bookMetrics(store.book, price);
       if (bm.ok && nowMs - S.obiAt >= 1000) { S.obiAt = nowMs; S.obiHist.push({ t: nowMs, obi: bm.obi }); if (S.obiHist.length > 300) S.obiHist.shift(); }
