@@ -601,5 +601,9 @@ Results are cached for 5 minutes and the scan runs in the background (3 coins at
 - Footprint shows up to 120 candles. Candles with real trades (live / Binance perp, falling back to Binance spot) carry `·h`; older candles carry an ESTIMATED footprint (`·e`, dashed) built from klines (taker buy/sell split). Estimates never feed the signal, profile or HVN.
 - Liquidity heatmap: 5m / 15m / 1H / 4H / 12H / 1D windows and − / + / Auto zoom.
 
+
 ## v2.56.2
-- Liquidity heatmap rebuilt: time axis fits the data that exists, separate time (⟷) and price (↕) zoom, drag to pan, pinch / wheel to zoom, round price ticks, Live button.
+- Hardened live, historical and spot trade ingestion against malformed timestamps, non-finite prices/volumes and invalid aggressor sides.
+- Hardened liquidation ingestion against malformed timestamps, non-finite prices/volumes and invalid liquidation-side flags.
+- Added regression assertions proving invalid exchange payloads are rejected without mutating order-flow state.
+- Preserved existing Order Flow UI, exchange feeds, analysis engines and all prior project features.
