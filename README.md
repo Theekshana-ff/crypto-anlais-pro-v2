@@ -1,4 +1,23 @@
-# CryptoAnlais Pro v2.55.3
+# CryptoAnlais Pro v2.56.5
+
+## v2.56.5: Order Flow line-by-line review + project scan fixes (nothing removed)
+
+Reviewed line by line: `orderflow.js`, `orderflow-engine.js`, `footprint.js`, `of-keychart.js`, `of-liquidity.js`, `of-liqheat.js`, `of-charts.js`, `of-advanced.js`, `api/trades.js`, `api/trades-history.js`, `api/klines.js`. Also read: `server.js`, `sw.js`, `vercel.json`, `api/ai.js`, `api/news.js`, `api/futures.js`, `api/online.js`, `api/tickers.js`, `api/telegram.js`, `lib/global-limits.js`. The other files were checked with the automated tests, a static import / undefined-call check and an import smoke test, not read line by line.
+
+Faults fixed:
+- **`/api/trades-history` was not registered in `server.js`.** On the local / Termux server the footprint history (real trades for candles that closed before the page was opened) always answered 404. Vercel was not affected. A new test now fails if any `api/*.js` file is not routed by `server.js`.
+- **A broken saved forward-test record could freeze the whole Order Flow page.** A stored row without a valid time made `toISOString()` throw inside the 500 ms tick, so every panel after it stopped updating. Rows without a valid time are now dropped on load and the row renderer is guarded.
+- **Liquidation topic no longer shares a subscribe message with trades + order book.** If Bybit rejects an optional topic, trades and the book are not affected.
+- **Footprint status text** is built once per tick and passed to the chart (it was appended with `+=` on every tick).
+- **Footprint follow mode** no longer swallows the first swipe after you scroll away from the live edge.
+- **Footprint estimated bar** with no visible rows no longer calls `Math.max()` on nothing.
+- **Liquidation heatmap** removes its `fullscreenchange` listener when the page is left (one listener leaked per visit).
+- **Alert sound**: the audio context is resumed if the browser started it suspended.
+- **Settings page** (Telegram fields) no longer crashes when browser storage is blocked.
+- README title and notes brought up to date; service-worker cache bumped to `v2.56.5-r1`.
+- New test: `tests/scan-v256-5-test.mjs` (in `npm test`).
+
+Honest limits (unchanged): the live tape exists only while the page is open; Bybit recent trades are capped at 1000; estimated footprint bars (`·e`) are volume-based estimates; live exchange / Vercel / device behaviour cannot be proven by offline tests.
 
 ## v2.55.3: Vercel without Redis works again, Bybit futures fallback (all features retained)
 
@@ -607,3 +626,11 @@ Results are cached for 5 minutes and the scan runs in the background (3 coins at
 - Hardened liquidation ingestion against malformed timestamps, non-finite prices/volumes and invalid liquidation-side flags.
 - Added regression assertions proving invalid exchange payloads are rejected without mutating order-flow state.
 - Preserved existing Order Flow UI, exchange feeds, analysis engines and all prior project features.
+
+
+## v2.56.3 — Order Flow liquidity chart fix
+- Fixed the Price Collects Liquidity heatmap toolbar: zoom-in / zoom-out no longer falls through to the timeframe handler with a null button.
+- Improved mobile chart gestures: one-finger pan, two-finger pinch zoom with midpoint pan, and a page-scroll mode that does not also manipulate the chart.
+- Added responsive redraw on container resize and chart cleanup on Order Flow remount / destroy.
+- Preserved the live Bybit order-book snapshot source. The heatmap remains based on order-book data collected while the page is open; it does not fabricate historical resting orders.
+- Full automated `npm test` suite passed in the local build environment. Live Bybit / Vercel / physical-device testing still requires deployment and a real browser/network.
