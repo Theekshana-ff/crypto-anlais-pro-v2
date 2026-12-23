@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.62.0",
-  "description": "Crypto Analyzer PRO v2.62.0: Order Flow line-by-line review + project scan fixes",
+  "version": "2.65.0",
+  "description": "Crypto Analyzer PRO v2.65.0: Order Flow line-by-line review + project scan fixes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

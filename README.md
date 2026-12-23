@@ -1,6 +1,6 @@
-# CryptoAnlais Pro v2.62.0
+# CryptoAnlais Pro v2.65.0
 
-## v2.62.0: saved zones and safe history back-fill
+## v2.65.0: saved zones and safe history back-fill
 
 - Order blocks, FVG, equal highs / lows and naked POCs are saved per coin and timeframe. A saved item is dropped if price broke it, or if the page was closed longer than the loaded candles cover.
 - History back-fill goes bar by bar, newest first, and marks a bar real only when its whole window arrived. Incomplete bars stay estimates and are not used for stacked imbalance, unfinished auction or naked POC.
