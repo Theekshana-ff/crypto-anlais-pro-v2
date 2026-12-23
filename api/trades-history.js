@@ -36,7 +36,7 @@ module.exports = async function handler(req, res) {
   }
   const started = Date.now();
   const preferred = String(req.query.src || '');
-  let rows = [], cursor = fromId, done = false, lastId = fromId, error = null, used = null;
+  let chunk = startTime, rows = [], cursor = fromId, done = false, lastId = fromId, error = null, used = null;
   const order = SOURCES.filter((x) => x.name === preferred).concat(SOURCES.filter((x) => x.name !== preferred || false));
   const seen = new Set();
   for (const src of order) {
@@ -44,11 +44,11 @@ module.exports = async function handler(req, res) {
     if (Date.now() - started > BUDGET_MS - 900) break;
     try {
       while (Date.now() - started < BUDGET_MS - 700) {
-        const q = cursor === null ? `startTime=${startTime}&endTime=${Math.min(endTime, startTime + 3599e3)}` : `fromId=${cursor}`;
+        const q = cursor === null ? `startTime=${chunk}&endTime=${Math.min(endTime - 1, chunk + 3599e3)}` : `fromId=${cursor}`;
         const list = await getJson(src.url(symbol, q), Math.max(800, BUDGET_MS - (Date.now() - started)));
         if (!Array.isArray(list)) throw new Error('bad response');
         used = src.name;
-        if (!list.length) { done = true; break; }
+        if (!list.length) { if (cursor === null && chunk + 3599e3 < endTime - 1) { chunk += 3599e3 + 1; continue; } done = true; break; }
         let reached = false;
         for (const x of list) {
           const t = Number(x.T), p = Number(x.p), v = Number(x.q);
@@ -56,6 +56,7 @@ module.exports = async function handler(req, res) {
           if (Number.isFinite(t) && p > 0 && v > 0) rows.push([t, p, v, x.m ? 0 : 1]);   // m = buyer is the maker -> the aggressor SOLD
           lastId = Number(x.a);
         }
+        if (!reached && list.length < 1000 && cursor === null && chunk + 3599e3 < endTime - 1) { chunk += 3599e3 + 1; continue; }
         if (reached || list.length < 1000) { done = true; break; }
         cursor = lastId + 1;
       }
