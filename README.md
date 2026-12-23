@@ -1,4 +1,57 @@
-# CryptoAnlais Pro v2.56.5
+# CryptoAnlais Pro v2.62.0
+
+## v2.62.0: saved zones and safe history back-fill
+
+- Order blocks, FVG, equal highs / lows and naked POCs are saved per coin and timeframe. A saved item is dropped if price broke it, or if the page was closed longer than the loaded candles cover.
+- History back-fill goes bar by bar, newest first, and marks a bar real only when its whole window arrived. Incomplete bars stay estimates and are not used for stacked imbalance, unfinished auction or naked POC.
+
+## v2.61.0
+
+## v2.61.0: Order Flow concepts auto-detected on the chart, zone lifecycle, touch fixes, real history backfill (nothing removed)
+
+Order Flow only. Added (public/js/of-flow.js, drawn by of-adv.js):
+- Stacked imbalance (3+ price rows in a row, 3x ask vs bid one tick below), drawn on the bar.
+- Delta divergence (new price high / low that delta did not confirm), with alert.
+- CVD trend vs price (confirms, weak, hidden buying) and acceleration.
+- Absorption tracking: watching / confirmed; failed absorption is deleted.
+- Unfinished auction (high / low with volume on both sides that price has not revisited).
+- Naked POC lines from earlier bars, saved on the device and rebuilt on reload.
+- Order book spoof filter: walls shown as real (stayed 8 s, never pulled) or spoof-like (pulled when price came close).
+- Liquidation cascade alert (3+ same-side liquidations inside 30 s above a size threshold).
+
+Zone lifecycle (of-detect.js): order blocks are dropped when a close goes through them and dimmed "Tested" when only a wick returned; FVG shrinks as it fills and is removed when filled; equal highs / lows are removed once swept.
+
+Chart touch: touch-action none so the page no longer scrolls under your finger; one finger drags in time and price, drag on the price axis scales it, two fingers pinch-zoom without dragging, double tap resets, Shift + wheel moves price. Full screen locks page scroll and redraws on rotation.
+
+History: bars that closed before the page opened are back-filled from /api/trades-history (Binance USDT-M aggTrades, up to 3 h, <= 1H charts). That is a different venue from the live Bybit tape, so sizes differ a little; status is shown.
+
+Fixes (v2.60.0): funding rate 0, stale book after reconnect, malformed WS frames, liquidation shape, timers on leave, partial first bar, duplicate swings, replay plan, signal storage writes, Telegram failure, audio resume.
+
+Honest limits: the live tape only grows while the page is open; Bybit recent trades capped at 1000; back-fill is another venue and 1H or lower only; (est) levels and leverage clusters are estimates; not tested on a real phone or against live exchanges here.
+
+## v2.60.0: Order Flow bug fixes + advanced tools (nothing removed)
+
+Fixed:
+- Funding rate showed "-" when the rate was exactly 0 (falsy check). Now shown as 0.0000%.
+- After a WebSocket reconnect the old order-book maps were kept, so stale walls stayed on the chart. They are cleared on every connect.
+- A malformed WebSocket frame (or one without data) could throw inside onmessage. Now ignored.
+- Liquidation feed: the shape of allLiquidation (array or object) is normalised; values are numbers; up to 500 kept for the map.
+- Reconnect timers were not cleared when leaving the page. destroyOrderFlow now clears timeouts too.
+- Delta: the first tape bar is partial (page opened mid-candle). It is now marked as an estimate instead of "real".
+- detect(): the same swing high / low was pushed up to 4 times (once per loop step). Duplicates removed, so support / resistance "x count" is no longer inflated.
+- makePlan(): replay passed delta 0 so replay never showed a plan. It now accepts null (skip delta). Also guards risk = 0.
+- Signal record: guards for empty candle list, writes to browser storage only when the data changed (was every 2 s), Telegram failure no longer throws.
+- Alert sound: AudioContext is resumed when suspended.
+
+Added (public/js/of-adv.js):
+- Key levels (absorption, imbalance, tape stacks) drawn on the chart, merged and scored, invalidated when price closes through.
+- Liquidation map: real liquidations from Bybit bucketed by price, diamonds on chart, plus clearly-labelled ESTIMATED leverage clusters.
+- Session tape stats: total buy / sell, delta, tape POC.
+- Backtest of the Order Flow plan on the loaded candles: trades, win rate, net R, max drawdown, expectancy.
+- Position size with fees and a leverage warning.
+- Alert rules (delta exhaustion, absorption, liquidation burst, key-level touch) sent to sound / Telegram.
+
+Honest limits: the live tape exists only while the page is open; Bybit recent trades are capped at 1000; (est) levels and leverage clusters are estimates; the backtest ignores fees and slippage and uses only the 300 loaded candles.
 
 ## v2.56.5: Order Flow line-by-line review + project scan fixes (nothing removed)
 
