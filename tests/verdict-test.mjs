@@ -1,0 +1,12 @@
+import { verdict } from '../public/js/verdict.js';
+let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
+const long = (o = {}) => ({ ok: true, d: 1, plan: { d: 1, valid: true, limit: false, e: 100, sl: 98, tp1: 104, tp2: 106 }, ...o });
+ok(verdict(long(), long(), null, 100).grade === 'A', 'both ready = A');
+ok(verdict(long(), { ok: false, d: 1 }, null, 100).grade === 'B', 'one ready + agree = B');
+ok(verdict(long(), null, null, 100).grade === 'C', 'single = C');
+ok(verdict(long(), long({ d: -1 }), null, 100).action === 'WAIT', 'conflict = WAIT');
+ok(verdict(long({ ok: false }), null, null, 100).action === 'WAIT', 'not confirmed = WAIT');
+ok(verdict(long(), null, null, 97).plan === null, 'price past SL = no plan');
+ok(verdict(long({ plan: { d: 1, valid: true, limit: true, e: 100, sl: 98, tp1: 120, tp2: 130 } }), null, null, 110).action === 'WAIT', 'far limit = WAIT');
+ok(verdict(null, null, null, 100).action === 'WAIT', 'no data = WAIT');
+console.log(fails ? 'verdict-test FAILED' : 'verdict-test OK'); process.exit(fails ? 1 : 0);

@@ -1,0 +1,13 @@
+import assert from 'assert';
+import { mergeZones, packZones, mergePOCs } from '../public/js/of-store.js';
+const k = Array.from({ length: 10 }, (_, i) => ({ t: (i + 10) * 100, o: 100, h: 101, l: 99, c: 100 }));
+const ob = { type: 'ob', d: 1, top: 95, bot: 94, t: 100, text: 'Buy OB' };
+const saved = { seen: 1500, z: [ob] };
+assert(mergeZones(saved, [], k, 100).length === 1, 'old unbroken zone kept');
+assert(mergeZones(saved, [], k.map((x, i) => i === 5 ? { ...x, l: 90, c: 90 } : x), 100).length === 0, 'broken zone dropped');
+assert(mergeZones({ ...saved, seen: 100 }, [], k, 100).length === 0, 'unverifiable gap dropped');
+assert(mergeZones(null, [], k, 100).length === 0, 'no save');
+assert(packZones(mergeZones(saved, [], k, 100), k).z[0].t === 100, 'time survives repacking');
+const pocs = mergePOCs({ seen: 1500, npoc: [{ p: 90, t: 100 }, { p: 100, t: 200 }] }, [], k, 100);
+assert(pocs.length === 1 && pocs[0].p === 90, 'touched POC removed, untouched kept');
+console.log('of-store-test OK');
