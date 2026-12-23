@@ -1,13 +1,13 @@
 // Canvas chart: drag to scroll, pinch / wheel to zoom
 export const dp = p => p >= 1000 ? 1 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8;
 export const short = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(Math.abs(v) < 10 ? 2 : 0);
-const G = '#1fc7a0', R = '#f23f68';
+const G = '#12a67c', R = '#e0245e', BG = '#151a21';
 
 export function createChart(cv, S) {
-  const view = { n: 60, off: 0, ps: 1, po: 0 }, pts = new Map();     // ps = price scale, po = price offset (fraction of range)
+  const view = { n: cv.clientWidth < 600 ? 40 : 90, off: 0, ps: 1, po: 0 }, pts = new Map();     // ps = price scale, po = price offset (fraction of range)
   let lastX = 0, lastY = 0, lastGap = 0, downX = 0, downY = 0, cross = null, seenT = 0, mode = null, moved = false;
   const clampOff = () => { view.off = Math.max(0, Math.min(Math.max(0, S.k.length - 20), view.off)); };
-  const zoom = f => { view.n = Math.max(S.minBars || 25, Math.min(200, view.n * f)); draw(); };
+  const zoom = f => { view.n = Math.max(S.minBars || 20, Math.min(200, view.n * f)); draw(); };
   const AXIS = 64;
   cv.onpointerdown = e => {
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
@@ -23,6 +23,8 @@ export function createChart(cv, S) {
     up(e);
     if (!wasTap) return;
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (y > r.height - 90 || x > r.width - AXIS) return;
+    if (cross && Math.hypot(cross.x - x, cross.y - y) < 14) { cross = null; S.tap(); return draw(); }
     cross = { x, y };
     S.tap(S.hits.findLast(h => Math.hypot(h.x - x, h.y - y) <= h.r + 4), S.priceAt?.(y));
     draw();
@@ -52,6 +54,7 @@ export function createChart(cv, S) {
     if (!W || !S.k.length) return;
     cv.width = W * r; cv.height = Ht * r;
     const c = cv.getContext('2d'); c.scale(r, r); c.font = '10px Inter, sans-serif';
+    c.fillStyle = BG; c.fillRect(0, 0, W, Ht);
     const newT = S.k[S.k.length - 1].t;
     if (view.off && seenT && newT > seenT) view.off++;
     seenT = newT; S.hits = [];
@@ -67,7 +70,10 @@ export function createChart(cv, S) {
     const text = (s, x, y, col = '#9aa7bd') => { c.fillStyle = col; c.fillText(s, x, y); };
     const tag = (p, col, label) => { const y = Y(p); if (y < 0 || y > ph) return; c.fillStyle = col; c.fillRect(pw, y - 8, 64, 16); text(label || p.toFixed(dp(p)), pw + 4, y + 3, '#fff'); };
 
-    for (let i = 0; i <= 5; i++) { const p = min + (max - min) * i / 5; line(0, Y(p), pw, Y(p), '#1c2740'); text(p.toFixed(dp(p)), pw + 4, Y(p) + 3); }
+    const raw = (max - min) / 6, mag = 10 ** Math.floor(Math.log10(raw)), tick = [1, 2, 2.5, 5, 10].find(m => m * mag >= raw) * mag;
+    const gap = Math.ceil(70 / bw);
+    for (let i = start; i < end; i++) if (i % gap === 0) line(X(i), 0, X(i), ph, '#1f252e');
+    for (let p = Math.ceil(min / tick) * tick; p < max; p += tick) { line(0, Y(p), pw, Y(p), '#1f252e'); text(p.toFixed(dp(p)), pw + 4, Y(p) + 3); }
     c.save(); c.beginPath(); c.rect(0, 0, pw, ph); c.clip();
     if (a) {
       if (on.profile) {
@@ -82,7 +88,7 @@ export function createChart(cv, S) {
         text(z.text, pw - c.measureText(z.text).width - 4, y - 2, z.type === 'liq' ? '#c58bff' : col);
       }
       if (on.sr) for (const [list, col, name] of [[a.sup, G, 'Support'], [a.res, R, 'Resistance']]) for (const v of list) {
-        c.lineWidth = 2; line(0, Y(v.p), pw, Y(v.p), col + 'bb'); c.lineWidth = 1; text(`${name} ×${v.n}`, pw * 0.45, Y(v.p) - 3, col);
+        line(0, Y(v.p), pw, Y(v.p), col + '99'); text(`${name} ×${v.n}`, 4, Y(v.p) - 3, col);
       }
     }
     k.forEach((x, j) => {
@@ -95,16 +101,13 @@ export function createChart(cv, S) {
       if (m.text === 'ABS') { c.strokeStyle = '#f5b642'; c.beginPath(); c.arc(X(m.i), Y(m.p), 6, 0, 7); c.stroke(); text('ABS', X(m.i) - 9, Y(m.p) + (m.d > 0 ? 18 : -10), '#f5b642'); }
       else { line(X(m.from), Y(m.p), X(m.i), Y(m.p), col, [4, 3]); text(m.text, (X(m.from) + X(m.i)) / 2 - 10, Y(m.p) - 3, col); }
     }
-    if (on.bubbles) for (let i = start; i < end; i++) for (const b of S.big.get(S.k[i].t) || []) {
-      const rad = Math.min(16, 5 + Math.sqrt(b.q * b.p / S.bigMin) * 2);
-      c.fillStyle = (b.d > 0 ? G : R) + 'aa'; c.beginPath(); c.arc(X(i), Y(b.p), rad, 0, 7); c.fill();
-      const row = S.fp.get(S.k[i].t)?.rows.get(b.p.toFixed(dp(b.p))) || [0, b.q];
-      const pct = Math.round(row[b.d > 0 ? 1 : 0] / (row[0] + row[1] || 1) * 100);
-      c.strokeStyle = b.d > 0 ? G : R; c.beginPath(); c.arc(X(i), Y(b.p), rad + 3, 0, 7); c.stroke();
-      text(String(pct), X(i) - c.measureText(String(pct)).width / 2, Y(b.p) + 3, '#fff');
-      S.hits.push({ x: X(i), y: Y(b.p), r: rad, html: `<b>${b.d > 0 ? 'ලොකු Buy' : 'ලොකු Sell'}</b> @ ${b.p.toFixed(dp(b.p))}<br>Size ${short(b.q)} ($${short(b.q * b.p)})<br>ඒ price එකේ මේ පැත්ත ${pct}%<br>Sell ${short(row[0])} × Buy ${short(row[1])}` });
+    if (on.bubbles && bw >= 5) for (let i = start; i < end; i++) for (const b of S.big.get(S.k[i].t) || []) {
+      const rad = Math.min(9, 3 + Math.sqrt(b.q * b.p / S.bigMin)), col = b.d > 0 ? G : R;
+      c.fillStyle = col + '55'; c.strokeStyle = col; c.beginPath(); c.arc(X(i), Y(b.p), rad, 0, 7); c.fill(); c.stroke();
+      if (rad >= 6) { c.textAlign = 'center'; text(short(b.q), X(i), Y(b.p) - rad - 2, '#cfd6e1'); c.textAlign = 'start'; }
+      S.hits.push({ x: X(i), y: Y(b.p), r: rad, html: `<b>${b.d > 0 ? 'ලොකු Buy' : 'ලොකු Sell'}</b> @ ${b.p.toFixed(dp(b.p))}<br>Size ${short(b.q)} ($${short(b.q * b.p)})` });
     }
-    if (on.imb) for (let i = start; i < end; i++) for (const [p, [s, b]] of S.fp.get(S.k[i].t)?.rows || []) {
+    if (on.imb && bw >= 10) for (let i = start; i < end; i++) for (const [p, [s, b]] of S.fp.get(S.k[i].t)?.rows || []) {
       if ((s + b) * p < S.bigMin / 4 || Math.max(s, b) < 3 * Math.min(s, b)) continue;
       c.fillStyle = b > s ? G : R; c.fillRect(X(i) + (b > s ? bw * 0.38 : -bw * 0.38 - 3), Y(+p) - 1, 3, 3);
     }
@@ -127,9 +130,15 @@ export function createChart(cv, S) {
       if (ab) call(`Absorption ${ab.d > 0 ? 'Support' : 'Resistance'}`, ab.p, pw * 0.5, ab.d > 0 ? 42 : -58);
     }
     if (S.alert) { line(0, Y(S.alert), pw, Y(S.alert), '#fff', [2, 4]); tag(S.alert, '#6b5bd6'); }
-    if (on.dom) {                                    // live order book walls beside the price axis
-      const all = [...S.bids, ...S.asks], m = Math.max(1e-9, ...all.map(x => x[1]));
-      for (const [book, col] of [[S.bids, G], [S.asks, R]]) for (const [p, q] of book) { c.fillStyle = col + '88'; c.fillRect(pw - q / m * 60, Y(+p), q / m * 60, 2); }
+    if (on.dom) {                  // depth ladder on the right, amber bands on the biggest resting orders
+      const rows = new Map();
+      for (const [book, side] of [[S.bids, 1], [S.asks, -1]]) for (const [p, q] of book) {
+        const y = Math.floor(Y(+p) / 3) * 3; if (y < 0 || y > ph) continue;
+        const key = side + ':' + y, v = rows.get(key) || { y, side, q: 0 }; v.q += q; rows.set(key, v);
+      }
+      const all = [...rows.values()], m = Math.max(1e-9, ...all.map(v => v.q));
+      for (const v of [...all].sort((a, b) => b.q - a.q).slice(0, 3)) { c.fillStyle = '#e8a33d40'; c.fillRect(0, v.y - 1, pw, 4); c.textAlign = 'right'; text(short(v.q), pw - 78, v.y - 2, '#e8a33d'); c.textAlign = 'start'; }
+      for (const v of all) { const w = v.q / m * 70; c.fillStyle = (v.side > 0 ? G : R) + 'bb'; c.fillRect(pw - w, v.y, w, 2); }
     }
     S.overlay?.(c, { X, Y, pw, ph, start, end, bw });
     S.overlayAdv?.(c, { X, Y, pw, ph, start, end, bw });
@@ -141,7 +150,7 @@ export function createChart(cv, S) {
     text([Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60].map(v => String(v).padStart(2, '0')).join(':'), pw + 6, Math.min(ph, Math.max(20, Y(last.c) + 20)), col);
     const hx = cross && k[Math.floor(cross.x / bw)] || S.k[S.k.length - 1], hd = S.delta(hx);
     if (cross) { line(cross.x, 0, cross.x, ph, '#9aa7bd', [3, 3]); line(0, cross.y, pw, cross.y, '#9aa7bd', [3, 3]); }
-    c.fillStyle = '#0d1424dd'; c.fillRect(0, 0, pw, 16);
+    c.fillStyle = BG + 'dd'; c.fillRect(0, 0, pw, 16);
     text(`O ${hx.o} H ${hx.h} L ${hx.l} C ${hx.c} Δ ${short(hd.v)}${hd.real ? '' : '~'}`, 4, 11, '#fff');
     // delta bars + CVD line (faded bars are estimates from candle shape)
     const ds = k.map(S.delta), dm = Math.max(1e-9, ...ds.map(d => Math.abs(d.v))), mid = ph + 38;

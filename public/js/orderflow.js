@@ -8,10 +8,10 @@ import { mountAdvanced } from './of-adv.js';
 
 export const OF_TFS = ['1m', '5m', '15m', '1H', '4H', '12H', '1D'];
 const IV = { '1m': '1', '5m': '5', '15m': '15', '1H': '60', '4H': '240', '12H': '720', '1D': 'D' };
-const LAYERS = { labels: 'Labels', imb: 'Imbalance', vwap: 'VWAP', pd: 'PDH/PDL', sr: 'S/R', structure: 'BOS/CHoCH', zones: 'OB/FVG/Liq', profile: 'Profile', bubbles: 'Big trades', dom: 'Order book', plan: 'Entry/TP/SL' };
+const LAYERS = { labels: 'Labels', imb: 'Imbalance', vwap: 'VWAP', pd: 'PDH/PDL', sr: 'S/R', structure: 'BOS/CHoCH', zones: 'OB/FVG/Liq', profile: 'Profile', bubbles: 'Big trades', signals: 'Signals', dom: 'Order book', plan: 'Entry/TP/SL' };
 let stored = {};
-try { stored = JSON.parse(localStorage.getItem('of_layers')) || {}; } catch (_) {}
-const on = Object.fromEntries(Object.keys(LAYERS).map(k => [k, stored[k] !== false]));
+try { stored = JSON.parse(localStorage.getItem('of_layers_v3')) || {}; } catch (_) {}
+const on = Object.fromEntries(Object.keys(LAYERS).map(k => [k, stored[k] ?? ['vwap', 'plan', 'dom', 'profile', 'bubbles'].includes(k)]));
 let session = null, full = false, alertAt = null, alertPair = '';
 
 export function renderOrderFlowShell({ coin, ofTf }) {
@@ -66,7 +66,7 @@ export function mountOrderFlow({ pair, tf }) {
   const onResize = () => setTimeout(chart.draw, 120);
   window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize); S.cleanup = () => { window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); document.body.classList.remove('of-full'); };
 
-  document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; b.setAttribute('aria-pressed', on[b.dataset.layer]); try { localStorage.setItem('of_layers', JSON.stringify(on)); } catch (_) {} chart.draw(); });
+  document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; b.setAttribute('aria-pressed', on[b.dataset.layer]); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} chart.draw(); });
 
   const api = async path => {
     const j = await (await fetch('https://api.bybit.com/v5/market/' + path)).json();
@@ -140,7 +140,7 @@ export function mountOrderFlow({ pair, tf }) {
   function connect() {
     bm.clear(); am.clear(); S.bids = []; S.asks = [];
     const ws = S.ws = new WebSocket('wss://stream.bybit.com/v5/public/linear');
-    ws.onopen = () => { ws.send(JSON.stringify({ op: 'subscribe', args: [`kline.${IV[tf]}.${sym}`, `publicTrade.${sym}`, `orderbook.50.${sym}`, `tickers.${sym}`, `allLiquidation.${sym}`] })); $('of-status').textContent = `● Live · Bybit ${sym} perpetual`; };
+    ws.onopen = () => { ws.send(JSON.stringify({ op: 'subscribe', args: [`kline.${IV[tf]}.${sym}`, `publicTrade.${sym}`, `orderbook.200.${sym}`, `tickers.${sym}`, `allLiquidation.${sym}`] })); $('of-status').textContent = `● Live · Bybit ${sym} perpetual`; };
     ws.onmessage = e => {
       if (S.dead) return;
       let m; try { m = JSON.parse(e.data); } catch (_) { return; }

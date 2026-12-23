@@ -5,7 +5,7 @@ import { sendTelegramAlert } from './api.js';
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
-const opt = load('of_opt', { heat: true, fp: true, sess: true, sound: false, tg: false });
+const opt = load('of_opt_v2', { heat: false, fp: false, sess: false, sound: false, tg: false });
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, ch => `&#${ch.charCodeAt(0)};`);
 let audio = null;
@@ -79,10 +79,16 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
       if (opt.sess) { const h = new Date(x.t).getUTCHours(); if (S.ms < 86400e3) [[0, 8, '#6b8cff'], [7, 16, '#f5b642'], [13, 22, '#c58bff']].forEach(([a, b, col], row) => { if (h >= a && h < b) { c.fillStyle = col; c.fillRect(X(i) - bw / 2, ph - 10 + row * 3, bw, 2); } }); }
       if (opt.heat) { const m = heat.get(x.t); if (m) { const top = Math.max(...m.values()); for (const [p, q] of m) { c.fillStyle = `rgba(255,170,40,${0.1 + q / top * 0.5})`; c.fillRect(X(i) - bw / 2, Y(p) - 1, bw, 3); } } }
       const f = S.fp.get(x.t);
-      if (opt.fp && f && bw >= 36) for (const [p, [s, b]] of f.rows) { c.fillStyle = b > s ? '#9ff5df' : '#ffb3c4'; c.fillText(`${short(s)}×${short(b)}`, X(i) - bw / 2 + 2, Y(+p) + 3); }
+      if (opt.fp && f && bw >= 64) {      // merge ticks into 13px rows so numbers never overlap
+        const cells = new Map();
+        for (const [p, [s, b]] of f.rows) { const row = Math.floor(Y(+p) / 13), v = cells.get(row) || [0, 0]; v[0] += s; v[1] += b; cells.set(row, v); }
+        c.textAlign = 'center';
+        for (const [row, [s, b]] of cells) { c.fillStyle = '#0d1424e6'; c.fillRect(X(i) - bw / 2 + 1, row * 13, bw - 2, 12); c.fillStyle = b > s ? '#9ff5df' : '#ffb3c4'; c.fillText(`${short(s)}×${short(b)}`, X(i), row * 13 + 10); }
+        c.textAlign = 'start';
+      }
     }
-    for (const e of events()) if (e.i >= start && e.i < end) { c.fillStyle = e.col; c.fillText(e.text, X(e.i) - 14, Y(e.p) + (e.col === '#1fc7a0' ? 14 : -6)); }
-    for (const [p] of ice) { c.fillStyle = '#7fd4ff'; c.fillText('◆ iceberg~', pw * 0.6, Y(p) + 3); }
+    if (S.on.signals) for (const e of events()) if (e.i >= start && e.i < end) { c.fillStyle = e.col; c.fillText(e.text, X(e.i) - 14, Y(e.p) + (e.col === '#1fc7a0' ? 14 : -6)); }
+    if (S.on.signals) for (const [p] of ice) { c.fillStyle = '#7fd4ff'; c.fillText('◆ iceberg~', pw * 0.6, Y(p) + 3); }
     if (long) { c.strokeStyle = '#ff7ad9'; c.beginPath(); c.moveTo(0, Y(long)); c.lineTo(pw, Y(long)); c.stroke(); c.fillStyle = '#ff7ad9'; c.fillText('90D POC', 3, Y(long) - 3); }
   };
 
@@ -106,7 +112,7 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
   document.querySelector('.ofx').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     const { opt: o, pro, pick, del } = b.dataset;
-    if (o) { opt[o] = !opt[o]; b.setAttribute('aria-pressed', opt[o]); save('of_opt', opt); if (o === 'sound' && opt.sound) audio ||= new AudioContext(); chart.draw(); }
+    if (o) { opt[o] = !opt[o]; b.setAttribute('aria-pressed', opt[o]); save('of_opt_v2', opt); if (o === 'sound' && opt.sound) audio ||= new AudioContext(); chart.draw(); }
     if (pro) acts[pro](b);
     if (pick) window.dispatchEvent(new CustomEvent('of-pick', { detail: pick }));
     if (del) { watch = watch.filter(w => w !== del); save('of_watch', watch); paintWatch(); }

@@ -108,6 +108,7 @@ export function mountAdvanced(S, { pair, tf, notify, chart }) {
   const once = (id, text) => { if (fired.has(id)) return; fired.add(id); if (fired.size > 300) fired.delete(fired.values().next().value); notify(`${pair} ${tf} ${text}`); };
 
   S.overlayAdv = (c, { X, Y, pw, ph, start, end, bw }) => {
+    if (!S.on.signals) return;
     for (const l of keys) {
       const y = Y(l.p); if (y < 0 || y > ph) continue;
       const col = l.d > 0 ? '#1fc7a0' : '#f23f68', x = Math.max(0, X(l.i));
