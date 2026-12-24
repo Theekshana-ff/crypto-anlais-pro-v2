@@ -94,10 +94,15 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
 
   const acts = {
     replay: b => {
-      if (replay) { clearInterval(replay); replay = null; S.replaying = false; S.a = detect(S.k.slice(0, -1)); b.textContent = '▶ Replay'; return chart.live(); }
-      let off = Math.min(100, S.k.length - 40); S.replaying = true; b.textContent = '■ නවත්වන්න';
-      replay = setInterval(() => { if (off <= 0) return acts.replay(b); S.a = detect(S.k.slice(0, S.k.length - off)); S.plan = S.a && makePlan(S.a, null); chart.seek(off--); }, 500);
-      S.timers.push(replay);
+      const bar = $('of-rp');
+      const stop = () => { clearInterval(replay); replay = null; S.replaying = false; bar.hidden = true; S.analyse(); b.textContent = '▶ Replay'; chart.live(); };
+      if (replay) return stop();
+      let off = Math.max(0, Math.min(100, S.k.length - 40)), speed = 1, paused = false;
+      const step = () => { if (off <= 0) return stop(); S.a = detect(S.k.slice(0, S.k.length - off)); S.plan = S.a && makePlan(S.a, null); chart.seek(off--); };
+      const run = () => { clearInterval(replay); replay = setInterval(() => paused || step(), 500 / speed); S.timers.push(replay); };
+      bar.hidden = false; S.replaying = true; b.textContent = '■ නවත්වන්න';
+      bar.onclick = e => { const x = e.target.closest('button'); if (!x) return; const k = x.dataset.rp; if (k === 'step') { paused = true; step(); } if (k === 'pause') paused = !paused; if (k === 'speed') { speed = speed === 4 ? 1 : speed * 2; x.textContent = speed + '×'; run(); } bar.querySelector('[data-rp=pause]').textContent = paused ? '▶' : '⏸'; };
+      run();
     },
     ai: async () => {
       const msg = $('of-pro-msg'); msg.textContent = 'AI එකෙන් අහමින්…';

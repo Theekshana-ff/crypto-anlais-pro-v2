@@ -52,8 +52,8 @@ export function estLiqClusters(k, price) {
   // Where leveraged late entries would be liquidated: swing high/low x common leverage (10x, 25x, 50x). Estimate, not exchange data.
   const hi = Math.max(...k.slice(-80).map(x => x.h)), lo = Math.min(...k.slice(-80).map(x => x.l)), out = [];
   for (const lev of [10, 25, 50]) {
-    out.push({ p: hi * (1 - 0.9 / lev * 0.1 + 0.9 / lev), lev, side: 'long', note: `Long ${lev}x (hi)` });
-    out.push({ p: lo * (1 + 0.9 / lev * 0.1 - 0.9 / lev), lev, side: 'short', note: `Short ${lev}x (lo)` });
+    out.push({ p: hi * (1 - 0.9 / lev), lev, side: 'long', note: `Long ${lev}x (hi)` });
+    out.push({ p: lo * (1 + 0.9 / lev), lev, side: 'short', note: `Short ${lev}x (lo)` });
   }
   return out.filter(o => o.side === 'long' ? o.p < price : o.p > price);
 }
@@ -159,7 +159,7 @@ export function mountAdvanced(S, { pair, tf, notify, chart }) {
   const host = () => document.getElementById('of-adv');
   function paint() {
     const el = host(); if (!el || !S.a) return;
-    const a = S.a, st = sessionStats(S), f = p => p.toFixed(dp(p)), lb = liqBuckets(S.liqAll, a.price, a.atr), est = estLiqClusters(S.k, a.price).slice(0, 4);
+    const a = S.a, st = sessionStats(S), f = p => p.toFixed(dp(p)), lb = liqBuckets(S.liqAll, a.price, a.atr), est = estLiqClusters(S.k, a.price);
     const bal = +document.getElementById('of-bal')?.value || 0, rk = +document.getElementById('of-risk')?.value || 0, sz = sizing(bal, rk, S.plan);
     el.innerHTML = `
     <section><h3>Order flow signals</h3>

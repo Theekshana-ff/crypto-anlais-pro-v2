@@ -781,7 +781,7 @@ function renderCurrentView() {
   const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
 
   if (state.route !== 'chart-analysis') destroyChartAnalysis();
-  if (state.route !== 'theory-orderflow') destroyOrderFlow();
+  if (state.route !== 'theory-orderflow') destroyOrderFlow(true);
   if (state.route !== 'mtf') document.body.classList.remove('mtf-fs-lock');
   appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf' || state.route === 'chart-analysis');
 

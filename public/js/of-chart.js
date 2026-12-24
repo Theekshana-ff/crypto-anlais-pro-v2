@@ -108,13 +108,13 @@ export function createChart(cv, S) {
       S.hits.push({ x: X(i), y: Y(b.p), r: rad, html: `<b>${b.d > 0 ? 'ලොකු Buy' : 'ලොකු Sell'}</b> @ ${b.p.toFixed(dp(b.p))}<br>Size ${short(b.q)} ($${short(b.q * b.p)})` });
     }
     if (on.imb && bw >= 10) for (let i = start; i < end; i++) for (const [p, [s, b]] of S.fp.get(S.k[i].t)?.rows || []) {
-      if ((s + b) * p < S.bigMin / 4 || Math.max(s, b) < 3 * Math.min(s, b)) continue;
+      if ((s + b) * p < S.bigMin / 4 || Math.max(s, b) < (S.ratio || 3) * Math.min(s, b)) continue;
       c.fillStyle = b > s ? G : R; c.fillRect(X(i) + (b > s ? bw * 0.38 : -bw * 0.38 - 3), Y(+p) - 1, 3, 3);
     }
-    if (on.vwap) {
+    {      // VWAP is always computed (the score uses it); drawn only when the layer is on
       let pv = 0, vv = 0, day = -1; c.strokeStyle = '#ff9f43'; c.beginPath();
       S.k.slice(0, end).forEach((x, i) => { const d = S.ms < 86400e3 ? Math.floor(x.t / 86400e3) : 0, fresh = d !== day; if (fresh) { pv = vv = 0; day = d; } pv += (x.h + x.l + x.c) / 3 * x.v; vv += x.v; if (i >= start && vv) c[fresh || i === start ? 'moveTo' : 'lineTo'](X(i), Y(pv / vv)); S.vwap = pv / vv; });
-      c.stroke();
+      if (on.vwap) c.stroke();
     }
     if (on.pd && S.pd) for (const [name, p] of [['PDH', S.pd.h], ['PDL', S.pd.l]]) { line(0, Y(p), pw, Y(p), '#7f93c9', [6, 4]); text(name, pw * 0.7, Y(p) - 3); }
     if (a && on.labels) {
@@ -142,6 +142,7 @@ export function createChart(cv, S) {
     }
     S.overlay?.(c, { X, Y, pw, ph, start, end, bw });
     S.overlayAdv?.(c, { X, Y, pw, ph, start, end, bw });
+    S.overlayX?.(c, { X, Y, pw, ph, start, end, bw });
     c.restore();
     if (a && S.plan && on.plan) for (const [key, col] of [['entry', '#4d8dff'], ['sl', R], ['tp', G]]) { const p = S.plan[key]; line(0, Y(p), pw, Y(p), col, [8, 4]); tag(p, col, key.toUpperCase() + ' ' + p.toFixed(dp(p))); }
     const last = S.k[S.k.length - 1], col = last.c >= last.o ? G : R;
@@ -161,7 +162,7 @@ export function createChart(cv, S) {
     text('Delta / CVD', 3, ph + 10);
     const every = Math.ceil(70 / bw);
     k.forEach((x, j) => { if ((start + j) % every) return; const d = new Date(x.t);
-      const two = v => String(v).padStart(2, "0"); text(S.ms >= 86400e3 ? `${d.getMonth() + 1}/${d.getDate()}` : `${two(d.getHours())}:${two(d.getMinutes())}`, j * bw, Ht - 4); });
+      const two = v => String(v).padStart(2, "0"); text(S.ms >= 86400e3 ? `${d.getMonth() + 1}/${d.getDate()}` : `${S.ms >= 3600e3 ? d.getDate() + '/' + (d.getMonth() + 1) + ' ' : ''}${two(d.getHours())}:${two(d.getMinutes())}`, j * bw, Ht - 4); });
   }
   return { draw, zoom, seek: off => { view.off = off; seenT = 0; draw(); }, live: () => { view.off = 0; view.po = 0; view.ps = 1; cross = null; draw(); } };
 }

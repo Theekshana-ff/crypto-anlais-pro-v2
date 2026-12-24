@@ -5,13 +5,16 @@ import { createChart, dp, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
 import { mountAdvanced } from './of-adv.js';
+import { EXTRA, mountExtra } from './of-extra.js';
 
 export const OF_TFS = ['1m', '5m', '15m', '1H', '4H', '12H', '1D'];
 const IV = { '1m': '1', '5m': '5', '15m': '15', '1H': '60', '4H': '240', '12H': '720', '1D': 'D' };
-const LAYERS = { labels: 'Labels', imb: 'Imbalance', vwap: 'VWAP', pd: 'PDH/PDL', sr: 'S/R', structure: 'BOS/CHoCH', zones: 'OB/FVG/Liq', profile: 'Profile', bubbles: 'Big trades', signals: 'Signals', dom: 'Order book', plan: 'Entry/TP/SL' };
+const LAYERS = { labels: 'Labels', imb: 'Imbalance', vwap: 'VWAP', pd: 'PDH/PDL', sr: 'S/R', structure: 'BOS/CHoCH', zones: 'OB/FVG/Liq', profile: 'Profile', bubbles: 'Big trades', signals: 'Signals', dom: 'Order book', plan: 'Entry/TP/SL', ...Object.fromEntries(EXTRA.map(e => [e[0], e[1]])) };
 let stored = {};
 try { stored = JSON.parse(localStorage.getItem('of_layers_v3')) || {}; } catch (_) {}
 const on = Object.fromEntries(Object.keys(LAYERS).map(k => [k, stored[k] ?? ['vwap', 'plan', 'dom', 'profile', 'bubbles'].includes(k)]));
+const BASE = {'Delta': [], 'Profile': ['profile'], 'VWAP': ['vwap'], 'Tape': ['bubbles', 'imb'], 'Book': ['dom'], 'Futures': [], 'Levels': ['pd', 'sr', 'structure', 'zones', 'labels'], 'Trade': ['signals', 'plan']};
+const GROUPS = Object.entries(BASE).map(([g, keys]) => [g, [...keys, ...EXTRA.filter(e => e[2] === g).map(e => e[0])]]);
 let session = null, full = false, alertAt = null, alertPair = '';
 
 export function renderOrderFlowShell({ coin, ofTf }) {
@@ -24,13 +27,14 @@ export function renderOrderFlowShell({ coin, ofTf }) {
     <div class="search-dropdown hidden" data-search-dropdown="1"></div></div>
   <div class="tf-row"><div class="tf-pills of-tf-pills">${OF_TFS.map(t => `<button class="tf-btn ${t === ofTf ? 'active' : ''}" data-of-tf="${t}">${t}</button>`).join('')}</div></div>
   <div class="ofx">
-    <div class="ofx-chart ${full ? 'full' : ''}"><div class="ofx-tools"><button data-act="full">⛶ Full</button><button data-act="out">−</button><button data-act="in">+</button><button data-act="live">⏩ Live</button><button data-act="alert">🔔 Alert</button><button data-act="shot">📷 Save</button></div><div class="ofx-tip" id="of-tip" hidden></div><div class="ofx-status" id="of-status">Bybit වෙත සම්බන්ධ වෙමින්…</div><canvas id="of-cv"></canvas></div>
-    <div class="ofx-chips">${Object.entries(LAYERS).map(([k, v]) => `<button data-layer="${k}" aria-pressed="${on[k]}">${v}</button>`).join('')}</div>
+    <div class="ofx-chart ${full ? 'full' : ''}"><div class="ofx-tools"><button data-act="full">⛶ Full</button><button data-act="out">−</button><button data-act="in">+</button><button data-act="live">⏩ Live</button><button data-act="alert">🔔 Alert</button><button data-act="shot">📷 Save</button><button data-act="ind" aria-expanded="false">☰ Indicators</button></div><div class="ofx-menu" id="of-menu" hidden><input id="of-search" placeholder="🔍 Search"><div>${['Scalp', 'Intraday', 'Clean'].map(p => `<button data-preset="${p}">⭐ ${p}</button>`).join('')}<button data-tool="mine">My set</button><button data-tool="keep">💾 Save set</button><button data-tool="off">All off</button></div><div><button data-tool="anchor">⚓ Anchor</button><button data-tool="land">⟳ Landscape</button><button data-tool="test">🧪 Test</button><span>Confluence <b id="of-conf">—</b></span></div><p id="of-out2"></p>${GROUPS.map(([g, keys]) => `<p>${g}</p><div>${keys.map(k => `<span class="ofx-item"><button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button><button data-help="${k}">ⓘ</button><button data-bell="${k}">🔔</button></span>`).join('')}</div>`).join('')}<p>Settings</p><div>${[['big', 'Big trade $ (0=auto)'], ['ratio', 'Imbalance x'], ['z', 'Spike σ'], ['size', 'Filter $'], ['pane', 'Panel උස']].map(([k, v]) => `<label>${v} <input type="number" data-cfg="${k}"></label>`).join('')}</div></div><div class="ofx-tip" id="of-tip" hidden></div><div class="ofx-status" id="of-status">Bybit වෙත සම්බන්ධ වෙමින්…</div><canvas id="of-cv"></canvas><canvas id="of-panes"></canvas><div class="ofx-rp" id="of-rp" hidden><button data-rp="pause">⏸</button><button data-rp="step">⏭</button><button data-rp="speed">1×</button></div></div>
+    <div class="ofx-groups">${GROUPS.map(([g, keys]) => `<details ${keys.some(k => on[k]) ? 'open' : ''}><summary>${g}</summary><div class="ofx-chips">${keys.map(k => `<button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button>`).join('')}</div></details>`).join('')}</div>
     <div class="ofx-stats" id="of-stats"></div>${proShell()}<div id="of-adv"></div><div id="of-info"></div>
     <section><h3>Risk calculator</h3><label>Balance $ <input id="of-bal" type="number" value="10" min="0"></label> <label>Risk % <input id="of-risk" type="number" value="1" min="0"></label><p id="of-size"></p></section></div>`;
 }
 
-export function destroyOrderFlow() {
+export function destroyOrderFlow(leaving = false) {
+  if (leaving) full = false;
   if (!session) return;
   session.dead = true;
   session.timers.forEach(t => { clearInterval(t); clearTimeout(t); });
@@ -48,6 +52,7 @@ export function mountOrderFlow({ pair, tf }) {
   S.isReal = t => t >= S.from || S.realBars.has(t);
   S.delta = x => { const f = S.fp.get(x.t); return f ? { v: f.buy - f.sell, real: S.isReal(x.t) } : { v: x.v * (x.c - x.o) / ((x.h - x.l) || 1), real: false }; };
   const chart = createChart($('of-cv'), S);
+  document.body.classList.toggle('of-full', full);
   if (alertPair !== pair) { alertAt = null; alertPair = pair; }
   S.alert = alertAt; S.hits = []; S.tape = []; S.liq = []; S.tk = {}; S.from = Infinity;
   let arming = false;
@@ -56,8 +61,11 @@ export function mountOrderFlow({ pair, tf }) {
     if (arming && price) { arming = false; S.alert = alertAt = price; return tip('🔔 Alert: ' + price.toFixed(dp(price)) + '<br>page එක open තියෙනකම් විතරයි'); }
     tip(hit?.html);
   };
+  const menu = open => { $('of-menu').hidden = !open; document.querySelector('[data-act="ind"]').setAttribute('aria-expanded', open); };
+  $('of-cv').addEventListener('pointerdown', () => menu(false));
   const acts = {
-    full: () => { full = !full; document.querySelector('.ofx-chart').classList.toggle('full', full); document.body.classList.toggle('of-full', full); setTimeout(chart.draw, 50); },
+    ind: () => menu($('of-menu').hidden),
+    full: () => { full = !full; menu(false); if (!full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); document.querySelector('.ofx-chart').classList.toggle('full', full); document.body.classList.toggle('of-full', full); setTimeout(chart.draw, 50); },
     in: () => chart.zoom(0.8), out: () => chart.zoom(1.25), live: () => { tip(); chart.live(); },
     alert: () => { arming = true; tip('Alert එක ඕන price එක chart එකේ tap කරන්න'); },
     shot: () => { const a = document.createElement('a'); a.href = $('of-cv').toDataURL(); a.download = `${pair}-${tf}.png`; a.click(); },
@@ -66,7 +74,7 @@ export function mountOrderFlow({ pair, tf }) {
   const onResize = () => setTimeout(chart.draw, 120);
   window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize); S.cleanup = () => { window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); document.body.classList.remove('of-full'); };
 
-  document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; b.setAttribute('aria-pressed', on[b.dataset.layer]); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} chart.draw(); });
+  document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; document.querySelectorAll(`[data-layer="${b.dataset.layer}"]`).forEach(x => x.setAttribute('aria-pressed', on[b.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} chart.draw(); });
 
   const api = async path => {
     const j = await (await fetch('https://api.bybit.com/v5/market/' + path)).json();
@@ -83,6 +91,8 @@ export function mountOrderFlow({ pair, tf }) {
     try { localStorage.setItem(zoneKey, JSON.stringify(packZones(S.a.z, k))); } catch (_) {}
   };
 
+  S.analyse = analyse;
+
   function trade(t) {
     if (!t.hist) {
       if (seen.has(t.id)) return;
@@ -90,6 +100,7 @@ export function mountOrderFlow({ pair, tf }) {
     }
     if (!t.hist) S.from = Math.min(S.from, t.time);
     if (!t.hist && +t.qty * +t.price >= S.bigMin / 4) { S.tape.unshift(t); S.tape.length = Math.min(S.tape.length, 6); }
+    S.onTrade?.(t, Math.floor(t.time / ms) * ms);
     const bar = Math.floor(t.time / ms) * ms, d = t.side === 'Buy' ? 1 : -1, q = +t.qty, p = +t.price;
     const f = S.fp.get(bar) || { buy: 0, sell: 0, rows: new Map() };
     f[d > 0 ? 'buy' : 'sell'] += q;
@@ -99,10 +110,11 @@ export function mountOrderFlow({ pair, tf }) {
   }
 
   async function load() {
-    S.gen = (S.gen || 0) + 1; S.realBars = new Set(); seen.clear(); S.fp.clear(); S.big.clear(); S.from = Infinity;
+    S.gen = (S.gen || 0) + 1; S.realBars = new Set(); seen.clear(); S.fp.clear(); S.big.clear(); S.ex?.clear(); S.from = Infinity;
     let list;
-    try { list = await api(`kline?category=linear&symbol=${sym}&interval=${IV[tf]}&limit=300`); }
-    catch (_) { sym = '1000' + pair; list = await api(`kline?category=linear&symbol=${sym}&interval=${IV[tf]}&limit=300`); }
+    const klines = s => api(`kline?category=linear&symbol=${s}&interval=${IV[tf]}&limit=300`);
+    try { list = await klines(pair); sym = pair; }
+    catch (_) { list = await klines('1000' + pair); sym = '1000' + pair; }
     if (S.dead) return;
     S.k = list.reverse().map(r => ({ t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }));
     S.bigMin = /^(BTC|ETH)/.test(pair) ? 100000 : 20000;
@@ -196,11 +208,13 @@ export function mountOrderFlow({ pair, tf }) {
 
   const pro = mountPro(S, { pair, tf, api, sym: () => sym, chart });
   const adv = mountAdvanced(S, { pair, tf, notify, chart });
+  const apply = keys => { for (const k in on) on[k] = keys.includes(k); document.querySelectorAll('[data-layer]').forEach(x => x.setAttribute('aria-pressed', on[x.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} chart.draw(); };
+  const extra = mountExtra(S, { api, sym: () => sym, pair, tf, notify, chart, apply });
   let tick = 0;
   S.timers.push(setInterval(() => {
     $('of-clock').textContent = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
     if (!S.k.length) return;
-    pro(); adv();
+    pro(); adv(); extra();
     const last = S.k.at(-1);
     $('of-price').textContent = last.c.toFixed(dp(last.c));
     if (alertAt && S.prev && (S.prev - alertAt) * (last.c - alertAt) <= 0) { navigator.vibrate?.(500); notify(`${pair} price alert ${alertAt}`); tip('🔔 Price එක ' + alertAt.toFixed(dp(alertAt)) + ' වෙත ආවා'); S.alert = alertAt = null; }
@@ -208,5 +222,5 @@ export function mountOrderFlow({ pair, tf }) {
     if (++tick % 4 === 1 && !S.replaying) info();
     if (dirty || tick % 4 === 1) { chart.draw(); dirty = false; }
   }, 500), setInterval(() => S.ws?.readyState === 1 && S.ws.send('{"op":"ping"}'), 20000));
-  load().catch(fail);
+  load().catch(() => { fail(); S.timers.push(setTimeout(retry, 10000)); });
 }
