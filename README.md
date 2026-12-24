@@ -1,5 +1,9 @@
 # CryptoAnlais Pro v2.65.0
 
+## v2.67.0: 25 more Order Flow indicators (of-extra.js), presets, search, help, settings, confluence, per-indicator alerts, replay controls, panels, indicator test
+
+## v2.66.0: Indicators menu in the chart toolbar + Order Flow bug fixes
+
 ## v2.65.0: saved zones and safe history back-fill
 
 - Order blocks, FVG, equal highs / lows and naked POCs are saved per coin and timeframe. A saved item is dropped if price broke it, or if the page was closed longer than the loaded candles cover.
