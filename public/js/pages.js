@@ -202,7 +202,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
     newsHtml = `
       <div class="news-unavailable">
         <b>Live Crypto News Unavailable</b>
-        <div>${escapeHtml(newsState?.error || 'Unable to reach CryptoCompare API right now. No fabricated headlines are shown.')}</div>
+        <div>${escapeHtml(newsState?.loaded === false ? 'News load වෙනවා…' : newsState?.error || 'Unable to reach CryptoCompare API right now. No fabricated headlines are shown.')}</div>
       </div>
     `;
   }
@@ -477,7 +477,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
     <section class="card">
       <div class="card-title-row">
         <div class="card-title">Top Crypto News</div>
-        <span class="badge ${newsState?.ok ? 'badge-green' : 'badge-red'}">${newsState?.ok ? `${escapeHtml(newsState.source || 'Live')} Feed` : 'Unavailable'}</span>
+        <span class="badge ${newsState?.ok ? 'badge-green' : 'badge-red'}">${newsState?.ok ? `${escapeHtml(newsState.source || 'Live')} Feed` : (newsState?.loaded === false ? 'Loading' : 'Unavailable')}</span>
       </div>
       <div class="news-list">${newsHtml}</div>
     </section>
@@ -824,11 +824,11 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         </div>
         <div class="calc-field">
           <label>Entry Price</label>
-          <input id="rc-entry" type="number" step="any" class="calc-input" value="${(data.setup.entryMid || data.setup.reference?.entryMid) ? Number((data.setup.entryMid || data.setup.reference.entryMid).toFixed(6)) : Number(data.price.toFixed(6))}" />
+          <input id="rc-entry" type="number" step="any" class="calc-input" value="${(data.setup.entryMid || data.setup.reference?.entryMid) ? Number((data.setup.entryMid || data.setup.reference.entryMid).toPrecision(8)) : Number(data.price.toPrecision(8))}" />
         </div>
         <div class="calc-field">
           <label>Stop Loss Price</label>
-          <input id="rc-sl" type="number" step="any" class="calc-input" value="${(data.setup.stopLoss || data.setup.reference?.stopLoss) ? Number((data.setup.stopLoss || data.setup.reference.stopLoss).toFixed(6)) : Number((data.price * 0.98).toFixed(6))}" />
+          <input id="rc-sl" type="number" step="any" class="calc-input" value="${(data.setup.stopLoss || data.setup.reference?.stopLoss) ? Number((data.setup.stopLoss || data.setup.reference.stopLoss).toPrecision(8)) : Number((data.price * 0.98).toPrecision(8))}" />
         </div>
       </div>
       <div class="grid-2" id="rc-output">
@@ -898,10 +898,10 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive,
         <span class="badge badge-${cp.status === 'Confirmed' ? 'green' : 'amber'}">${data.badge}</span>
       </div>
       <ul class="insight-list">
-        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span><b>${cp.name}:</b> මිල ${formatPrice(cp.baseLevel)} ළඟින් ආධාරකය අල්ලා හැරුණා.</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span><b>${cp.name}:</b> ${cp.status === 'None' ? 'දැනට පැහැදිලි double bottom එකක් නැහැ.' : (cp.status === 'Failed' ? `මිල ${formatPrice(cp.baseLevel)} ට යටින් close වුණා, pattern එක අසාර්ථකයි.` : `මිල ${formatPrice(cp.baseLevel)} ළඟින් ආධාරකය අල්ලා හැරුණා.`)}</span></li>
         <li><span class="insight-ico up">↗</span><span><b>${data.primaryCandle.name}:</b> ${data.primaryCandle.status === 'None' ? 'අවසන් candles වල පැහැදිලි reversal pattern එකක් නැත' : 'Closed candle මගින් confirm විය'}</span></li>
-        <li><span class="insight-ico" style="color:var(--amber)">◯</span><span>Neckline ${formatPrice(cp.neckline)} ට උඩින් candle එකක් close වුණොත් විතරයි pattern එක confirm</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>Confirm වුණොත් target <b>${formatPrice(cp.target)}</b></span></li>
+        ${cp.status === 'None' || cp.status === 'Failed' ? '' : `<li><span class="insight-ico" style="color:var(--amber)">◯</span><span>Neckline ${formatPrice(cp.neckline)} ට උඩින් candle එකක් close වුණොත් විතරයි pattern එක confirm</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>Confirm වුණොත් target <b>${formatPrice(cp.target)}</b></span></li>`}
       </ul>
     </section>
 
@@ -1138,7 +1138,7 @@ export function renderMACDPage({ coin, tf, data, layers, isLive, isStale }) {
     const abs = Math.abs(v);
     if (abs >= 10) return v.toFixed(1);
     if (abs >= 0.1) return v.toFixed(3);
-    return v.toFixed(6);
+    return v.toFixed(abs > 0 ? Math.min(12, Math.max(6, 2 - Math.floor(Math.log10(abs)))) : 6);   // PEPE-size coins need more digits
   };
   return `
     ${renderAnalysisHeader('MACD (12, 26, 9)', 'LIVE')}
@@ -1408,6 +1408,7 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
               </tr>
             </thead>
             <tbody>
+              ${rows.length ? '' : '<tr><td colspan="7" style="text-align:center;padding:18px;">Live candles ගන්න බැරි වුණා. ↻ Rescan ඔබා නැවත උත්සාහ කරන්න.</td></tr>'}
               ${rows.map(r => `
                 <tr data-scan-pick="${escapeHtml(r.pair)}">
                   <td style="font-weight:700;display:flex;align-items:center;gap:6px;">${coinLogoHtml(r.base, 'coin-logo-sm')} ${escapeHtml(r.base)}</td>

@@ -88,6 +88,8 @@ const KNOWN_NAMES = Object.fromEntries(BASE_COINS.map(c => [c.base, c.name]));
 
 export let coinCatalog = BASE_COINS.map(c => ({ ...c }));
 
+// Old Binance leveraged tokens (BTCUP, ETHDOWN, BULL...). Real coins such as JUP and SYRUP also end in UP and must stay.
+const LEVERAGED_RE = /^(?:(?:1INCH|AAVE|ADA|BCH|BNB|BTC|DOT|EOS|ETH|FIL|LINK|LTC|SUSHI|SXP|TRX|UNI|XLM|XRP|XTZ|YFI)(?:UP|DOWN)|(?:|BNB|EOS|ETH|XRP)(?:BULL|BEAR))$/;
 export function mergeLiveTickers(tickers) {
   if (!Array.isArray(tickers) || !tickers.length) return;
   const map = new Map();
@@ -96,7 +98,7 @@ export function mergeLiveTickers(tickers) {
   for (const t of tickers) {
     if (!t || typeof t.symbol !== 'string' || !t.symbol.endsWith('USDT')) continue;
     const base = t.symbol.slice(0, -4).replace(/[^A-Z0-9]/g, '');
-    if (!base || /(UP|DOWN|BULL|BEAR)$/.test(base)) continue;
+    if (!base || LEVERAGED_RE.test(base)) continue;
     const price = parseFloat(t.lastPrice);
     const change = parseFloat(t.priceChangePercent);
     const vol = parseFloat(t.quoteVolume);
@@ -265,6 +267,7 @@ export function coinLogoHtml(base, extraClass = '') {
 export function formatPrice(val) {
   const n = Number(val);
   if (!Number.isFinite(n)) return '0';
+  if (n < 0) return `-${formatPrice(-n)}`;
   if (n >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
   if (n >= 10) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (n >= 1) return n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 4 });

@@ -381,7 +381,8 @@ async function fetchCandlesImpl(pair, tf = '4H', limit = 250, opts = null) {
     error: lastErr ? lastErr.message : 'Live Binance API unreachable',
     ts: Date.now()
   };
-  klineCache.set(cacheKey, result);
+  // Kept for 5 seconds only (parallel callers share it), so real candles come back as soon as the API does.
+  klineCache.set(cacheKey, { ...result, ts: Date.now() - klineTtlMs(tf) + 5000 });
   return result;
 }
 

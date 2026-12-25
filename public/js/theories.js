@@ -185,7 +185,6 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
     const creek = Math.max(...rangeSlice.map(c => c.high));
     const ice = Math.min(...rangeSlice.map(c => c.low));
     const rangeH = creek - ice;
-    const recent12 = vis.slice(-12);
     let spring = null, utad = null, sos = null, sow = null;
     for (let i = vis.length - 12; i < vis.length; i++) {
       const c = vis[i];
@@ -461,7 +460,7 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
       metrics: [
         { label: 'Market Regime', val: regime, cls: er >= 0.45 ? 'up' : '' },
         { label: 'Efficiency Ratio', val: `${(er * 100).toFixed(0)}% (${er.toFixed(2)})` },
-        { label: '20-Bar Drift', val: `${drift >= 0 ? '+' : ''}${formatPrice(Math.abs(drift))}`, cls: drift >= 0 ? 'up' : 'down' },
+        { label: '20-Bar Drift', val: `${drift >= 0 ? '+' : '-'}${formatPrice(Math.abs(drift))}`, cls: drift >= 0 ? 'up' : 'down' },
         { label: 'Noise Band (±1.5 ATR)', val: formatPrice(atr * 1.5) }
       ],
       checks: [
@@ -549,10 +548,10 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
     const distSup = nearSup ? Math.abs(price - nearSup.high) : Infinity;
     const distRes = nearRes ? Math.abs(nearRes.low - price) : Infinity;
     let dir = 'WAIT', bias = 'Neutral', conf = 58, flipTxt = 'Fresh SNR';
-    if (engulf?.dir === 'Bullish' || distSup < distRes) {
+    if (engulf ? engulf.dir === 'Bullish' : distSup < distRes) {
       dir = 'LONG'; bias = 'Bullish'; conf = engulf?.dir === 'Bullish' ? 84 : 68;
       flipTxt = nearSup?.fresh ? 'Fresh Support (RBS)' : 'Tested Support';
-    } else if (engulf?.dir === 'Bearish' || distRes < distSup) {
+    } else if (engulf ? engulf.dir === 'Bearish' : distRes < distSup) {
       dir = 'SHORT'; bias = 'Bearish'; conf = engulf?.dir === 'Bearish' ? 84 : 68;
       flipTxt = nearRes?.fresh ? 'Fresh Resistance (SBR)' : 'Tested Resistance';
     }
@@ -589,8 +588,8 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
 
   for (let i = 0; i < vis.length; i++) {
     const c = vis[i];
-    const rng = Math.max(c.high - c.low, 1e-9);
-    const buyRatio = (c.close - c.low) / rng; // 0..1 approximation of aggressive buyers
+    const rng = Math.max(c.high - c.low, 1e-12);
+    const buyRatio = c.high > c.low ? (c.close - c.low) / rng : 0.5; // 0..1 approximation of aggressive buyers
     const delta = c.volume * (buyRatio * 2 - 1);
     deltas.push(delta);
     cum += delta;
@@ -671,7 +670,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
   let lo = Math.min(...vis.map(c => c.low));
   let hi = Math.max(...vis.map(c => c.high));
   const p = analysis.plan;
-  const span = Math.max(hi - lo, 1e-9);
+  const span = Math.max(hi - lo, 1e-12);
   const inRoom = (v) => Number.isFinite(v) && v > lo - span * 0.6 && v < hi + span * 0.6;
   if (p && p.signal !== 'WAIT') {
     for (const v of [p.sl, p.entry, p.tp1, p.tp2]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }   // (levels farther than 0.6 x the visible range are listed in the corner instead)

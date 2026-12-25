@@ -20,37 +20,18 @@ const MAX_QUESTION_CHARS = 500;
 const PAIR_RE = /^[A-Z0-9]{2,20}USDT$/;
 const TF_OK = new Set(['1m', '5m', '15m', '1H', '4H', '1D', '1W']);
 
-const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX = 10;
-const rateStore = new Map();
-const daily = { day: '', count: 0 };
 
 function env(name) {
   const v = process.env[name];
   return typeof v === 'string' ? v.trim() : '';
 }
 
-function clientIp(req) {
-  const h = req.headers || {};
-  const xff = typeof h['x-forwarded-for'] === 'string' ? h['x-forwarded-for'].split(',')[0].trim() : '';
-  return String(h['x-real-ip'] || xff || (req.socket && req.socket.remoteAddress) || 'local').slice(0, 45);
-}
-
-function rateLimited(ip, now) {
-  let b = rateStore.get(ip);
-  if (!b || now - b.start > RATE_WINDOW_MS) b = { start: now, count: 0 };
-  b.count += 1;
-  rateStore.set(ip, b);
-  if (rateStore.size > 2000) for (const [k, v] of rateStore.entries()) if (now - v.start > RATE_WINDOW_MS) rateStore.delete(k);
-  return b.count > RATE_MAX;
-}
-
-function dailyLimited(now) {
-  const day = new Date(now).toISOString().slice(0, 10);
-  if (daily.day !== day) { daily.day = day; daily.count = 0; }
-  daily.count += 1;
-  const max = Number(env('AI_DAILY_LIMIT')) > 0 ? Number(env('AI_DAILY_LIMIT')) : 300;
-  return daily.count > max;
+// The direction an analyst chose. A repeated option list ("LONG/SHORT/WAIT") is not a choice, so it is removed first.
+function directionOf(text) {
+  const t = String(text || '').replace(/\b(?:LONG|SHORT|WAIT)\b(?:\s*(?:\/|\||,|or)\s*\b(?:LONG|SHORT|WAIT)\b)+/gi, ' ');
+  const m = t.match(/(?:Direction|දිශාව)[^\n]{0,40}?\b(LONG|SHORT|WAIT)\b/i) || t.match(/\b(LONG|SHORT|WAIT)\b/i);
+  return m ? m[1].toUpperCase() : 'UNSPECIFIED';
 }
 
 function codeOk(req) {
@@ -168,8 +149,7 @@ async function handler(req, res) {
   if (!list.usable.length) {
     return res.status(503).json({ ok: false, error: list.problems.length ? list.problems.map(p => p.error).join(' ') : 'No AI key is set on the server (AI_API_KEY).' });
   }
-  // Shared Redis limits apply across all Vercel instances; local maps remain only for local diagnostics.
-  const now = Date.now();
+  // Shared Redis limits apply across all Vercel instances.
   if (!await globalLimits.enforce(req, res, { scope: 'ai', limit: Number(env('AI_RATE_LIMIT')) || RATE_MAX, windowSec: 60 })) return;
   if (!codeOk(req)) return res.status(401).json({ ok: false, error: 'Wrong or missing access code.' });
 
@@ -178,6 +158,12 @@ async function handler(req, res) {
   const task = body.task;
   const lang = body.lang === 'en' ? 'en' : 'si';
   if (!['explain', 'news', 'ask', 'tradeplan', 'multi-analysis', 'test'].includes(task)) return res.status(400).json({ ok: false, error: 'Unknown task.' });
+  const pair = String(body.pair || '').toUpperCase();
+  const tf = String(body.tf || '');
+  if (task !== 'test') {   // checked before the daily quota is used up
+    if (!PAIR_RE.test(pair)) return res.status(400).json({ ok: false, error: 'Invalid pair.' });
+    if (!TF_OK.has(tf)) return res.status(400).json({ ok: false, error: 'Invalid timeframe.' });
+  }
   try { const quota = await globalLimits.daily({ scope: 'ai', limit: Number(env('AI_DAILY_LIMIT')) || 300 }); if (!quota.allowed) return res.status(429).json({ ok: false, error: 'Global daily AI limit reached.' }); }
   catch (e) { console.error(JSON.stringify({ type:'ai_quota_error', message:String(e.message || e), at:new Date().toISOString() })); if (env('REDIS_FAIL_OPEN') !== '1') return res.status(503).json({ ok:false, error:'Shared AI quota service unavailable; request blocked safely.' }); }
 
@@ -192,11 +178,6 @@ async function handler(req, res) {
       const r = await engine.complete(prov, { system: 'Reply with the single word OK.', user: 'ping', maxTokens: 16 });
       return res.status(200).json({ ok: true, text: stripText(r.text, 40), provider: prov.id, model: prov.model, engine: r.engine, ms: Date.now() - t0 });
     }
-
-    const pair = String(body.pair || '').toUpperCase();
-    const tf = String(body.tf || '');
-    if (!PAIR_RE.test(pair)) return res.status(400).json({ ok: false, error: 'Invalid pair.' });
-    if (!TF_OK.has(tf)) return res.status(400).json({ ok: false, error: 'Invalid timeframe.' });
 
     if (task === 'tradeplan') return await tradePlanTask(res, { pair, presetName: String(body.preset || 'Day'), lang, order, event: body.event });
 
@@ -216,9 +197,7 @@ async function handler(req, res) {
       }));
       const analysts = results.map((r, i) => r.status === 'fulfilled' ? r.value : ({ analyst: i + 1, provider: analystOrder[i].id, error: 'Analyst unavailable' }));
       const directions = analysts.map(a => {
-        if (!a.text) return 'UNAVAILABLE';
-        const m = a.text.match(/\b(LONG|SHORT|WAIT)\b/i);
-        return m ? m[1].toUpperCase() : 'UNSPECIFIED';
+        return a.text ? directionOf(a.text) : 'UNAVAILABLE';
       });
       const votes = { LONG: directions.filter(x => x === 'LONG').length, SHORT: directions.filter(x => x === 'SHORT').length, WAIT: directions.filter(x => x === 'WAIT').length };
       const completed = analysts.filter(a => !!a.text).length;
@@ -267,4 +246,5 @@ module.exports.resolveConfig = () => { const l = providers.listProviders(); retu
 module.exports.detectProvider = providers.detectProvider;
 module.exports.cleanHistory = engine.cleanHistory;
 module.exports.PLAN_PRESETS = tradeplan.PRESETS;
-module.exports._resetLimits = () => { rateStore.clear(); daily.day = ''; daily.count = 0; globalLimits.resetLocal(); rag._reset(); };
+module.exports._resetLimits = () => { globalLimits.resetLocal(); rag._reset(); };
+module.exports._directionOf = directionOf;

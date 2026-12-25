@@ -128,7 +128,8 @@ function readJsonBody(req, limit = 8 * 1024) {
         const err = new Error('Request body too large');
         err.statusCode = 413;
         reject(err);
-        req.destroy();
+        req.removeAllListeners('data');   // stop storing it, but let the 413 answer reach the client
+        req.resume();
         return;
       }
       chunks.push(c);
@@ -250,6 +251,7 @@ async function handleRequest(req, res) {
       try {
         req.body = await readJsonBody(req, pathname === '/api/ai' ? 24 * 1024 : undefined);
       } catch (e) {
+        if (e.statusCode === 413) res.setHeader('Connection', 'close');
         res.status(e.statusCode || 400).json({ ok: false, error: e.message || 'Bad request body' });
         return;
       }

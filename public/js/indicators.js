@@ -981,11 +981,15 @@ export function analyzePatterns(candles) {
     const l1 = lows[lows.length - 2];
     const midHigh = Math.max(...recent.slice(l1.index, l2.index + 1).map(c => c.high));
     const base = Math.min(l1.price, l2.price);
-    const confirmed = last.close > midHigh;
+    const height = midHigh - base;
+    // Two lows are a double bottom only when they sit at about the same level; any other pair of swing lows is not one.
+    const equal = height > 0 && Math.abs(l1.price - l2.price) <= height * 0.25;
+    const failed = recent.slice(l2.index + 1).some(c => c.close < base);
+    const confirmed = !failed && last.close > midHigh;
     chartPattern = {
-      name: 'Double bottom',
-      bias: 'Bullish',
-      status: confirmed ? 'Confirmed' : 'Forming',
+      name: equal ? 'Double bottom' : 'No clear chart pattern',
+      bias: equal && !failed ? 'Bullish' : 'Neutral',
+      status: !equal ? 'None' : (failed ? 'Failed' : (confirmed ? 'Confirmed' : 'Forming')),
       baseLevel: base,
       neckline: midHigh,
       target: midHigh + (midHigh - base),
@@ -993,6 +997,7 @@ export function analyzePatterns(candles) {
       p2Idx: l2.index
     };
   } else {
+    chartPattern.name = 'No clear chart pattern'; chartPattern.bias = 'Neutral'; chartPattern.status = 'None';
     chartPattern.target = chartPattern.neckline + (chartPattern.neckline - chartPattern.baseLevel);
   }
 
@@ -1009,7 +1014,8 @@ export function analyzePatterns(candles) {
     primaryCandle,
     chartPattern,
     detectedList,
-    badge: chartPattern.status === 'Confirmed' ? 'Bullish · confirmed' : 'Forming · wait for close'
+    recentStart: candles.length - recent.length,   // pattern indexes count from this candle
+    badge: { Confirmed: 'Bullish · confirmed', Forming: 'Forming · wait for close', Failed: 'Failed' }[chartPattern.status] || 'No chart pattern'
   };
 }
 

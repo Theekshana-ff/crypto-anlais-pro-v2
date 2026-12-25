@@ -372,8 +372,9 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
   const plotH = h - pad.top - pad.bottom;
 
   const cp = data.chartPattern;
-  const lo = Math.min(...vis.map(c => c.low), cp.baseLevel) * 0.994;
-  const hi = Math.max(...vis.map(c => c.high), cp.target) * 1.005;
+  const live = cp.status === 'Forming' || cp.status === 'Confirmed';   // no neckline / target for a pattern that is not there
+  const lo = Math.min(...vis.map(c => c.low), ...(live ? [cp.baseLevel] : [])) * 0.994;
+  const hi = Math.max(...vis.map(c => c.high), ...(live ? [cp.target] : [])) * 1.005;
   const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(4, Math.min(11, (plotW / vis.length) * 0.6));
@@ -384,6 +385,7 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
   const yNeck = yFor(cp.neckline);
   const yBase = yFor(cp.baseLevel);
 
+  if (live) {
   drawDashedLine(ctx, pad.left + plotW * 0.45, yTgt, pad.left + plotW, yTgt, '#60a5fa', [3, 3], 1.2);
   ctx.fillStyle = '#2563eb';
   ctx.font = '700 10.5px Inter, sans-serif';
@@ -396,21 +398,33 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
   ctx.fillStyle = '#2563eb';
   ctx.beginPath(); ctx.moveTo(ax, yTgt); ctx.lineTo(ax - 4, yTgt + 7); ctx.lineTo(ax + 4, yTgt + 7); ctx.closePath(); ctx.fill();
 
-  if (layers.neckline) {
+  }
+
+  if (live && layers.neckline) {
     drawDashedLine(ctx, pad.left + plotW * 0.2, yNeck, pad.left + plotW, yNeck, '#f59e0b', [5, 3], 1.5);
     ctx.fillStyle = '#b45309';
     ctx.font = '600 10.5px Inter, sans-serif';
     ctx.fillText(`Neckline ${formatPrice(cp.neckline)}`, pad.left + plotW * 0.36, yNeck - 5);
   }
 
-  if (layers.bottoms) {
+  if (live && layers.bottoms) {
     drawDashedLine(ctx, pad.left + plotW * 0.15, yBase, pad.left + plotW, yBase, '#16a34a', [4, 3], 1.2);
   }
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  if (layers.candlePat && win.pan === 0 && data.primaryCandle.status !== 'None') {
-    const idx = Math.max(2, vis.length - 4);
+  if (live && layers.bottoms) {
+    ctx.strokeStyle = '#16a34a';
+    ctx.lineWidth = 1.8;
+    for (const p of [cp.p1Idx, cp.p2Idx]) {
+      const i = data.recentStart + p - win.start;
+      if (i < 0 || i >= vis.length) continue;
+      ctx.beginPath(); ctx.arc(xFor(i), yFor(vis[i].low) + 4, 6, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  const idx = data.recentStart + data.primaryCandle.index - win.start;   // the candle that really made the pattern
+  if (layers.candlePat && idx >= 0 && idx < vis.length && data.primaryCandle.status !== 'None') {
     const c = vis[idx];
     const bx = xFor(idx) - cw * 1.4;
     const by = yFor(c.high) - 6;

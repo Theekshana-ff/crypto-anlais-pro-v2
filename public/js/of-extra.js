@@ -2,6 +2,15 @@
 import { dp, short } from './of-chart.js';
 
 // key, name, group, help
+// Help for the base layers (the ones defined in orderflow.js)
+export const BASE_HELP = {
+  labels: 'candle එක ඇතුළේ price මට්ටමකට buy/sell volume අංක', imb: 'එක පැත්තක් අනිකට වඩා කීප ගුණයක් වැඩි price මට්ටම්', vwap: 'දවසේ volume අනුව සාමාන්‍ය price එක',
+  pd: 'ඊයේ උපරිම (PDH) සහ අවම (PDL) price', sr: 'price එක කීප වතාවක් හැරුණු මට්ටම්', structure: 'BOS = trend එක දිගට, CHoCH = trend එක මාරු වීමේ ලකුණක්',
+  zones: 'Order Block, Fair Value Gap සහ liquidity තියෙන තැන්', profile: 'price මට්ටමකට volume. POC = වැඩිම volume තියෙන price එක', bubbles: 'සාමාන්‍යයට වඩා ලොකු trades',
+  signals: 'chart එකේ හම්බවුණු order flow ලකුණු', dom: 'දැන් book එකේ තියෙන ලොකු buy/sell orders', plan: 'Entry, Stop Loss සහ Take Profit රේඛා'
+};
+const helpOf = k => EXTRA.find(x => x[0] === k)?.[3] || BASE_HELP[k] || '';
+
 export const EXTRA = [
   ['dpct','Delta %','Delta','▇▂ buy−sell, මුළු volume එකෙන් %'],
   ['scvd','Session CVD','Delta','╱│╱ session එක පටන් ගද්දී 0 වන CVD'],
@@ -167,11 +176,11 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
     const { tool, preset, help, bell } = b.dataset;
     if (tool) tools[tool]();
     if (preset) apply(PRESETS[preset]);
-    if (help) $('of-out2').textContent = EXTRA.find(x => x[0] === help)[3];
+    if (help) $('of-out2').textContent = helpOf(help);
     if (bell) { alerts[bell] = !alerts[bell]; delete last[bell]; b.setAttribute('aria-pressed', alerts[bell]); save('of_alerts', alerts); }
   });
   menu.querySelectorAll('[data-bell]').forEach(b => { b.hidden = !VOTE[b.dataset.bell]; b.setAttribute('aria-pressed', !!alerts[b.dataset.bell]); });
-  menu.querySelectorAll('[data-help]').forEach(b => b.hidden = !EXTRA.some(x => x[0] === b.dataset.help));
+  menu.querySelectorAll('[data-help]').forEach(b => b.hidden = !helpOf(b.dataset.help));
   $('of-search').oninput = e => { const q = e.target.value.toLowerCase(); menu.querySelectorAll('.ofx-item').forEach(el => el.hidden = !el.textContent.toLowerCase().includes(q)); };
   menu.querySelectorAll('[data-cfg]').forEach(i => { i.value = cfg[i.dataset.cfg]; i.onchange = () => { const v = +i.value; if (!(v >= 0)) return; cfg[i.dataset.cfg] = v; save('of_cfg', cfg); S.ratio = cfg.ratio || 3; chart.draw(); }; });
   $('of-cv').addEventListener('pointerdown', e => { if (!arm || !geo) return; arm = false; const x = S.k[geo.start + Math.floor(e.offsetX / geo.bw)]; if (x) { anchor = x.t; chart.draw(); } });

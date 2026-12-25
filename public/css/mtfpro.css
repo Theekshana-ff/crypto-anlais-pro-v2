@@ -1,4 +1,4 @@
-#mp{max-width:760px;margin:0 auto;padding:10px;color:var(--text)}
+#mp,#mp *{box-sizing:border-box}#mp{width:100%;max-width:760px;margin:0 auto;padding:10px;color:var(--text)}
 #mp h2{font-size:18px;margin:0;flex:1}#mp h3{font-size:16px;margin:0 0 8px}#mp p{margin:6px 0;line-height:1.55}
 #mp button,#mp input[list],#mp #mp-name{font:inherit;min-height:42px;padding:8px 14px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--text)}
 #mp button.mp-main{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}

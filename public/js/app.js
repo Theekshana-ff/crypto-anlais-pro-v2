@@ -1,6 +1,6 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
 import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS } from './api.js';
-import { renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
+import { CA_TIMEFRAMES, renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
 import { renderOrderFlowShell, mountOrderFlow, destroyOrderFlow, OF_TFS } from './orderflow.js';
 import {
@@ -57,16 +57,19 @@ function loadMtfLayers() {
   return base;
 }
 
+const MAIN_TFS = ['5m', '15m', '1H', '4H', '1D'];
+const savedList = (key, fallback, ok) => { const v = loadJsonLS(key, fallback); return Array.isArray(v) ? v.filter(ok) : fallback; };
+
 const state = {
   route: 'home',
   pair: (PAIR_RE.test(String(lsGet('ca_pair') || '').toUpperCase()) ? String(lsGet('ca_pair')).toUpperCase() : 'BTCUSDT'),
-  tf: lsGet('ca_tf') || '4H',
-  caTf: lsGet('ca_ca_tf') || '1H',
+  tf: MAIN_TFS.includes(lsGet('ca_tf')) ? lsGet('ca_tf') : '4H',
+  caTf: CA_TIMEFRAMES.includes(lsGet('ca_ca_tf')) ? lsGet('ca_ca_tf') : '1H',
   ofTf: OF_TFS.includes(lsGet('ca_of_tf')) ? lsGet('ca_of_tf') : '5m',
   topMode: (['hot', 'gainers', 'losers', 'volume'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
   kzTz: lsGet('ca_kztz') || 'SLST',
-  watchlist: loadJsonLS('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']),
-  alerts: loadJsonLS('ca_alerts', []),
+  watchlist: savedList('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], p => PAIR_RE.test(String(p))),
+  alerts: savedList('ca_alerts', [], a => a && PAIR_RE.test(String(a.pair)) && a.target > 0),
   tgEnv: null,         // true when the server has TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID set
   chartZoom: 48,
   chartPan: 0,
@@ -77,6 +80,7 @@ const state = {
   mtfTfs: [],          // timeframes the current MTF analysis uses (applied)
   mtfPending: [],      // chips being edited, applied with the Analyze button
   mtfFocus: null,      // timeframe shown in the chart and SMC / ICT insights
+  mtfWant: null,       // timeframes asked for by a link / button (one shot, handed to the MTF page)
   mtfEntry: null,      // v2.33: the timeframe the person wants to enter on (Smart Entry)
   mtfZoom: 64,
   mtfPan: 0,
@@ -189,12 +193,24 @@ function checkPriceAlerts(pair, livePrice) {
   }
 }
 
+// Alerts on coins that are not open have no live stream: they are checked against each fresh ticker list.
+function checkOtherCoinAlerts() {
+  for (const pair of new Set(state.alerts.map(a => a.pair))) {
+    if (pair === state.pair) continue;
+    const c = getCoinByPair(pair);
+    if (c.live) checkPriceAlerts(pair, c.price);
+  }
+}
+
+// True while the person is filling in a box: a re-render would wipe it.
+const userIsTyping = () => !!document.activeElement?.matches('input, textarea, select');
+
 let stopWs = null;
 let stopKlineWs = null;
 function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
-    if (document.activeElement?.matches('[data-coin-search="1"]')) return;
+    if (userIsTyping()) return;
     if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
     loadAndRender();
   });
@@ -346,60 +362,76 @@ async function selectOrderFlowTf(tf) {
 }
 
 async function selectTimeframe(tf) {
-  if (!['5m', '15m', '1H', '4H', '1D'].includes(tf)) return;
+  if (!MAIN_TFS.includes(tf)) return;
   state.tf = tf;
+  startKlineAutoRefresh(state.pair, tf);
   state.chartPan = 0;
   state.pageViews = {};
   lsSet('ca_tf', tf);
   await loadAndRender();
 }
 
+let scanSeq = 0;
+async function scanCoin(c, tf) {
+  const res = await fetchCandles(c.pair, tf, 210);
+  if (!res.isLive || res.isStale || !res.candles.length) return null;   // simulated / old candles are never scanned
+  // Same higher / lower timeframe context as the SMC page: without it the trend check fails and no setup can ever show.
+  const ctx = await Promise.all(MAIN_TFS.map(t => (t === tf ? res : fetchCandles(c.pair, t, 90))));
+  const mtfMap = Object.fromEntries(MAIN_TFS.map((t, i) => [t, ctx[i].isLive && !ctx[i].isStale ? ctx[i].candles : null]));
+  const rsi = analyzeRSI(res.candles);
+  const ma = analyzeMA(res.candles);
+  const bb = analyzeBollinger(res.candles);
+
+  let tag = 'Neutral';
+  let tagType = 'gray';
+  if (rsi.current <= 30) { tag = 'RSI Oversold'; tagType = 'green'; }
+  else if (rsi.current >= 70) { tag = 'RSI Overbought'; tagType = 'red'; }
+  else if (bb.badgeType === 'purple') { tag = 'BB Squeeze'; tagType = 'purple'; }
+  else if (rsi.divergence) { tag = `${rsi.divergence.type} Div`; tagType = rsi.divergence.type === 'Bullish' ? 'green' : 'red'; }
+  else if (ma.trendType === 'green') { tag = 'Uptrend'; tagType = 'green'; }
+  else if (ma.trendType === 'red') { tag = 'Downtrend'; tagType = 'red'; }
+
+  const smcRes = analyzeSMC(res.candles, mtfMap, res.dataQuality);
+  const st = smcRes && smcRes.setup ? smcRes.setup : null;
+  const smcTag = st && st.direction && st.direction !== 'NONE' && st.status !== 'NO TRADE'
+    ? `${st.direction} · ${st.status.replace('ENTRY ', '').replace('SETUP ', '')}`
+    : tag;
+  const smcType = st && st.status === 'ENTRY CONFIRMED' ? 'green' : (st && st.status === 'WAITING FOR ENTRY' ? 'blue' : tagType);
+  const cachedT = getTrust(c.pair, tf);
+  return {
+    pair: c.pair,
+    base: c.base,
+    price: res.livePrice || c.price,
+    rsi: rsi.current,
+    trendType: ma.trendType,
+    trendLabel: ma.trendType === 'green' ? 'Bullish' : (ma.trendType === 'red' ? 'Bearish' : 'Mixed'),
+    tag,
+    tagType,
+    smcTag,
+    smcType,
+    grade: cachedT ? cachedT.grade : '—',
+    gradeType: cachedT ? cachedT.tone : 'gray'
+  };
+}
 async function runMarketScanner() {
-  state.scannerState = { loading: true, rows: [], tf: state.tf };
+  const seq = ++scanSeq;          // a newer scan (other timeframe / Rescan) drops this one
+  const tf = state.tf;
+  state.scannerState = { loading: true, rows: [], tf };
   renderCurrentView();
 
-  const top12 = getTopCoins('hot', 12);
-  const rows = [];
-  for (const c of top12) {
-    const res = await fetchCandles(c.pair, state.tf, 210);
-    if (!res.candles.length) continue;
-    const rsi = analyzeRSI(res.candles);
-    const ma = analyzeMA(res.candles);
-    const bb = analyzeBollinger(res.candles);
+  const coins = getTopCoins('hot', 12);
+  const rows = new Array(coins.length).fill(null);
+  let next = 0;
+  const worker = async () => {
+    while (next < coins.length && seq === scanSeq) {
+      const i = next++;
+      try { rows[i] = await scanCoin(coins[i], tf); } catch (_) { rows[i] = null; }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (seq !== scanSeq) return;
 
-    let tag = 'Neutral';
-    let tagType = 'gray';
-    if (rsi.current <= 30) { tag = 'RSI Oversold'; tagType = 'green'; }
-    else if (rsi.current >= 70) { tag = 'RSI Overbought'; tagType = 'red'; }
-    else if (bb.badgeType === 'purple') { tag = 'BB Squeeze'; tagType = 'purple'; }
-    else if (rsi.divergence) { tag = `${rsi.divergence.type} Div`; tagType = rsi.divergence.type === 'Bullish' ? 'green' : 'red'; }
-    else if (ma.trendType === 'green') { tag = 'Uptrend'; tagType = 'green'; }
-    else if (ma.trendType === 'red') { tag = 'Downtrend'; tagType = 'red'; }
-
-    const smcRes = analyzeSMC(res.candles, {}, { isLive: true, isStale: false, valid: true });
-    const st = smcRes && smcRes.setup ? smcRes.setup : null;
-    const smcTag = st && st.direction && st.direction !== 'NONE' && st.status !== 'NO TRADE'
-      ? `${st.direction} · ${st.status.replace('ENTRY ', '').replace('SETUP ', '')}`
-      : tag;
-    const smcType = st && st.status === 'ENTRY CONFIRMED' ? 'green' : (st && st.status === 'WAITING FOR ENTRY' ? 'blue' : tagType);
-    const cachedT = getTrust(c.pair, state.tf);
-    rows.push({
-      pair: c.pair,
-      base: c.base,
-      price: res.livePrice || c.price,
-      rsi: rsi.current,
-      trendType: ma.trendType,
-      trendLabel: ma.trendType === 'green' ? 'Bullish' : (ma.trendType === 'red' ? 'Bearish' : 'Mixed'),
-      tag,
-      tagType,
-      smcTag,
-      smcType,
-      grade: cachedT ? cachedT.grade : '—',
-      gradeType: cachedT ? cachedT.tone : 'gray'
-    });
-  }
-
-  state.scannerState = { loading: false, rows, tf: state.tf };
+  state.scannerState = { loading: false, rows: rows.filter(Boolean), tf };
   if (state.route === 'scanner') renderCurrentView();
 }
 
@@ -444,7 +476,7 @@ function applyMtfHashParams() {
     state.pair = q.pair; lsSet('ca_pair', q.pair); startLiveStream(q.pair); changed = true;
   }
   if (q.tfs && !sameTfs(q.tfs, state.mtfTfs)) {
-    state.mtfTfs = q.tfs; state.mtfPending = [...q.tfs]; changed = true;
+    state.mtfWant = q.tfs; state.mtfTfs = q.tfs; state.mtfPending = [...q.tfs]; changed = true;
   }
   if (q.focus && q.focus !== state.mtfFocus) { state.mtfFocus = q.focus; changed = true; }
   if (changed) saveMtfSelection();
@@ -458,7 +490,7 @@ function openMTF(pair, tf) {
   }
   const next = withTimeframe(state.mtfTfs, tf);
   if (next.length >= MTF_MIN_SELECT) { state.mtfTfs = next; state.mtfPending = [...next]; }
-  if (MTF_ALL_TFS.includes(tf)) state.mtfFocus = tf;
+  if (MTF_ALL_TFS.includes(tf)) { state.mtfFocus = tf; state.mtfWant = [tf]; }
   saveMtfSelection();
   navigate('mtf', { record: true });
 }
@@ -610,6 +642,21 @@ async function loadMTF({ record = false } = {}) {
 
 // Each call gets a sequence number; a slower, older response must never overwrite a newer pair/timeframe/route.
 let loadSeq = 0;
+let newsLoading = false;
+const NEWS_MAX_AGE_MS = 10 * 60 * 1000, NEWS_RETRY_MS = 60 * 1000;
+async function refreshHomeNews() {
+  const n = state.newsState;
+  if (newsLoading || (n.loaded && Date.now() - n.at < (n.ok ? NEWS_MAX_AGE_MS : NEWS_RETRY_MS))) return;
+  newsLoading = true;
+  try {
+    const res = await fetchCryptoNews();
+    // a failed refresh keeps the headlines that are already on screen
+    state.newsState = res.ok || !n.ok ? { ...res, loaded: true, at: Date.now() } : { ...n, at: Date.now() - NEWS_MAX_AGE_MS + NEWS_RETRY_MS };
+  } catch (_) {
+    if (!n.ok) state.newsState = { ok: false, items: [], error: 'News load වුණේ නැහැ.', loaded: true, at: Date.now() };
+  } finally { newsLoading = false; }
+  if (state.route === 'home' && state.candles.length && !userIsTyping()) renderCurrentView();
+}
 async function loadAndRender() {
   const seq = ++loadSeq;
   if (state.route === 'mtf') {
@@ -617,7 +664,7 @@ async function loadAndRender() {
     return;
   }
   if (state.route === 'scanner') {
-    if (!state.scannerState.rows.length || state.scannerState.tf !== state.tf) {
+    if (state.scannerState.tf !== state.tf || (!state.scannerState.rows.length && !state.scannerState.loading)) {
       runMarketScanner();
     } else {
       renderCurrentView();
@@ -637,11 +684,7 @@ async function loadAndRender() {
   state.dataQuality = klineRes.dataQuality || { isLive: state.isLive, isStale: state.isStale, valid: state.isLive && !state.isStale };
   if (klineRes.livePrice > 0) coin.price = klineRes.livePrice;
 
-  if (state.route === 'home' && !state.newsState.loaded) {
-    const res = await fetchCryptoNews();
-    if (seq !== loadSeq) return;
-    state.newsState = { ...res, loaded: true };
-  }
+  if (state.route === 'home') refreshHomeNews();   // not awaited: slow news sources must not hold the page back
 
   if (state.route === 'smc' || state.route === 'home' || state.route === 'ai') {
     const tfs = ['1D', '4H', '1H', '15m', '5m'];
@@ -677,6 +720,7 @@ async function loadAndRender() {
   renderCurrentView();
 }
 
+const rcInputs = { planKey: '' };
 function bindRiskCalculator() {
   const balEl = document.getElementById('rc-balance');
   const riskEl = document.getElementById('rc-risk');
@@ -693,10 +737,11 @@ function bindRiskCalculator() {
     const dailyPct = parseFloat(dailyEl?.value) || 3;
     const entry = parseFloat(entryEl.value) || 0;
     const sl = parseFloat(slEl.value) || 0;
-    const isLong = sl <= entry;
+    const valid = entry > 0 && sl > 0 && sl !== entry;   // no stop = no position size
+    const isLong = sl < entry;
     const riskUsd = bal * (riskPct / 100);
     const dailyUsd = bal * (dailyPct / 100);
-    const dist = Math.abs(entry - sl);
+    const dist = valid ? Math.abs(entry - sl) : 0;
     const distPct = entry > 0 ? (dist / entry) * 100 : 0;
     const qty = dist > 0 ? riskUsd / dist : 0;
     const posUsd = qty * entry;
@@ -709,10 +754,16 @@ function bindRiskCalculator() {
     const sEl = document.getElementById('rc-sl-pct');
     if (rEl) rEl.textContent = `$${riskUsd.toFixed(2)} / $${dailyUsd.toFixed(0)}`;
     if (pEl) pEl.textContent = posUsd > 0 ? `$${posUsd.toFixed(0)} (M: $${marginUsd.toFixed(0)})` : '—';
-    if (qEl) qEl.textContent = qty > 0 ? qty.toFixed(4) : '—';
+    if (qEl) qEl.textContent = qty > 0 ? (qty >= 1 ? qty.toFixed(4) : qty.toPrecision(4)) : '—';
     if (sEl) sEl.textContent = distPct > 0 ? `${formatPrice(liqPrice)} (${distPct.toFixed(2)}%)` : '—';
   };
-  [balEl, riskEl, levEl, dailyEl, entryEl, slEl].filter(Boolean).forEach(el => el.addEventListener('input', update));
+  // What the person typed survives the automatic page refresh. Entry / SL only for this coin + timeframe.
+  const planKey = `${state.pair}|${state.tf}`;
+  if (rcInputs.planKey !== planKey) { rcInputs.planKey = planKey; delete rcInputs['rc-entry']; delete rcInputs['rc-sl']; }
+  [balEl, riskEl, levEl, dailyEl, entryEl, slEl].filter(Boolean).forEach(el => {
+    if (rcInputs[el.id] != null) el.value = rcInputs[el.id];
+    el.addEventListener('input', () => { rcInputs[el.id] = el.value; update(); });
+  });
   update();
 }
 
@@ -824,7 +875,8 @@ function renderCurrentView() {
   }
 
   if (state.route === 'mtf') {
-    mountMtfPro(appEl, state.pair, openDrawer);
+    mountMtfPro(appEl, state.pair, openDrawer, state.mtfWant);
+    state.mtfWant = null;
     return;
   }
 
@@ -938,7 +990,7 @@ function renderCurrentView() {
     if (state.aiKey !== key) {   // another coin / timeframe: earlier answers no longer describe what is on screen
       state.aiKey = key;
       const fresh = createAIState();
-      state.ai.explain = fresh.explain; state.ai.news = fresh.news; state.ai.plan = fresh.plan; state.ai.chat = []; state.ai.asking = false;
+      state.ai.explain = fresh.explain; state.ai.news = fresh.news; state.ai.plan = fresh.plan; state.ai.multi = fresh.multi; state.ai.chat = []; state.ai.asking = false;
     }
     appEl.innerHTML = renderAIFrame({ tf: state.tf, isLive: state.isLive, isStale: state.isStale, bodyHtml: renderAIPage({ coin, tf: state.tf, ai: state.ai }) });
     bindViewEvents();
@@ -1598,13 +1650,15 @@ async function init() {
   startLiveStream(state.pair);
   await loadAndRender();
   const tickerRes = await loadAllTickers();
-  if (tickerRes.ok && !document.activeElement?.matches('[data-coin-search="1"]')) {
+  if (tickerRes.ok) checkOtherCoinAlerts();
+  if (tickerRes.ok && !userIsTyping()) {
     renderCurrentView();
   }
   setInterval(async () => {
-    if (document.hidden) return;   // no background polling / re-render while the tab is hidden
-    await loadAllTickers();
-    if (document.activeElement?.matches('[data-coin-search="1"], input, textarea, select')) return;   // do not wipe what the user is typing
+    if (document.hidden && !state.alerts.some(a => a.pair !== state.pair)) return;   // hidden tab: poll only when an alert needs it
+    const tick = await loadAllTickers();
+    if (tick.ok) checkOtherCoinAlerts();
+    if (document.hidden || userIsTyping()) return;   // do not wipe what the user is typing
     if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis' && state.route !== 'ai') await loadAndRender();
   }, 45000);
 }

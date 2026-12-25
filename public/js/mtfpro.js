@@ -14,7 +14,12 @@ const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const DEF={ob:1,fvg:1,lq:1,bos:1,msnr:1,sd:1,ma:1,ch:1},ALLK=Object.keys(DEF);
 const GROUPS=[['smc','SMC',['ob','fvg','lq','bos']],['msnr','MSNR',['msnr']],['sd','S/D',['sd']],['ma','EMA',['ma']],['ch','Channel',['ch']]];
 const SUB=[['ob','OB'],['fvg','FVG'],['lq','LQ'],['bos','BOS/CHoCH']];
-const S={live:{},expect:{},wsMap:{},lay:load('mp_lay',{}),sym:'',tfs:load('mp_tfs',['4H','1H','15m']),custom:load('mp_custom',{}),tickers:[],picks:null,ew:false,run:0,views:{},app:'',plan:load('mp_plan',{m:'all'}),td:load('mp_td',{on:false}),mn:load('mp_mn',{on:false}),fb:load('mp_fb',{on:false}),clean:true}
+const okTfs=a=>Array.isArray(a)&&a.length>=2&&a.length<=4&&a.every(t=>TFS.includes(t));
+const obj=(k,d)=>{const v=load(k,d);return v&&typeof v==='object'&&!Array.isArray(v)?v:d};
+const savedTfs=load('mp_tfs',null);
+// One timeframe: the preset that contains it. A list (shared link): that list, highest first.
+export const wantedTfs=(w,cur)=>{const a=(w||[]).filter(t=>TFS.includes(t));if(okTfs(a))return TFS.filter(t=>a.includes(t)).reverse();if(a.length!==1||cur.includes(a[0]))return cur;return[PRESETS['Day (නිර්දේශිත)'],PRESETS.Scalp,PRESETS.Swing].find(p=>p.includes(a[0]))||cur};
+const S={live:{},expect:{},wsMap:{},lay:obj('mp_lay',{}),sym:'',tfs:okTfs(savedTfs)?savedTfs:['4H','1H','15m'],custom:Object.fromEntries(Object.entries(obj('mp_custom',{})).filter(([,t])=>okTfs(t))),tickers:[],picks:null,ew:false,run:0,views:{},app:'',plan:obj('mp_plan',{m:'all'}),td:obj('mp_td',{on:false}),mn:obj('mp_mn',{on:false}),fb:obj('mp_fb',{on:false}),clean:true}
 const keysOf=k=>k==='all'?ALLK:(GROUPS.find(g=>g[0]===k)?.[2]||[k]);
 const lay=tf=>({...DEF,...(S.lay[tf]||{})});
 const lyState=(L,ks)=>{const n=ks.filter(k=>L[k]).length;return n===ks.length?'on':n?'part':''};
@@ -56,7 +61,7 @@ function analyze(c,dir){
  return{c,e20,e50,e200,H,L,atr,st,side,bias,d,zone,fvg,fvgs:fvgOf(c,atr),touch,fresh,sweep,bos,engulf,pin,vol,rsi:rsi(cl),last:last.close}
 }
 
-const RK=()=>S.risk||(S.risk=load('mp_risk',{bal:100,pct:1}));
+const RK=()=>S.risk||(S.risk=obj('mp_risk',{bal:100,pct:1}));
 const m2=n=>n>=100?n.toFixed(0):n.toFixed(2);
 function riskCalc(x,bal,pct){const rk=bal*pct/100,dist=Math.abs(x.e-x.sl)||1e-12,qty=rk/(dist+x.e*COST),not=qty*x.e,slp=dist/x.e*100,lev=Math.max(1,Math.ceil(not/bal)),max=Math.max(1,Math.min(125,Math.floor(50/slp)));
  return{rk,qty,not,slp,lev,max,fee:not*COST,margin:not/lev,p1:qty*(Math.abs(x.tp1-x.e)-x.e*COST),p2:qty*(Math.abs(x.tp2-x.e)-x.e*COST)}}
@@ -237,7 +242,8 @@ function killzones(root){const sl=S.tz!=='UTC',off=sl?5.5:0,now=new Date(),h=now
  <p>දැන්: <b>${act?act[0]+' kill zone':'Off-session (Kill zone නැත)'}</b> · ඊළඟ ${next[0]} තව ${Math.floor(mins/60)}h ${mins%60}m</p>`;
  root.querySelector('#mp-tz').onclick=()=>{S.tz=sl?'UTC':'SLST';killzones(root)}}
 const MENU='<svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-export function mountMtfPro(app,symbol,openMenu){if(symbol&&symbol!==S.app){S.app=S.sym=symbol;app.querySelector('#mp')?.remove()}if(app.querySelector('#mp'))return;S.sym=S.sym||'BTCUSDT';
+export function mountMtfPro(app,symbol,openMenu,want){const nt=wantedTfs(want,S.tfs);if(nt.join()!==S.tfs.join()){S.tfs=nt;save('mp_tfs',nt);app.querySelector('#mp')?.remove()}
+ if(symbol&&symbol!==S.app){S.app=S.sym=symbol;app.querySelector('#mp')?.remove()}if(app.querySelector('#mp'))return;S.sym=S.sym||'BTCUSDT';
  const all={...PRESETS,...S.custom};
  app.innerHTML=`<div id="mp"><header class="mp-top"><button id="mp-menu" aria-label="Menu">${MENU}</button><h2>Multi-Timeframe</h2><button id="mp-scr">Scan</button></header>
  <div class="mp-search"><input id="mp-q" list="mp-list" placeholder="Coin search (BTC, SOL…)"><datalist id="mp-list"></datalist><button id="mp-go" class="mp-main">Analyze</button></div>
@@ -258,7 +264,7 @@ export function mountMtfPro(app,symbol,openMenu){if(symbol&&symbol!==S.app){S.ap
  root.querySelector('#mp-picks').onclick=e=>{const b=e.target.closest('[data-s]');if(b)go(b.dataset.s)};
  root.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.tfs=all[b.dataset.p];save('mp_tfs',S.tfs);redraw()});
  const del=root.querySelector('#mp-del');del.hidden=!Object.keys(S.custom).length;del.onclick=()=>{S.custom={};S.tfs=PRESETS['Day (නිර්දේශිත)'];save('mp_custom',{});save('mp_tfs',S.tfs);redraw()};
- root.querySelector('#mp-add').onclick=()=>{const t=[...root.querySelectorAll('details input:checked')].map(x=>x.value).reverse();if(t.length<2||t.length>4)return;const n=(root.querySelector('#mp-name').value||t.join('/')).replace(/[<>"&]/g,'');S.custom[n]=t;S.tfs=t;save('mp_custom',S.custom);save('mp_tfs',t);redraw()};
+ root.querySelector('#mp-add').onclick=()=>{const t=[...root.querySelectorAll('details input:checked')].map(x=>x.value).reverse();if(!okTfs(t)){root.querySelector('#mp-note').textContent='Custom preset එකට timeframes 2ක් ඉඳන් 4ක් තෝරන්න.';return}const n=(root.querySelector('#mp-name').value||t.join('/')).replace(/[<>"&]/g,'');S.custom[n]=t;S.tfs=t;save('mp_custom',S.custom);save('mp_tfs',t);redraw()};
  const ready=()=>{root.querySelector('#mp-list').innerHTML=S.tickers.map(t=>`<option value="${t.symbol}">`).join('');if(S.picks)picks(root);if(Date.now()-(S.at||0)>300000)screen(root)};
  const loadTickers=()=>fetch('/api/tickers').then(r=>r.json()).then(j=>{S.tickers=j.filter(t=>!/^(USDC|FDUSD|TUSD|USDP|USD1|EUR|DAI)USDT$/.test(t.symbol)).sort((a,b)=>b.quoteVolume-a.quoteVolume);ready()}).catch(()=>{root.querySelector('#mp-note').textContent='Coin list load වුණේ නැහැ. Scan ඔබා නැවත උත්සාහ කරන්න.'});
   loadTickers();

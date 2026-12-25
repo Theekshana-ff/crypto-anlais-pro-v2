@@ -1,4 +1,19 @@
-# CryptoAnlais Pro v2.68.0
+# CryptoAnlais Pro v2.69.0
+
+## v2.69.0: full project scan, faults fixed
+
+- Order Flow: the help button of the base indicators no longer crashes; every indicator has a help text.
+- Phone width: MTF, AI Analyst and Patterns pages no longer scroll sideways.
+- Changing the timeframe also moves the candle-close refresh to it. What you type in a box is not wiped by a refresh.
+- Scanner: higher and lower timeframes are now used, so SMC setups can show (before, none ever could). No mixed timeframes, no simulated candles.
+- Price alerts on coins that are not open now fire while the app is open.
+- Small-price coins (PEPE...): Entry / SL in the risk calculator, MACD values and range text keep enough digits.
+- Risk calculator: no position size without a valid Stop Loss.
+- Patterns: "Double bottom" only when the two lows are level; the chart marks the candle that really made the pattern.
+- MSNR theory: a bearish engulfing candle no longer gives a LONG.
+- AI: the 3-analyst result is cleared for a new coin; a repeated "LONG/SHORT/WAIT" list is not counted as a LONG vote; an invalid request does not use up the daily limit.
+- JUP and SYRUP were missing from the coin list. Home page no longer waits for the news. Journal: local date, clear error texts, CSV opens with Sinhala text in Excel.
+- MTF opens with the timeframe of the button or link that was used. Damaged saved settings no longer break a page.
 
 ## v2.68.0: Order Flow entry / SL / TP are locked
 

@@ -1,3 +1,4 @@
+import { formatPrice } from './coins.js';
 import {
   calcATR, analyzeMA, analyzeBollinger, analyzeVolume,
   analyzeSMC, analyzePatterns, analyzeConfluence
@@ -72,7 +73,7 @@ export function runMarketIntelligence(candles, mtfMap = {}, dataQuality = { isLi
   const lookback = candles.slice(-21, -1);
   const rangeHigh = Math.max(...lookback.map(c => c.high));
   const rangeLow = Math.min(...lookback.map(c => c.low));
-  let breakout = { state: 'None', type: 'Inside Range', detail: `Price inside 20-bar range (${rangeLow.toFixed(2)} – ${rangeHigh.toFixed(2)})` };
+  let breakout = { state: 'None', type: 'Inside Range', detail: `Price inside 20-bar range (${formatPrice(rangeLow)} – ${formatPrice(rangeHigh)})` };
 
   if (last.close > rangeHigh) {
     breakout = {

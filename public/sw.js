@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.68.0';
+const CACHE_NAME = 'cryptoanlais-v2.69.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -58,7 +58,7 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => Promise.allSettled(STATIC_ASSETS.map((a) => cache.add(a)))).catch(() => {})   // one missing file must not lose the rest
   );
   self.skipWaiting();
 });
