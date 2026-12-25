@@ -1,0 +1,41 @@
+// 24h Telegram signals: one message per trade, nothing late, retry after a failed send, no secrets in the text
+import assert from 'assert';
+const { COINS, newState, step, statusText, usable } = await import('../scripts/telegram-signals.mjs');
+const { planState, TESTED } = await import('../public/js/tradeplan.js');
+assert.deepEqual(COINS, TESTED, 'only the coins of the test');
+
+const MS = 4 * 3600e3, t0 = 1000 * MS;
+const flat = Array.from({ length: 80 }, (_, i) => ({ t: t0 + i * MS, o: 100, h: 101, l: 99, c: 100, v: 10 }));
+const add = (k, o, h, l, c, v = 10) => [...k, { t: k.at(-1).t + MS, o, h, l, c, v }];
+const brk = add(flat, 100, 103, 100, 102.8, 40), open = add(brk, 102.8, 103, 102.6, 102.9);
+const now = k => k.at(-1).t + 60e3;
+let sent = [], st = newState();
+const send = async t => { sent.push(t); };
+const run = (k, s = st, f = send) => step(s, 'BTC', k, 'Bybit', now(k), f);
+
+await run(flat); await run(brk); assert.equal(sent.length, 0, 'running breakout candle is no signal');
+await run(open); assert.equal(sent.length, 1); assert.match(sent[0], /LONG BTC\/USDT/);
+assert.deepEqual(st.open.BTC, planState(open, { now: now(open) }).plan, 'same trade as the card on the site');
+await run(open); await run(add(open, 102.9, 103, 102.7, 102.9)); assert.equal(sent.length, 1, 'announced once');
+
+const s = st.open.BTC, win = add(open, 102.9, s.tp + 1, 102.7, s.tp);
+st = JSON.parse(JSON.stringify(st));                                     // state survives the file between runs
+await run(win); assert.equal(sent.length, 2); assert.match(sent[1], /TP වැදුණා/); assert.equal(st.stats.win, 1); assert(st.stats.net > 0.8 && st.stats.net < 1);
+assert(!st.open.BTC); await run(win); assert.equal(sent.length, 2, 'result once');
+
+// a trade that is over in the same candle is not announced again
+let a = newState(); sent = []; await run(open, a); const sl = [...brk, { t: open.at(-1).t, o: 102.8, h: 103, l: s.sl - 1, c: s.sl - 0.5, v: 10 }];
+await run(sl, a); await run(sl, a); assert.equal(sent.length, 2); assert.equal(a.stats.loss, 1);
+
+// late or stale: no entry message
+let b = newState(); sent = []; await run(add(brk, 102.8, s.tp - 0.1, 102.7, s.tp - 0.2), b); assert.equal(sent.length, 0, 'price ran away');
+await run(add(add(open, 102.9, 103, 102.7, 102.9), 102.9, 103, 102.7, 102.9), b); assert.equal(sent.length, 0, 'third candle');
+assert.equal(await step(b, 'BTC', open, 'Bybit', now(open) + MS, send), false); assert.equal(usable(null, 1), false); assert.equal(usable([], 1), false);
+
+// Telegram down: nothing is marked as sent, the next run tries again
+const down = async () => { throw new Error('x'); };
+await assert.rejects(run(open, b, down)); assert(!b.open.BTC && !b.seen.BTC); await run(open, b); assert.equal(sent.length, 1);
+await assert.rejects(run(win, b, down)); assert(b.open.BTC && b.stats.n === 0); await run(win, b); assert.equal(b.stats.n, 1);
+
+assert.match(statusText(newState(), 10, true), /10\/10/);
+console.log('telegram-signals-test: OK');

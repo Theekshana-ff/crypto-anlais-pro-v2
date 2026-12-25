@@ -1,0 +1,38 @@
+# Sends the 4H Entry / SL / TP signals to Telegram day and night, without the site being open.
+# Needs two repository secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (Settings, Secrets and variables, Actions).
+# "Run workflow" on the Actions page sends a status message at once.
+name: Telegram signals
+on:
+  schedule:
+    - cron: '6,21,36,51 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: telegram-signals
+jobs:
+  signals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # signals already sent, open trades and the running result
+      - uses: actions/cache/restore@v6
+        with:
+          path: signals-state.json
+          key: telegram-signals-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: telegram-signals-
+      - run: node --no-warnings scripts/telegram-signals.mjs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+      - uses: actions/cache/save@v6
+        if: ${{ always() && hashFiles('signals-state.json') != '' }}
+        with:
+          path: signals-state.json
+          key: telegram-signals-${{ github.run_id }}-${{ github.run_attempt }}
