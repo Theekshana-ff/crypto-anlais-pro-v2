@@ -45,6 +45,10 @@ const r = await engine.complete(prov('claude-haiku-5-5'), { system: 's', user: '
 ok(r.data.a === 1 && seen[0].max_tokens > 5000 && seen[0].output_config.effort === 'medium', 'Claude 5: room for thinking, effort set');
 await engine.complete(prov('claude-haiku-4-5'), { system: 's', user: 'u', maxTokens: 700 });
 ok(seen[1].max_tokens === 700 && !seen[1].output_config, 'older Claude models: request unchanged');
+say({ choices: [{ message: { content: 'hi' } }] });
+const oa = (model) => ({ style: 'openai', baseUrl: 'https://x.example/v1', key: 'k', model });
+for (const m of ['gemini-3.6-flash', 'openai/gpt-oss-120b', 'gpt-4o-mini']) await engine.complete(oa(m), { system: 's', user: 'u', maxTokens: 1300 });
+ok(seen[2].max_tokens === 7300 && seen[2].reasoning_effort === 'low' && seen[3].max_tokens === 2800 && seen[4].max_tokens === 1300 && !seen[4].reasoning_effort, 'free Gemini / Groq models: room for thinking; others unchanged');
 say({ stop_reason: 'refusal', content: [] });
 let msg = ''; try { await engine.complete(prov('claude-haiku-5-5'), { system: 's', user: 'u' }); } catch (e) { msg = e.message; }
 ok(/declined/.test(msg), 'a refusal is named');

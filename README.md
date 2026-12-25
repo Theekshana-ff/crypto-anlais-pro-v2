@@ -4,6 +4,7 @@
 
 - AI page, Trade plan: after the AI gives Entry, SL and TP, the server builds 10,000 possible futures from the coin's own recent candles and shows how often TP1 came first, SL came first, or neither. Idea: `trader-timemachine` of [day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) (MIT), written again for crypto (`lib/ai-sim.js`).
 - Checked on 1h candles of 10 coins, 2023 to Nov 2026: for random plans the shown odds are close to what happened (TP 36.3% shown, 35.8% real). They do not pick winners: plans with better odds did not earn more.
+- Free AI: the preset Gemini and Groq models were shut down in 2026 and are replaced (`gemini-3.6-flash`, `openai/gpt-oss-120b`). Set `AI_KEY_GEMINI` or `AI_KEY_GROQ`; another model: `AI_MODEL_GEMINI`, `AI_MODEL_GROQ`.
 - Claude: room for its thinking, so an answer is no longer cut off. To use Claude first: `AI_KEY_ANTHROPIC` and `AI_PROVIDER=anthropic`.
 
 ## v2.71.3: scan always answers, new versions load by themselves
