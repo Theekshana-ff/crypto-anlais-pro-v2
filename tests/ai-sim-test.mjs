@@ -53,6 +53,9 @@ say({ stop_reason: 'refusal', content: [] });
 let msg = ''; try { await engine.complete(prov('claude-haiku-5-5'), { system: 's', user: 'u' }); } catch (e) { msg = e.message; }
 ok(/declined/.test(msg), 'a refusal is named');
 
+const failWith = async (status, text) => { deps.fetch = async () => ({ ok: false, status, text: async () => text }); try { await engine.complete(oa('gemini-3.6-flash'), { system: 's', user: 'u' }); } catch (e) { return e.message; } };
+ok(/rejected the API key/.test(await failWith(400, 'API key not valid. Please pass a valid API key.')) && /HTTP 400/.test(await failWith(400, 'bad field')) && /busy/.test(await failWith(503, '')), 'Gemini: wrong key and busy are named');
+
 if (fails) process.exit(1);
 console.log('AI REPLAY TESTS PASSED');
 process.exit(0);
