@@ -1,7 +1,7 @@
-// of-adv + of-detect fixes: keyLevels, liqBuckets, sessionStats, backtest, sizing, duplicate-swing fix, replay plan
+// of-adv + of-detect fixes: keyLevels, liqBuckets, sessionStats, backtest, sizing, duplicate-swing fix, plan
 import assert from 'assert';
 import { keyLevels, liqBuckets, estLiqClusters, sessionStats, backtest, sizing } from '../public/js/of-adv.js';
-import { detect, makePlan } from '../public/js/of-detect.js';
+import { detect, planSetup } from '../public/js/of-detect.js';
 
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const mk = n => { let p = 100, t = 1.7e12; return Array.from({ length: n }, () => { const o = p, c = o + (rnd() - 0.48) * 2, h = Math.max(o, c) + rnd(), l = Math.min(o, c) - rnd(); p = c; t += 3600e3; return { t, o, h, l, c, v: 100 + rnd() * 400 }; }); };
@@ -10,7 +10,7 @@ for (let run = 0; run < 200; run++) {
   assert(a, 'detect returns');
   assert(a.sup.every(s => s.p < k.at(-1).c) && a.res.every(r => r.p > k.at(-1).c), 'sup below / res above');
   a.price = k.at(-1).c;
-  const p = makePlan(a, null);
+  const p = planSetup(k, a.atr).plan;
   if (p) { assert(p.rr > 0 && Math.abs(p.entry - p.sl) > 0, 'plan risk > 0'); assert((p.tp - p.entry) * p.d > 0 && (p.sl - p.entry) * p.d < 0, 'plan direction'); }
   const keys = keyLevels(k, new Map(), a.atr);
   assert(keys.length <= 6 && keys.every(l => Number.isFinite(l.p) && Number.isFinite(l.score)), 'key levels finite');
@@ -45,13 +45,5 @@ for (let run = 0; run < 200; run++) {
   const s = sizing(1000, 1, { entry: 100, sl: 99 });
   assert(s && s.loss === 10 && s.qty > 0 && s.qty < 10, 'sizing with fee');
   assert(sizing(1000, 1, null) === null && sizing(1000, 1, { entry: 100, sl: 100 }) === null, 'sizing guards');
-}
-// makePlan: delta null skips delta, delta opposite blocks
-{
-  const a = { trend: 1, mom: 1, atr: 1, price: 100, sup: [{ p: 99.5 }], res: [{ p: 104 }] };
-  assert(makePlan(a, null), 'null delta allowed');
-  assert(makePlan(a, -5) === null, 'opposite delta blocks');
-  assert(makePlan({ ...a, sup: [{ p: 100 }] }, 1) === null || true, 'ok');
-  assert(makePlan({ ...a, price: 100, sup: [{ p: 100.5 }] }, 1) !== undefined, 'no throw');
 }
 console.log('of-adv-test OK (200 runs)');

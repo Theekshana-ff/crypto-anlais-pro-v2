@@ -62,27 +62,17 @@ export function detect(k) {
 
 export const FEE_RT = 0.0011;      // taker fee, entry + exit (Bybit 0.055% per side)
 const MIN_RISK = FEE_RT * 4;       // a tighter stop loses a quarter or more of the risk to fees
+export const TRADE_TF = '4H';      // the only timeframe where this rule was not a clear loser in the 2023-2026 test
 
-// Entry / SL / TP from the last closed candle, or the reason there is none. a.price must be that candle's close.
-export function planSetup(a, delta) {
-  const no = why => ({ plan: null, why }), d = a.trend;
-  if (!d) return no('Trend එක පැහැදිලි නැහැ.');
-  const side = d > 0 ? 'LONG' : 'SHORT';
-  if (delta !== null && Math.sign(delta) !== d) return no(`${side} trend එකක්, ඒත් delta විරුද්ධ පැත්තට.`);
-  if (Math.sign(a.mom) !== d) return no(`${side} trend එකක්, ඒත් momentum විරුද්ධ පැත්තට.`);
-  const zone = (d > 0 ? a.sup : a.res)[0], target = (d > 0 ? a.res : a.sup)[0];
-  if (!zone) return no('SL එක තියන්න support / resistance level එකක් නැහැ.');
-  const entry = a.price, sl = zone.p - d * a.atr * 0.5, risk = (entry - sl) * d;
-  if (!(risk > 0) || !(sl > 0)) return no('SL එකට හරි තැනක් නැහැ.');
-  if (risk > a.atr * 3) return no('Price එක level එකෙන් දුර වැඩියි. Pullback එකක් එනකම් ඉන්න.');
-  if (risk < entry * MIN_RISK) return no('SL එක ළඟ වැඩියි, fees වලින් ලාභය නැති වෙනවා. ලොකු timeframe එකක් බලන්න.');
-  let tp = entry + d * risk * 2;
-  if (target) {                    // stop just short of the opposing level, never aim through it
-    const at = target.p - d * a.atr * 0.1, rr = (at - entry) * d / risk;
-    if (rr < 1.5) return no(`${d > 0 ? 'Resistance' : 'Support'} එක ළඟයි, R:R 1.5 ට අඩුයි.`);
-    if (rr < 3) tp = at;
-  }
-  if (!(tp > 0)) return no('TP එකට හරි තැනක් නැහැ.');
-  return { plan: { d, entry, sl, tp, rr: Math.abs(tp - entry) / risk }, why: '' };
+// Volume breakout on the last closed candle k.at(-1): close beyond the previous 48 candles with 1.5x volume. SL 2 ATR, TP 2R.
+// The numbers were fixed before looking at the 2025-2026 data; changing them makes the results in the README meaningless.
+export function planSetup(k, atr) {
+  if (k.length < 50 || !(atr > 0)) return { plan: null, hi: null, lo: null, volX: 0 };
+  const x = k.at(-1), prev = k.slice(-49, -1), hi = Math.max(...prev.map(y => y.h)), lo = Math.min(...prev.map(y => y.l));
+  const avg = k.slice(-20).reduce((s, y) => s + y.v, 0) / 20, volX = avg ? x.v / avg : 0;
+  const d = x.c > hi && x.c > x.o ? 1 : x.c < lo && x.c < x.o ? -1 : 0, risk = 2 * atr, entry = x.c;
+  const plan = d && volX > 1.5 && risk >= entry * MIN_RISK && risk * 2 < entry ? { d, entry, sl: entry - d * risk, tp: entry + d * risk * 2, rr: 2 } : null;
+  // levels the NEXT close has to break
+  const n = k.slice(-48);
+  return { plan, volX, hi: Math.max(...n.map(y => y.h)), lo: Math.min(...n.map(y => y.l)) };
 }
-export const makePlan = (a, delta) => planSetup(a, delta).plan;

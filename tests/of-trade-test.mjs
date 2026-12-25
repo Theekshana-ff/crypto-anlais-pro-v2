@@ -1,20 +1,21 @@
 // Locked trades: levels never move, SL / TP / time-out, late entries, reload, fees
 import assert from 'assert';
 import { planSetup } from '../public/js/of-detect.js';
-import { advance, openTrade, createBook, netR, MAX_BARS } from '../public/js/of-trade.js';
+import { advance, openTrade, createBook, netR, readiness, summary, MAX_BARS } from '../public/js/of-trade.js';
 
 const bar = (t, l, h, c = (l + h) / 2) => ({ t, o: c, h, l, c, v: 1 });
-const A = { trend: 1, mom: 1, atr: 1, price: 100, sup: [{ p: 99.5 }], res: [] };
-const S = { ...A, trend: -1, mom: -1, sup: [], res: [{ p: 100.5 }] };
+const range = Array.from({ length: 60 }, (_, i) => ({ t: i, o: 100, h: 101, l: 99, c: 100, v: 10 }));
+const after = (o, c, v) => [...range, { t: 60, o, h: Math.max(o, c), l: Math.min(o, c), c, v }];
 
 // planning
-assert.deepEqual(planSetup(A, 1).plan, { d: 1, entry: 100, sl: 99, tp: 102, rr: 2 });
-assert.deepEqual(planSetup(S, -1).plan, { d: -1, entry: 100, sl: 101, tp: 98, rr: 2 });
-assert(Math.abs(planSetup({ ...A, res: [{ p: 102.6 }] }, 1).plan.tp - 102.5) < 1e-9, 'TP stops short of resistance');
-assert(!planSetup({ ...A, res: [{ p: 101 }] }, 1).plan, 'no trade through a near resistance');
-assert(!planSetup({ ...A, atr: 0.1, sup: [{ p: 99.95 }] }, 1).plan, 'stop inside fees rejected');
-for (const a of [{ ...A, trend: 0 }, { ...A, mom: -1 }, { ...A, sup: [] }, { ...A, sup: [{ p: 90 }] }]) { const r = planSetup(a, 1); assert(!r.plan && r.why, 'reason given'); }
-assert(planSetup(A, -1).why, 'opposite delta');
+const up = planSetup(after(100, 102, 30), 1).plan;
+assert.deepEqual(up, { d: 1, entry: 102, sl: 100, tp: 106, rr: 2 });
+assert.deepEqual(planSetup(after(100, 98, 30), 1).plan, { d: -1, entry: 98, sl: 100, tp: 94, rr: 2 });
+assert(!planSetup(after(100, 102, 10), 1).plan, 'needs volume');
+assert(!planSetup(after(100, 100.9, 30), 1).plan, 'inside the range');
+assert(!planSetup(after(100, 102, 30), 0.1).plan, 'stop inside fees rejected');
+assert(!planSetup(range.slice(0, 40), 1).plan && !planSetup([], 1).plan, 'short data');
+assert.equal(planSetup(after(100, 102, 30), 1).hi, 102, 'next level includes the last candle');
 
 // outcomes
 const L = { d: 1, entry: 100, sl: 99, tp: 102, rr: 2, t: 10 };
@@ -36,7 +37,7 @@ assert(!openTrade(L, [bar(10, 98.9, 100.1, 100)]), 'SL already touched');
 // book: locked while price moves, survives reload, one result, no re-entry on the same candle
 const mem = {}, store = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } }, log = [];
 const mk = () => createBook({ pair: 'X', tf: '1H', ms: 1, store, onOpen: () => log.push('open'), onClose: s => log.push(s.r) });
-let b = mk(), plan = planSetup(A, 1).plan;
+let b = mk(), plan = { d: 1, entry: 100, sl: 99, tp: 102, rr: 2 };
 let r = b.sync([bar(9, 99, 101), bar(10, 99.9, 100.1, 100)], plan);
 assert.equal(r.open.entry, 100);
 r = b.sync([bar(9, 99, 101), bar(10, 99.9, 101.2, 101)], { ...plan, entry: 101, sl: 100, tp: 103 });
@@ -48,5 +49,8 @@ r = b.sync(hit, plan); r = b.sync(hit, plan);
 assert(!r.open && r.last.r === 'win' && r.stats.n === 1 && r.stats.tp === 1);
 assert.deepEqual(log, ['open', 'win']);
 assert(b.sync([...hit, bar(11, 99.9, 100.1, 100)], plan).open, 'next candle may trade again');
+assert.equal(r.all.n, 1);
+const many = (n, w) => summary(Array.from({ length: n }, (_, i) => ({ entry: 1, r: i % 10 < w ? 'win' : 'loss', net: i % 10 < w ? 1.9 : -1.1 })));
+assert(!readiness(many(50, 9)).ok, 'too few'); assert(!readiness(many(100, 4)).ok, 'not clearly positive'); assert(readiness(many(200, 6)).ok);
 mem.of_signals = 'broken'; assert.doesNotThrow(() => b.sync(hit, null));
 console.log('of-trade-test OK');

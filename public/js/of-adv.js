@@ -1,7 +1,7 @@
 // Order Flow advanced tools: key levels, liquidation map, session stats, backtest, auto alerts
 import { dp, short } from './of-chart.js';
 import { mergePOCs } from './of-store.js';
-import { detect, makePlan } from './of-detect.js';
+import { detect, planSetup } from './of-detect.js';
 import { advance, MAX_BARS } from './of-trade.js';
 import { stackedImbalance, deltaDivergence, cvdState, absorptionTrack, unfinishedAuctions, nakedPOCs, makeWallTracker, cascade } from './of-flow.js';
 
@@ -67,14 +67,13 @@ export function sessionStats(S) {
   return { buy, sell, delta: buy - sell, ratio: buy + sell ? buy / (buy + sell) * 100 : 50, poc: top ? +top[0] : null, bars: S.fp.size };
 }
 
-// ---- Backtest of makePlan on the loaded candles: same rules as the live trades (of-trade.js), in R after fees
+// ---- Backtest of planSetup on the loaded candles: same rules as the live trades (of-trade.js), in R after fees
 export function backtest(k, step = 1) {
   const res = [], ms = k.length > 1 ? k[1].t - k[0].t : 0; let busy = -1;
   for (let i = 60; i < k.length - 1; i += step) {
     if (i <= busy) continue;
     const a = detect(k.slice(0, i)); if (!a) continue;
-    const recent = k.slice(i - 20, i).reduce((s, x) => s + (x.c - x.o) * x.v / ((x.h - x.l) || 1), 0);
-    const p = makePlan(a, recent); if (!p) continue;
+    const p = planSetup(k.slice(0, i), a.atr).plan; if (!p) continue;
     const s = advance({ ...p, t: k[i].t }, k.slice(i, i + MAX_BARS + 1), ms);
     if (!s.r) break;                              // still open when the data ends
     busy = k.findIndex(x => x.t === s.end); res.push({ t: s.t, d: s.d, r: s.r, rr: s.net });

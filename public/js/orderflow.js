@@ -1,7 +1,7 @@
 // Order Flow page: Bybit USDT perpetual, live
 import { coinLogoHtml, escapeHtml } from './coins.js';
-import { detect, planSetup } from './of-detect.js';
-import { createBook, isLate, netR, riskOf } from './of-trade.js';
+import { detect, planSetup, TRADE_TF } from './of-detect.js';
+import { createBook, isLate, netR, readiness, riskOf } from './of-trade.js';
 import { createChart, dp, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
@@ -32,7 +32,7 @@ export function renderOrderFlowShell({ coin, ofTf }) {
     <div id="of-trade"></div>
     <div class="ofx-groups">${GROUPS.map(([g, keys]) => `<details ${keys.some(k => on[k]) ? 'open' : ''}><summary>${g}</summary><div class="ofx-chips">${keys.map(k => `<button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button>`).join('')}</div></details>`).join('')}</div>
     <div class="ofx-stats" id="of-stats"></div>${proShell()}<div id="of-adv"></div><div id="of-info"></div>
-    <section><h3>Risk calculator</h3><label>Balance $ <input id="of-bal" type="number" value="10" min="0"></label> <label>Risk % <input id="of-risk" type="number" value="1" min="0"></label><p id="of-size"></p></section></div>`;
+    <section><h3>Risk calculator</h3><label>Balance $ <input id="of-bal" type="number" value="10" min="0"></label> <label>Risk % <input id="of-risk" type="number" value="0.25" step="0.05" min="0"></label><p id="of-size"></p></section></div>`;
 }
 
 export function destroyOrderFlow(leaving = false) {
@@ -58,6 +58,7 @@ export function mountOrderFlow({ pair, tf }) {
   document.body.classList.toggle('of-full', full);
   if (alertPair !== pair) { alertAt = null; alertPair = pair; }
   S.alert = alertAt; S.hits = []; S.tape = []; S.liq = []; S.tk = {}; S.from = Infinity;
+  S.canTrade = tf === TRADE_TF;
   let arming = false;
   const tip = html => { const t = $('of-tip'); t.hidden = !html; t.innerHTML = html || ''; };
   S.tap = (hit, price) => {
@@ -91,22 +92,28 @@ export function mountOrderFlow({ pair, tf }) {
     onClose: s => notify(`${name(s)} ${{ win: 'TP hit', loss: 'SL hit', time: 'time-out' }[s.r]} @ ${fp_(s.exit)} (${s.net.toFixed(2)}R)`) });
   const syncTrade = () => { if (S.replaying || !S.setup) return; S.book = book.sync(S.k, S.setup.plan); S.plan = S.book.open; };
 
+  const ready = () => {
+    if (!S.canTrade) return '';
+    const r = readiness(S.book?.all || { n: 0, net: 0 });
+    return `<p><small>${r.ok ? `Paper record එක හොඳයි: trades ${r.n}, ${r.net.toFixed(1)}R. මේක ලාභ සහතිකයක් නොවේ.` : `<b>🧪 PAPER TRADE විතරයි.</b> Record: trades ${r.n}/${r.need} · ${r.net.toFixed(1)}R. මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ.`}</small></p>`;
+  };
   function tradeCard() {
     const s = S.plan, price = S.k.at(-1).c, last = S.book?.last, el = $('of-trade'); if (!el) return;
     const pct = p => `${p >= s.entry ? '+' : ''}${((p / s.entry - 1) * 100).toFixed(2)}%`;
     const was = last ? `<p>කලින් trade: ${last.d > 0 ? 'LONG' : 'SHORT'} ${fp_(last.entry)} → ${fp_(last.exit)} · ${{ win: '✅ TP', loss: '❌ SL', time: '⏱ කාලය ඉවරයි' }[last.r]} · ${last.net.toFixed(2)}R</p>` : '';
-    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${S.setup?.why || 'මේ candle එකේ අලුත් entry එකක් නැහැ. ඊළඟ candle close එක එනකම් ඉන්න.'}</p>${was}</section>`; return; }
+    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. ${TRADE_TF} එක තෝරන්න.` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${was}${ready()}</section>`; return; }
     const now = (price - s.entry) * s.d / riskOf(s);
     el.innerHTML = `<section class="ofx-trade"><h3><span class="${s.d > 0 ? 'up' : 'dn'}">${s.d > 0 ? '▲ LONG' : '▼ SHORT'}</span> · දැන් ${now >= 0 ? '+' : ''}${now.toFixed(2)}R</h3>
       <div class="ofx-lv"><div><small>Entry</small><b>${fp_(s.entry)}</b><small>${tf} close</small></div><div><small>SL</small><b class="dn">${fp_(s.sl)}</b><small>${pct(s.sl)}</small></div><div><small>TP</small><b class="up">${fp_(s.tp)}</b><small>${pct(s.tp)}</small></div></div>
       <p>R:R 1:${s.rr.toFixed(1)} · fees එක්ක: TP ${netR(s, s.tp).toFixed(2)}R / SL ${netR(s, s.sl).toFixed(2)}R</p>
-      <p>${isLate(s, price) ? '<b>⚠ දැන් අලුතෙන් enter වෙන්න එපා:</b> price එක entry එකෙන් ඈත් වෙලා.' : '✅ Price එක තාම entry එක ළඟ.'}</p>${ms < 3600e3 ? '<p><small>⚠ 1H ට අඩු timeframes වල පරණ data test එකේ fees එක්ක පාඩුයි. 1H / 4H බලන්න.</small></p>' : ''}${was}</section>`;
+      <p>${isLate(s, price) ? '<b>⚠ දැන් අලුතෙන් enter වෙන්න එපා:</b> price එක entry එකෙන් ඈත් වෙලා.' : '✅ Price එක තාම entry එක ළඟ.'}</p>${was}${ready()}</section>`;
   }
   const zoneKey = 'of_zones_' + pair + '_' + tf;
   const analyse = () => {
     if (S.replaying) return;
     const k = S.k.slice(0, -1); S.a = detect(k); if (!S.a) return;
-    S.setup = planSetup(S.a, k.slice(-20).reduce((s, x) => s + S.delta(x).v, 0));      // closed candles only
+    S.setup = planSetup(k, S.a.atr);      // closed candles only
+    if (!S.canTrade) S.setup.plan = null;
     S.a.price = S.k.at(-1).c;
     let saved = null; try { saved = JSON.parse(localStorage.getItem(zoneKey)); } catch (_) {}
     S.a.z = mergeZones(saved, S.a.z, k, ms);

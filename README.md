@@ -3,11 +3,12 @@
 ## v2.68.0: Order Flow entry / SL / TP are locked
 
 - A setup is taken once, at a candle close. Entry, SL and TP then stay fixed (also after a reload) until SL, TP or 60 candles. Before, all three were recalculated from the live price every 2 seconds.
-- TP stops just short of the opposing level (or 2R); no trade when R:R is under 1.5, or when the stop is so tight that fees take a quarter or more of the risk.
-- New card under the chart: levels, R after fees, "too late to enter" warning, or the reason for WAIT.
+- New rule: 4H close beyond the previous 48 candles with 1.5x volume, SL 2 ATR, TP 2R. The old support / resistance rule was removed because it lost money. Other timeframes show no entry.
+- New card under the chart: levels, R after fees, "too late to enter" warning, the prices the next close has to break, and a paper-trade record (100 trades and a clearly positive result needed).
+- Default risk is 0.25% per trade. Signal record, backtest and size calculator include fees.
 - Delta: candles with only part of their tape now use the estimate, and Binance back-fill is scaled to the candle's own volume.
-- Signal record, backtest and size calculator include fees. Records from before v2.68.0 have no entry price and are not counted.
-- Checked on BTC, ETH, SOL, XRP Binance futures candles, Aug-Nov 2026, average per trade after fees (candle-estimated delta, no slippage): 1H + 4H +0.08R (304 trades, standard error 0.08, so not proven profitable; before -0.20R), 15m -0.08R (before -0.50R), 5m (Oct only) -0.31R (before -1.01R).
+
+Test: 10 coins, Binance futures 4H, 2023 to Nov 2026, 0.15% cost per trade, funding not included. Average per trade: 2023 +0.09R, 2024 +0.07R, 2025 +0.13R, 2026 +0.05R; all 1754 trades +0.085R, 39% wins, worst drawdown 85R. **Not proven profitable** (monthly t = 1.2; about 2 or more is needed). The rule was chosen from 48 variants on 2023-2024 data. A version that also required real taker delta was -0.03R in 2026. The removed rule lost 0.18R per trade on 1H and 0.08R on 4H in 2023-2024.
 
 ## v2.67.0: 25 more Order Flow indicators (of-extra.js), presets, search, help, settings, confluence, per-indicator alerts, replay controls, panels, indicator test
 

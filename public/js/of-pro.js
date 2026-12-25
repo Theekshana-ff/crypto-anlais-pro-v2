@@ -1,5 +1,5 @@
 // Pro tools for the Order Flow page
-import { detect, makePlan } from './of-detect.js';
+import { detect, planSetup } from './of-detect.js';
 import { advance, openTrade } from './of-trade.js';
 import { dp, short } from './of-chart.js';
 import { sendTelegramAlert } from './api.js';
@@ -81,7 +81,7 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
       let off = Math.max(0, Math.min(100, S.k.length - 40)), speed = 1, paused = false, trade = null, next = null;
       const step = () => { if (off <= 0) return stop(); const k = S.k.slice(0, S.k.length - off);
         if (trade) { trade = advance(trade, k, S.ms); if (trade.r) trade = null; } else trade = openTrade(next, k);
-        S.a = detect(k); next = S.a && makePlan(S.a, k.slice(-20).reduce((s, x) => s + S.delta(x).v, 0)); S.plan = trade; chart.seek(off--); };
+        S.a = detect(k); next = S.canTrade && S.a ? planSetup(k, S.a.atr).plan : null; S.plan = trade; chart.seek(off--); };
       const run = () => { clearInterval(replay); replay = setInterval(() => paused || step(), 500 / speed); S.timers.push(replay); };
       bar.hidden = false; S.replaying = true; b.textContent = '■ නවත්වන්න';
       bar.onclick = e => { const x = e.target.closest('button'); if (!x) return; const k = x.dataset.rp; if (k === 'step') { paused = true; step(); } if (k === 'pause') paused = !paused; if (k === 'speed') { speed = speed === 4 ? 1 : speed * 2; x.textContent = speed + '×'; run(); } bar.querySelector('[data-rp=pause]').textContent = paused ? '▶' : '⏸'; };

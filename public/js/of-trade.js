@@ -4,6 +4,7 @@ import { FEE_RT } from './of-detect.js';
 export const MAX_BARS = 60;      // a trade that reached neither level by then is closed at market
 export const LATE_R = 0.25;      // price further than this from entry (in R) = too late to enter
 const KEY = 'of_signals';
+const RULE = 'brk48';             // change when planSetup changes, so records of different rules never mix
 
 export const riskOf = s => Math.abs(s.entry - s.sl);
 export const netR = (s, exit) => ((exit - s.entry) * s.d - s.entry * FEE_RT) / riskOf(s);
@@ -34,7 +35,16 @@ export function openTrade(plan, k) {
 
 export function summary(list) {
   const done = list.filter(s => s.entry > 0 && ['win', 'loss', 'time'].includes(s.r));
-  return { n: done.length, tp: done.filter(s => s.r === 'win').length, sl: done.filter(s => s.r === 'loss').length, time: done.filter(s => s.r === 'time').length, net: done.reduce((a, s) => a + s.net, 0) };
+  const net = done.reduce((a, s) => a + s.net, 0), mean = done.length ? net / done.length : 0;
+  const se = done.length > 1 ? Math.sqrt(done.reduce((a, s) => a + (s.net - mean) ** 2, 0) / (done.length - 1) / done.length) : Infinity;
+  return { n: done.length, tp: done.filter(s => s.r === 'win').length, sl: done.filter(s => s.r === 'loss').length, time: done.filter(s => s.r === 'time').length, net, se };
+}
+
+// The forward record is worth trusting only with enough trades and a result clearly above zero (mean > 2 standard errors)
+export const NEED = 100;
+export function readiness(s) {
+  const ok = s.n >= NEED && s.net / s.n > 2 * s.se;
+  return { ok, n: s.n, need: NEED, net: s.net };
 }
 
 // One open trade per coin + timeframe, kept in localStorage. Re-read on every sync so two open tabs do not overwrite each other.
@@ -53,12 +63,12 @@ export function createBook({ pair, tf, ms, onOpen, onClose, store = localStorage
       });
       if (k.length && !mineOf(list).some(s => !s.r || s.t === k.at(-1).t || s.end === k.at(-1).t)) {
         const s = openTrade(plan, k);
-        if (s) { const rec = { pair, tf, ...s }; list.push(rec); changed = true; onOpen?.(rec); }
+        if (s) { const rec = { pair, tf, rule: RULE, ...s }; list.push(rec); changed = true; onOpen?.(rec); }
       }
-      mem = list = list.slice(-200);
+      mem = list = list.slice(-1000);
       if (changed) try { store.setItem(KEY, JSON.stringify(list)); } catch (_) {}
       const mine = mineOf(list);
-      return { open: mine.find(s => !s.r) || null, last: mine.filter(s => s.r && s.r !== 'unknown').at(-1) || null, stats: summary(mine) };
+      return { open: mine.find(s => !s.r) || null, last: mine.filter(s => s.r && s.r !== 'unknown').at(-1) || null, stats: summary(mine), all: summary(list.filter(s => s.tf === tf && s.rule === RULE)) };
     },
   };
 }
