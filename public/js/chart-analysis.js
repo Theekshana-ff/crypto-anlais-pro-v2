@@ -1,6 +1,6 @@
 // TradingView-style Manual Chart Analysis Engine (CryptoAnlais Pro)
 // Full live candlestick chart + right price axis + countdown timer + bottom time axis + 97 working drawing tools.
-import { coinBarHtml } from './ui.js';
+import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { formatPrice, formatPct, escapeHtml } from './coins.js';
 import { TF_MS, connectLiveKlineStream } from './api.js';
 
@@ -205,31 +205,27 @@ const HDR_ICONS = {
 
 // Render HTML shell for the Chart Analysis page
 export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
-  const HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>`;
 
   return `
     <div class="ca-shell${caFs ? ' ca-fs' : ''}" id="ca-shell">
-      <header class="ca-header">
-        <div class="ca-header-left">
-          <button class="menu-btn menu-btn-inline" data-action="open-drawer" aria-label="Open menu">${HAMBURGER_SVG}</button>
-          <div class="ca-title">Chart Analysis</div>
-        </div>
+      ${pageHeaderHtml('Chart Analysis')}
+      ${coinBarHtml(coin)}
+
+      <div class="ca-tf-bar" role="tablist" aria-label="Chart timeframes">
+        ${CA_TIMEFRAMES.map(t => `<button type="button" class="ca-tf-btn ${t === tf ? 'active' : ''}" data-ca-tf="${t}">${t}</button>`).join('')}
+      </div>
+
+      <div class="ca-header">
+          <div class="ca-live-pill ${isLive ? '' : 'offline'}" id="ca-live-pill">
+            <span class="ca-live-dot"></span>
+            <span id="ca-live-text">${isLive ? 'Live' : 'Offline'}</span>
+          </div>
         <div class="ca-header-right">
           <button type="button" class="ca-hdr-btn" id="ca-btn-saved" title="Saved analyses (all coins)" aria-label="Saved analyses">${HDR_ICONS.saved}</button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-chartset" title="Chart settings" aria-label="Chart settings">${HDR_ICONS.set}</button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-export" title="Download / share chart image" aria-label="Download or share chart image">${HDR_ICONS.img}</button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-fs" title="Full screen (F)" aria-label="Full screen">${HDR_ICONS.fs}</button>
-          <div class="ca-live-pill ${isLive ? '' : 'offline'}" id="ca-live-pill">
-            <span class="ca-live-dot"></span>
-            <span id="ca-live-text">${isLive ? 'Live' : 'Offline'}</span>
-          </div>
         </div>
-      </header>
-
-      ${coinBarHtml(coin)}
-
-      <div class="ca-tf-bar" role="tablist" aria-label="Chart timeframes">
-        ${CA_TIMEFRAMES.map(t => `<button type="button" class="ca-tf-btn ${t === tf ? 'active' : ''}" data-ca-tf="${t}">${t}</button>`).join('')}
       </div>
 
       <section class="ca-stage" id="ca-stage">

@@ -16,6 +16,7 @@ import {
 import { runMarketIntelligence } from './intelligence.js';
 import { createAIState, buildAIContext, renderAIPage, mountAI } from './ai.js';
 import { startOnlineCounter } from './online.js';
+import { METHOD_TEST, cachedPlan, mountPlan, runSetupScan, scan } from './tradeplan.js';
 import { mountNav, openSection, paintNav, setUiContext, sparkSvg } from './ui.js';
 import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
@@ -66,7 +67,7 @@ const state = {
   pair: (PAIR_RE.test(String(lsGet('ca_pair') || '').toUpperCase()) ? String(lsGet('ca_pair')).toUpperCase() : 'BTCUSDT'),
   tf: MAIN_TFS.includes(lsGet('ca_tf')) ? lsGet('ca_tf') : '4H',
   caTf: CA_TIMEFRAMES.includes(lsGet('ca_ca_tf')) ? lsGet('ca_ca_tf') : '1H',
-  ofTf: OF_TFS.includes(lsGet('ca_of_tf')) ? lsGet('ca_of_tf') : '5m',
+  ofTf: OF_TFS.includes(lsGet('ca_of_tf')) ? lsGet('ca_of_tf') : '4H',
   topMode: (['hot', 'gainers', 'losers', 'volume', 'watch'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
   kzTz: lsGet('ca_kztz') || 'SLST',
   watchlist: savedList('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], p => PAIR_RE.test(String(p))),
@@ -457,6 +458,10 @@ async function scanCoin(c, tf) {
     gradeType: cachedT ? cachedT.tone : 'gray'
   };
 }
+const keepScroll = (fn) => { const y = window.scrollY; fn(); window.scrollTo({ top: y, behavior: 'instant' }); };
+const scanSetups = () => runSetupScan(() => { if (state.route === 'scanner' && !userIsTyping()) keepScroll(renderCurrentView); });
+setInterval(() => { if (state.route === 'scanner' && !document.hidden && !scan.loading && Date.now() - scan.at > 180000) scanSetups(); }, 30000);
+
 async function runMarketScanner() {
   const seq = ++scanSeq;          // a newer scan (other timeframe / Rescan) drops this one
   const tf = state.tf;
@@ -708,6 +713,7 @@ async function loadAndRender() {
     return;
   }
   if (state.route === 'scanner') {
+    if (!scan.loading && Date.now() - scan.at > 120000) scanSetups();
     if (state.scannerState.tf !== state.tf || (!state.scannerState.rows.length && !state.scannerState.loading)) {
       runMarketScanner();
     } else {
@@ -870,7 +876,15 @@ function buildChartImageBlob(srcCanvas, title) {
   return new Promise((resolve) => out.toBlob((b) => resolve(b), 'image/png'));
 }
 
+// every page except Order Flow (own live card) and the scanner gets the same tested trade card
 function renderCurrentView() {
+  renderRoute();
+  if (state.route === 'theory-orderflow' || state.route === 'scanner' || (state.route === 'mtf' && appEl.querySelector('[data-tp-card]')?.dataset.tpCard === state.pair)) return;
+  mountPlan(appEl, state.pair, () => state.redrawTheory?.());
+}
+
+function renderRoute() {
+  state.redrawTheory = null;
   const coin = getCoinByPair(state.pair);
   const candles = state.candles;
   const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
@@ -907,21 +921,24 @@ function renderCurrentView() {
     const analysis = analyzeTheory(state.route, candles, state.dataQuality);
     let theoryFc = null;
     try { theoryFc = forecastTheory(state.route, state.tf, candles); } catch (_) { theoryFc = null; }
-    appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, theoryFc, ...meta });
+    appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, theoryFc, tested: METHOD_TEST[state.route], ...meta });
     bindViewEvents();
-    requestAnimationFrame(() => {
+    const pair = state.pair;
+    state.redrawTheory = () => requestAnimationFrame(() => {
       const canvas = document.getElementById('main-chart');
-      if (canvas && analysis.ok) {
-        const drawn = renderTheoryChart(canvas, candles, analysis, theoryFc);
+      if (canvas && analysis.ok && pair === state.pair) {
+        const s = cachedPlan(pair)?.plan;      // the chart shows the levels of the trade card, not the method's own ones
+        const drawn = renderTheoryChart(canvas, candles, { ...analysis, plan: s ? { signal: s.d > 0 ? 'LONG' : 'SHORT', entry: s.entry, sl: s.sl, tp1: s.tp, tp2: null } : { signal: 'WAIT' } }, theoryFc);
         const ohlcEl = document.getElementById('ohlc-bar');
         if (ohlcEl) attachChartInspector(canvas, candles, 80, ohlcEl, 0, drawn && drawn.futureSlots ? drawn.futureSlots : 0);
       }
     });
+    state.redrawTheory();
     return;
   }
 
   if (state.route === 'mtf') {
-    mountMtfPro(appEl, state.pair, openDrawer, state.mtfWant);
+    if (mountMtfPro(appEl, state.pair, selectCoin, state.mtfWant)) bindViewEvents();
     state.mtfWant = null;
     return;
   }
@@ -1289,7 +1306,6 @@ function bindViewEvents() {
   }
 
   // Multi-Timeframe Bias: manual timeframes, presets, focus, history, links from other pages
-  const keepScroll = (fn) => { const y = window.scrollY; fn(); window.scrollTo({ top: y, behavior: 'instant' }); };
   // MTF chart zoom / pan / share-as-image
   const mtfCandleCount = () => {
     const md = state.mtfData && state.mtfData.pair === state.pair ? state.mtfData : null;
@@ -1567,6 +1583,15 @@ function bindViewEvents() {
   }
 
   // Market Scanner actions
+  appEl.querySelectorAll('[data-action="run-setup-scan"]').forEach(btn => btn.addEventListener('click', scanSetups));
+  appEl.querySelectorAll('[data-setup-pick]').forEach(btn => btn.addEventListener('click', () => {
+    state.pair = btn.dataset.setupPick;
+    lsSet('ca_pair', state.pair);
+    startLiveStream(state.pair);
+    state.ofTf = '4H';      // the timeframe the setup belongs to
+    lsSet('ca_of_tf', '4H');
+    navigate('theory-orderflow');
+  }));
   appEl.querySelectorAll('[data-action="run-scanner"]').forEach(btn => btn.addEventListener('click', runMarketScanner));
   appEl.querySelectorAll('[data-scan-pick]').forEach(row => {
     row.addEventListener('click', async () => {

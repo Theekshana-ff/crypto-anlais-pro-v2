@@ -2,7 +2,7 @@
 import { formatPrice } from './coins.js';
 import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
 import { detect, planSetup, TRADE_TF } from './of-detect.js';
-import { createBook, isLate, netR, readiness, riskOf } from './of-trade.js';
+import { createBook, replay, netR, readiness, riskOf, tooLate } from './of-trade.js';
 import { createChart, dp, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
@@ -92,7 +92,7 @@ export function mountOrderFlow({ pair, tf }) {
   const book = createBook({ pair, tf, ms,
     onOpen: s => notify(`${name(s)} entry ${fp_(s.entry)} SL ${fp_(s.sl)} TP ${fp_(s.tp)}`),
     onClose: s => notify(`${name(s)} ${{ win: 'TP hit', loss: 'SL hit', time: 'time-out' }[s.r]} @ ${fp_(s.exit)} (${s.net.toFixed(2)}R)`) });
-  const syncTrade = () => { if (S.replaying || !S.setup) return; S.book = book.sync(S.k, S.setup.plan); S.plan = S.book.open; };
+  const syncTrade = () => { if (S.replaying || !S.setup) return; S.book = book.sync(S.k, S.setup.plan); const seen = S.canTrade ? replay(S.k, ms) : null; S.plan = S.book.open || seen?.open || null; S.lastTrade = S.book.last || seen?.last || null; };
 
   const ready = () => {
     if (!S.canTrade) return '';
@@ -100,15 +100,15 @@ export function mountOrderFlow({ pair, tf }) {
     return `<p><small>${r.ok ? `Paper record එක හොඳයි: trades ${r.n}, ${r.net.toFixed(1)}R. මේක ලාභ සහතිකයක් නොවේ.` : `<b>🧪 PAPER TRADE විතරයි.</b> Record: trades ${r.n}/${r.need} · ${r.net.toFixed(1)}R. මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ. Risk 0.25% කට වඩා දාන්න එපා.`}</small></p>`;
   };
   function tradeCard() {
-    const s = S.plan, price = S.k.at(-1).c, last = S.book?.last, el = $('of-trade'); if (!el) return;
+    const s = S.plan, price = S.k.at(-1).c, last = S.lastTrade, el = $('of-trade'); if (!el) return;
     const pct = p => `${p >= s.entry ? '+' : ''}${((p / s.entry - 1) * 100).toFixed(2)}%`;
     const was = last ? `<p>කලින් trade: ${last.d > 0 ? 'LONG' : 'SHORT'} ${fp_(last.entry)} → ${fp_(last.exit)} · ${{ win: '✅ TP', loss: '❌ SL', time: '⏱ කාලය ඉවරයි' }[last.r]} · ${last.net.toFixed(2)}R</p>` : '';
-    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. ${TRADE_TF} එක තෝරන්න.` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${was}${ready()}</section>`; return; }
+    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. <button type="button" class="tp-copy" onclick="document.querySelector('[data-of-tf=&quot;4H&quot;]').click()">4H setup එක බලන්න</button>` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${was}${ready()}</section>`; return; }
     const now = (price - s.entry) * s.d / riskOf(s);
     el.innerHTML = `<section class="ofx-trade"><div class="ofx-th"><b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b><span>${tf} candle එක close වුණා</span><small>R:R 1:${s.rr.toFixed(1)}</small></div>
       <div class="ofx-lv"><div><small>Entry</small><b>${fp_(s.entry)}</b></div><div><small>Stop Loss</small><b class="dn">${fp_(s.sl)}</b><small>${pct(s.sl)}</small></div><div><small>Take Profit</small><b class="up">${fp_(s.tp)}</b><small>${pct(s.tp)}</small></div></div>
       <p>දැන් <b class="${now >= 0 ? 'up' : 'dn'}">${now >= 0 ? '+' : ''}${now.toFixed(2)}R</b> · fees එක්ක: TP ${netR(s, s.tp).toFixed(2)}R / SL ${netR(s, s.sl).toFixed(2)}R</p>
-      <p>${isLate(s, price) ? '<b>⚠ දැන් අලුතෙන් enter වෙන්න එපා:</b> price එක entry එකෙන් ඈත් වෙලා.' : '✅ Price එක තාම entry එක ළඟ.'}</p>${was}${ready()}</section>`;
+      <p>${tooLate(s, S.k.at(-1), ms) ? '<b>⚠ දැන් අලුතෙන් enter වෙන්න එපා:</b> පරක්කුයි.' : '✅ Price එක තාම entry එක ළඟ.'}</p>${was}${ready()}</section>`;
   }
   const zoneKey = 'of_zones_' + pair + '_' + tf;
   const analyse = () => {

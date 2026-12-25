@@ -1,6 +1,7 @@
 import { killZoneList, kzLabel } from './datetime.js';
 import { onlineBadgeHtml } from './online.js';
 import { formatHeaderDateTime } from './datetime.js';
+import { setupScanHtml } from './tradeplan.js';
 import { acc, accIsOpen, bellBtnHtml, coinBarHtml, icon, pageHeaderHtml, starBtnHtml } from './ui.js';
 
 export { formatHeaderDateTime };
@@ -496,6 +497,7 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
     <section class="setup setup-${tone}">
       <div class="setup-head"><b>${escapeHtml(st.status)}</b>${st.direction && st.direction !== 'NONE' ? `<span class="dir dir-${st.direction === 'LONG' ? 'up' : 'down'}">${escapeHtml(st.direction)}</span>` : ''}</div>
       <p>${escapeHtml(why)}</p>
+      <p class="stat-sub">SMC අදහස විතරයි. Trade ගන්න උඩ තියෙන 4H card එක බලන්න.</p>
       ${st.entryMid != null ? `<div class="setup-lv">
         <div><small>${st.entryType === 'MARKET' ? 'Entry (now)' : 'Entry (limit)'}</small><b>${formatPrice(st.entryPrice)}</b></div>
         <div><small>Stop Loss</small><b class="down">${formatPrice(st.stopLoss)}</b></div>
@@ -1160,14 +1162,11 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
   const rows = scannerState.rows || [];
   return `
     ${renderAnalysisHeader('Market Scanner', 'LIVE')}
-    ${rows.length || scannerState.loading ? '' : renderDataStatusBanner(isLive, isStale)}
-    ${renderTimeframes(tf, false)}
+    ${setupScanHtml()}
 
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Top Coins Technical Scanner (${tf})</div>
-        <button type="button" class="tz-toggle-btn" data-action="run-scanner">${scannerState.loading ? 'Scanning...' : '↻ Rescan'}</button>
-      </div>
+    <div class="acc-group">${acc('scan-tech', 'RSI / Trend / SMC table', scannerState.loading ? 'Scanning...' : `${rows.length} coins`, `
+    ${renderTimeframes(tf, false)}
+    <button type="button" class="tz-toggle-btn" data-action="run-scanner" style="margin:10px 0;">${scannerState.loading ? 'Scanning...' : '↻ Rescan'}</button>
       <div class="info-note"><span class="info-ico">i</span><span>Top USDT coins 12ක් real closed candles වලින් scan කර RSI Oversold/Overbought, Bollinger Squeeze, සහ EMA Trend පෙන්වයි. Coin එකක් tap කළොත් SMC page එකට යයි. 🧭 බොත්තම ${tf} timeframe එකත් සමඟ Multi-Timeframe Bias පිටුව විවෘත කරයි.</span></div>
 
       ${scannerState.loading ? `
@@ -1206,9 +1205,9 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
           </table>
         </div>
       `}
-    </section>
+    `)}</div>
 
-    ${pageFooter(isLive, isStale)}
+    <div class="page-footer-note">Closed 4H candles · Educational analysis only — financial advice නොවෙයි</div>
   `;
 }
 

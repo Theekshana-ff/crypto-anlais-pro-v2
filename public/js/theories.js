@@ -2,7 +2,7 @@
 // Pure closed-candle analysis, zero external dependencies, matches CryptoAnlais Pro design.
 import { formatPrice, formatPct, escapeHtml } from './coins.js';
 import { analyzeSMC, analyzeVolumeProfile, findPivots } from './indicators.js';
-import { coinBarHtml, pageHeaderHtml } from './ui.js';
+import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
 
 export const THEORY_METHODS = [
   { id: 'theory-dow', num: '11', title: 'Dow Theory', short: 'Dow Theory (Trend, HH/HL/LH/LL & Volume)', cat: 'Analysis Methods' },
@@ -796,7 +796,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
   // ---- Draw Forecast Entry / SL / TP Risk-Reward Boxes ----
   if (p && p.signal !== 'WAIT') {
     const yE = clampY(yFor(p.entry)), ySL = clampY(yFor(p.sl));
-    const yTP1 = clampY(yFor(p.tp1)), yTP2 = clampY(yFor(p.tp2));
+    const yTP2 = clampY(yFor(p.tp2 ?? p.tp1));
     const bx = pad.left + plotW * 0.62, bw = right - bx;
     ctx.fillStyle = 'rgba(220,38,38,0.13)';
     ctx.fillRect(bx, Math.min(yE, ySL), bw, Math.max(2, Math.abs(ySL - yE)));
@@ -807,7 +807,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
     const planLines = [
       { v: p.sl, t: 'SL', c: '#dc2626', dash: [5, 3], lw: 1.4 },
       { v: p.entry, t: 'ENTRY', c: '#2563eb', dash: [], lw: 1.5 },
-      { v: p.tp1, t: 'TP1', c: '#16a34a', dash: [5, 3], lw: 1.3 },
+      { v: p.tp1, t: p.tp2 == null ? 'TP' : 'TP1', c: '#16a34a', dash: [5, 3], lw: 1.3 },
       { v: p.tp2, t: 'TP2', c: '#15803d', dash: [5, 3], lw: 1.4 }
     ];
     const used = [clampY(yFor(candles[candles.length - 1].close))];
@@ -998,7 +998,7 @@ function renderTheoryForecastCard(fc, coin, tf) {
     </section>`;
 }
 
-export function renderTheoryPage({ coin, tf, analysis, theoryFc = null, isLive, isStale }) {
+export function renderTheoryPage({ coin, tf, analysis, theoryFc = null, isLive, isStale, tested = null }) {
   const tfs = ['5m', '15m', '1H', '4H', '1D'];
   const meta = analysis.meta;
   const p = analysis.plan || { signal: 'WAIT' };
@@ -1025,25 +1025,25 @@ export function renderTheoryPage({ coin, tf, analysis, theoryFc = null, isLive, 
       <div class="chart-legend">
         <span class="legend-item"><span class="legend-line" style="background:#2563eb"></span> Entry</span>
         <span class="legend-item"><span class="legend-line" style="background:#dc2626"></span> Stop Loss</span>
-        <span class="legend-item"><span class="legend-line" style="background:#16a34a"></span> TP1 / TP2</span>
+        <span class="legend-item"><span class="legend-line" style="background:#16a34a"></span> TP</span>
         <span class="legend-item"><span class="legend-line" style="background:#7c3aed"></span> 🔮 Forecast cone</span>
       </div>
     </section>
 
     <section class="card">
       <div class="card-title-row">
-        <div class="card-title">Forecast · Entry / TP / SL (${escapeHtml(tf)})</div>
-        <span class="badge ${sigBadge}">${p.signal === 'LONG' ? '▲ LONG' : (p.signal === 'SHORT' ? '▼ SHORT' : '⏳ WAIT')} · ${analysis.confidence || 0}%</span>
+        <div class="card-title">මේ method එකේ අදහස (${escapeHtml(tf)})</div>
+        <span class="badge ${sigBadge}">${p.signal === 'LONG' ? '▲ උඩට' : (p.signal === 'SHORT' ? '▼ පහළට' : '⏳ WAIT')} · ${analysis.confidence || 0}%</span>
       </div>
       <div class="info-note"><span class="info-ico">i</span><span>${escapeHtml(analysis.summary || '')}</span></div>
-      ${p.signal !== 'WAIT' ? `
+      ${tested ? `<p class="tp-foot">⚠ මේ method එකේම Entry/SL/TP පරණ data test එකේ <b>පාඩුයි</b>: trades ${tested[0]}, win ${Math.round(tested[1])}%, trade එකකට ${tested[2].toFixed(2)}R (4H). Trade ගන්න උඩ තියෙන card එක බලන්න.</p>` : ''}
+      ${p.signal !== 'WAIT' ? acc('own-levels', 'මේ method එකේ levels', 'ඉගෙනගන්න විතරයි', `
         <div class="grid-2" style="margin-top:8px;">
           <div class="stat-box-soft"><div class="stat-label">Entry Zone</div><div class="stat-val-sm">${formatPrice(p.entryLow)} – ${formatPrice(p.entryHigh)}</div><div class="stat-sub">Mid: ${formatPrice(p.entry)}</div></div>
           <div class="stat-box-soft"><div class="stat-label">Stop Loss (${p.slPct}%)</div><div class="stat-val-sm down">${formatPrice(p.sl)}</div><div class="stat-sub">Invalidation level</div></div>
           <div class="stat-box-soft"><div class="stat-label">Take Profit 1</div><div class="stat-val-sm up">${formatPrice(p.tp1)}</div><div class="stat-sub">RR 1:${p.rr1} after fees</div></div>
           <div class="stat-box-soft"><div class="stat-label">Take Profit 2</div><div class="stat-val-sm up">${formatPrice(p.tp2)}</div><div class="stat-sub">RR 1:${p.rr2} after fees</div></div>
-        </div>
-      ` : `<div class="stat-sub" style="margin-top:6px;">${escapeHtml(p.why || 'No directional edge right now. Wait for a clearer setup on closed candles.')}</div>`}
+        </div>`) : `<div class="stat-sub" style="margin-top:6px;">${escapeHtml(p.why || 'No directional edge right now. Wait for a clearer setup on closed candles.')}</div>`}
     </section>
 
     ${renderTheoryForecastCard(theoryFc, coin, tf)}

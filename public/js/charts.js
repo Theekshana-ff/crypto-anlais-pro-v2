@@ -15,6 +15,10 @@ function setupCanvas(canvas, heightPx = 220) {
   return { ctx, w, h: heightPx };
 }
 
+// label colours that stay readable on the dark page
+const INK = { '#b91c1c': '#ff8b94', '#15803d': '#4ade80', '#dc2626': '#ff8b94', '#4b5563': '#c3cbd7', '#2563eb': '#8fb4ff' };
+const ink = (c) => (document.body.classList.contains('dark') && INK[c]) || c;
+
 function drawGrid(ctx, pad, plotW, plotH, rows = 4) {
   ctx.strokeStyle = document.body.classList.contains('dark') ? '#263348' : '#f1f5f9';
   ctx.lineWidth = 1;
@@ -222,7 +226,7 @@ export function renderZonesChart(canvas, candles, data, layers, view) {
     ctx.fillStyle = 'rgba(220, 38, 38, 0.13)';
     ctx.fillRect(pad.left, yTop, plotW, yBot - yTop);
     drawDashedLine(ctx, pad.left, yTop, pad.left + plotW, yTop, '#ef4444', [4, 3], 1);
-    ctx.fillStyle = '#b91c1c';
+    ctx.fillStyle = ink('#b91c1c');
     ctx.font = '600 10.5px Inter, sans-serif';
     ctx.fillText(`Supply · ${data.supply.status}`, pad.left + 6, yTop + 11);
     ctx.fillStyle = '#6b7280';
@@ -235,7 +239,7 @@ export function renderZonesChart(canvas, candles, data, layers, view) {
     ctx.fillStyle = 'rgba(22, 163, 74, 0.14)';
     ctx.fillRect(pad.left, yTop, plotW, yBot - yTop);
     drawDashedLine(ctx, pad.left, yBot, pad.left + plotW, yBot, '#16a34a', [4, 3], 1);
-    ctx.fillStyle = '#15803d';
+    ctx.fillStyle = ink('#15803d');
     ctx.font = '600 10.5px Inter, sans-serif';
     ctx.fillText(`Demand · ${data.demand.status}`, pad.left + 6, yTop + 11);
     ctx.fillStyle = '#6b7280';
@@ -293,7 +297,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       const bBot = Math.max(bTop + 12, yFor(data.bearishOB.low));
       ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
       ctx.fillRect(pad.left, bTop, plotW, bBot - bTop);
-      ctx.fillStyle = '#b91c1c';
+      ctx.fillStyle = ink('#b91c1c');
       ctx.font = '600 10px Inter, sans-serif';
       ctx.fillText(`Bearish OB · ${data.bearishOB.status}`, pad.left + 5, bTop + 10);
     }
@@ -302,7 +306,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       const gBot = Math.max(gTop + 12, yFor(data.bullishOB.low));
       ctx.fillStyle = 'rgba(22, 163, 74, 0.15)';
       ctx.fillRect(pad.left, gTop, plotW, gBot - gTop);
-      ctx.fillStyle = '#15803d';
+      ctx.fillStyle = ink('#15803d');
       ctx.font = '600 10px Inter, sans-serif';
       ctx.fillText(`Bullish OB · ${data.bullishOB.status}`, pad.left + 5, gTop + 10);
     }
@@ -330,7 +334,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
   if (data.lastBOS) {
     const bosY = yFor(data.lastBOS.level);
     drawDashedLine(ctx, pad.left + plotW * 0.45, bosY, pad.left + plotW * 0.85, bosY, '#16a34a', [4, 3], 1.2);
-    ctx.fillStyle = '#15803d';
+    ctx.fillStyle = ink('#15803d');
     ctx.font = '700 10px Inter, sans-serif';
     ctx.fillText('BOS', pad.left + plotW * 0.58, bosY - 4);
   }
@@ -344,7 +348,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       ctx.strokeStyle = '#16a34a';
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = '#4b5563';
+      ctx.fillStyle = ink('#4b5563');
       ctx.font = '600 10px Inter, sans-serif';
       ctx.fillText('SSL sweep', Math.max(pad.left, sx - 24), Math.min(h - 4, sy + 16));
     }
@@ -354,7 +358,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       ctx.strokeStyle = '#dc2626';
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = '#4b5563';
+      ctx.fillStyle = ink('#4b5563');
       ctx.font = '600 10px Inter, sans-serif';
       ctx.fillText('BSL sweep', Math.max(pad.left, sx - 24), Math.max(12, sy - 12));
     }

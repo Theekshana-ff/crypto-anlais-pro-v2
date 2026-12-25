@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.70.0
+# CryptoAnlais Pro v2.71.0
+
+## v2.71.0: one tested trade plan on every page, setup scanner
+
+- Every page shows the same trade card for the open coin: LONG / SHORT / WAIT, Entry, SL, TP, result after fees, position size from your balance and risk %, and a copy button. It is the 4H breakout rule of the Order Flow page, on closed candles. Levels never move; after two candles or 0.25R away from the entry it says "too late".
+- Why one rule: each theory page's own Entry / SL / TP was tested on 10 coins (Binance futures 4H, 2023 to Nov 2026, 0.15% costs, one check every 24 h). All ten lost: win 30-40%, -0.02R to -0.10R per trade. They stay as folded "idea" levels with their result next to them. The breakout rule: 2297 trades, 54% wins, +0.05R. Using the methods as a filter on it did not help in both halves of the data, so no filter was added. **Still not proven profitable**; funding is not included.
+- Not tested: the plans of the MTF, SMC / ICT and AI pages (marked as ideas), and coins other than the ten (marked in the scanner).
+- Scanner: looks for the 4H setup on 24 coins (the ten tested ones plus the biggest by volume), sorted by "enter now", then nearest to a breakout.
+- Multi-Timeframe and Chart Analysis have the same header, coin bar and timeframe control as the other pages. Dark mode: chart labels on SMC and Zones are readable.
 
 ## v2.70.0: new mobile design (appearance only, no signal or calculation changed)
 

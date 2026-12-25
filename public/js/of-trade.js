@@ -1,5 +1,5 @@
 // Locked Order Flow trades. A setup is taken once, at a candle close; entry / SL / TP then never move until SL, TP or time-out.
-import { FEE_RT } from './of-detect.js';
+import { FEE_RT, planSetup } from './of-detect.js';
 
 export const MAX_BARS = 60;      // a trade that reached neither level by then is closed at market
 export const LATE_R = 0.25;      // price further than this from entry (in R) = too late to enter
@@ -9,6 +9,8 @@ const RULE = 'brk48-1r';           // change when planSetup changes, so records 
 export const riskOf = s => Math.abs(s.entry - s.sl);
 export const netR = (s, exit) => ((exit - s.entry) * s.d - s.entry * FEE_RT) / riskOf(s);
 export const isLate = (s, price) => Math.abs(price - s.entry) > riskOf(s) * LATE_R;
+// the test entered at the candle right after the signal: one more candle is the limit for a new entry
+export const tooLate = (s, x, ms) => isLate(s, x.c) || x.t - s.t > ms;
 
 // s.t = open time of the first candle after the signal. The entry is that candle's open, so its whole range counts (live candle too).
 // A candle that touches both levels counts as a loss.
@@ -31,6 +33,28 @@ export function openTrade(plan, k) {
   if (!plan || !x || isLate(plan, x.c)) return null;
   if (plan.d > 0 ? x.l <= plan.sl || x.h >= plan.tp : x.h >= plan.sl || x.l <= plan.tp) return null;
   return { d: plan.d, entry: plan.entry, sl: plan.sl, tp: plan.tp, rr: plan.rr, t: x.t };
+}
+
+// The rule replayed over history, one trade at a time, exactly like the README test. k.at(-1) is the running candle.
+// open = trade still running now, last = the one before it, hi / lo = levels the running candle has to close beyond.
+export function replay(k, ms) {
+  let open = null, last = null, i = 50;
+  while (i < k.length) {
+    const w = k.slice(i - 50, i), p = planSetup(w, w.slice(-14).reduce((a, x) => a + x.h - x.l, 0) / 14).plan;
+    if (!p) { i++; continue; }
+    const s = advance({ d: p.d, entry: p.entry, sl: p.sl, tp: p.tp, rr: p.rr, t: k[i].t }, k.slice(i), ms);
+    if (!s.r) { open = s; break; }
+    last = s;
+    i = k.findIndex(x => x.t === s.end) + 1;
+  }
+  const n = k.slice(-49, -1);
+  return { open, last, hi: Math.max(...n.map(x => x.h)), lo: Math.min(...n.map(x => x.l)) };
+}
+
+// a trade the Order Flow page recorded, if it is still running on these candles
+export function savedOpen(s, k, ms) {
+  const r = s && !s.r ? advance(s, k, ms) : null;
+  return r && !r.r ? r : null;
 }
 
 export function summary(list) {
