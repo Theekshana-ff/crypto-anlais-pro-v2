@@ -14,6 +14,7 @@ const engine = require('../lib/ai-engine');
 const rag = require('../lib/ai-rag');
 const market = require('../lib/ai-market');
 const tradeplan = require('../lib/ai-tradeplan');
+const sim = require('../lib/ai-sim');
 
 const MAX_CONTEXT_CHARS = 6000;
 const MAX_QUESTION_CHARS = 500;
@@ -78,6 +79,18 @@ function withTimeout(promise, ms) {
 
 const PLAN_BUDGET_MS = 52 * 1000;   // Vercel maxDuration is 60 s; leave room to answer
 
+// 10,000 replays of the finished plan on the coin's own lower-timeframe candles. null = WAIT, or too few candles.
+function replayOf(plan, data, preset, price) {
+  if (!plan || plan.action === 'WAIT' || !(plan.entry > 0)) return null;
+  const tf = tradeplan.PRESETS[preset].tfs[2];
+  const min = market.TF_MS[tf] / 60000;
+  try {
+    const r = sim.replayPlan((data.candles[tf] || []).map((c) => ({ h: c.high, l: c.low, c: c.close })), { ...plan, d: plan.action === 'LONG' ? 1 : -1 },
+      { price, bars: sim.BARS[preset], fillBars: Math.round(plan.validForMin / min), fee: tradeplan.FEE_ROUND_TRIP });
+    return r && { ...r, tf, hours: sim.BARS[preset] * min / 60 };
+  } catch (e) { console.error('replay failed', e && e.message); return null; }
+}
+
 // The AI writes the plan from raw market data. The browser sends only the pair and the style.
 async function tradePlanTask(res, { pair, presetName, lang, order, event }) {
   const t0 = Date.now();
@@ -93,7 +106,7 @@ async function tradePlanTask(res, { pair, presetName, lang, order, event }) {
   const deadline = t0 + PLAN_BUDGET_MS;
   const { out, prov, failed } = await runProviders(order, (p) => tradeplan.generate(p, { built, news, lang, deadline }));
   return res.status(200).json({
-    ok: true, pair, preset, plan: out.plan, market: built.summary,
+    ok: true, pair, preset, plan: out.plan, replay: replayOf(out.plan, data, preset, built.ctx.price), market: built.summary,
     levels: built.dossier.levels,
     quality: built.ctx.quality,
     news: { used: !!(news && news.excerpts && news.excerpts.length), sources: news ? news.sources : [], scraped: news ? news.scraped : 0 },

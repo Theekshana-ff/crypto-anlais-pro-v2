@@ -1,7 +1,7 @@
 // AI Analyst page (v2.47.0): AI-written trade plan (Entry / SL / TP), explain, news summary, Q&A with news (RAG),
 // and a provider switcher. The browser only talks to /api/ai on this site; keys live on the server.
 import { escapeHtml } from './coins.js';
-import { PLAN_PRESETS, fmtPrice, planText, planAgeMin, orderLabel, planStatus, loadPlanHistory, savePlanHistory, planRecord, evaluatePlanOutcome } from './aiplan.js';
+import { PLAN_PRESETS, fmtPrice, planText, replayVerdict, planAgeMin, orderLabel, planStatus, loadPlanHistory, savePlanHistory, planRecord, evaluatePlanOutcome } from './aiplan.js';
 import { mountRiskCalc } from './risk.js';
 import { nextEvent } from './events.js';
 
@@ -193,6 +193,20 @@ function histHtml(ai) {
     '<div class="ai-meta">Candle replay: SL සහ target එකම candle එකේ නම් SL ලෙස ගණන්. Slippage / fees නැහැ.</div>';
 }
 
+function replayHtml(r) {
+  if (!r.plan || r.plan.action === 'WAIT') return '';
+  const s = r.replay, title = '🎲 මේ trade එක 10,000 පාරක් replay කළා';
+  if (!s) return `<div class="ai-replay"><b>${title}</b><div class="ai-meta">මේ coin එකේ candles මදි නිසා replay කරන්න බැරි වුණා.</div></div>`;
+  const v = replayVerdict(s), n = (x) => Math.round(x * 100).toLocaleString('en-US');
+  const bar = s.filled ? `<div class="ai-odds" role="img" aria-label="TP1 ${s.tp1Pct}%, SL ${s.slPct}%, neither ${s.openPct}%"><i class="w" style="width:${s.tp1Pct}%"></i><i class="o" style="width:${s.openPct}%"></i><i class="l" style="width:${s.slPct}%"></i></div>` : '';
+  const rows = s.filled ? `<div class="ai-levels">${levelRow('✅ TP1 මුලින් වැදුණා', `${s.tp1Pct}%`, 'ai-tp')}${levelRow('❌ SL මුලින් වැදුණා', `${s.slPct}%`, 'ai-sl')}` +
+    levelRow(`⏳ පැය ${s.hours}කින් දෙකම නැහැ`, `${s.openPct}%`) + (s.tp2Pct != null ? levelRow('TP2 එකටත් ගියා', `${s.tp2Pct}%`) : '') +
+    (s.fillPct < 100 ? levelRow('Entry එක fill වුණා', `${n(s.fillPct)} / 10,000`) : '') +
+    levelRow('ලාභ-පාඩු සමාන වෙන්න ඕන TP1', `${s.needPct}% (ඉවර වුණු trades වලින්)`) + levelRow('Trade එකකට සාමාන්‍යය (fees එක්ක)', `${s.avgR > 0 ? '+' : ''}${s.avgR}R`) + '</div>' : '';
+  return `<div class="ai-replay"><b>${title}</b>${bar}${rows}<div class="ai-status ${v.cls}">${escapeHtml(v.text)}</div>` +
+    `<div class="ai-meta">මේ coin එකේම අන්තිම ${escapeHtml(s.tf)} candles ${s.candles}න් හදපු අනුකරණයක්, අනාවැකියක් නෙවෙයි. News එකක් ආවොත් වෙනස් වෙනවා. පරණ data වල මේ ප්‍රතිශත ඇත්තට ළඟයි, ඒත් හොඳ trades තෝරලා දෙන්නේ නැහැ.</div></div>`;
+}
+
 function planHtml(ai, price) {
   const box = ai.plan;
   const presetSel = `<select id="ai-preset" aria-label="Plan style">${Object.keys(PLAN_PRESETS).map((k) => `<option value="${k}"${k === ai.preset ? ' selected' : ''}>${k} · ${PLAN_PRESETS[k].join('/')}</option>`).join('')}</select>`;
@@ -229,7 +243,7 @@ function planHtml(ai, price) {
   const acts = '<div class="ai-plan-ctl"><button type="button" class="tz-toggle-btn" data-ai-act="plan-copy">Copy plan</button></div>';
   const q = r.quality || {};
   const chips = `<div class="ai-chips">${[['futures', 'Futures'], ['liveFlow', 'Live prints'], ['orderBook', 'Order book']].map(([k, l]) => `<span class="badge ${q[k] ? 'badge-green' : 'badge-amber'}">${l} ${q[k] ? '✓' : '✗'}</span>`).join(' ')}${p.validForMin ? ` <span class="badge badge-gray">valid ~${p.validForMin >= 60 ? Math.round(p.validForMin / 60) + ' h' : p.validForMin + ' min'}</span>` : ''}${p.event ? ` <span class="badge badge-red">${escapeHtml(p.event.name)} ${p.event.minutes >= 0 ? 'in ' + p.event.minutes + ' min' : Math.abs(p.event.minutes) + ' min ago'}</span>` : ''}</div>`;
-  return `${controls}${head}${chips}${p.action !== 'WAIT' ? statusLineHtml(r, price) : ''}${p.summary ? `<p class="ai-why">${escapeHtml(p.summary)}</p>` : ''}${table}${rejected}` +
+  return `${controls}${head}${chips}${p.action !== 'WAIT' ? statusLineHtml(r, price) : ''}${p.summary ? `<p class="ai-why">${escapeHtml(p.summary)}</p>` : ''}${table}${rejected}${replayHtml(r)}` +
     (p.invalidation ? `<p class="ai-why"><b>Cancels the plan:</b> ${escapeHtml(p.invalidation)}</p>` : '') +
     `${verifyHtml(p)}${factors}${risks}${basis}${warn}${dataHtml(r)}${meta}${acts}`;
 }

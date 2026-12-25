@@ -312,6 +312,7 @@ deps.fetch = llmFetch((body) => JSON.stringify(planFor(dossierOf(body))));
 r = await call({ task: 'tradeplan', pair: 'BTCUSDT', tf: '4H', preset: 'Day', lang: 'en' });
 ok(r.statusCode === 200 && r.body.plan.action === 'LONG' && r.body.plan.orderType === 'limit' && r.body.plan.direction === 'long', 'tradeplan: valid AI plan accepted: ' + JSON.stringify(r.body).slice(0, 200));
 const P = r.body.plan; if (process.env.DBG) console.log(JSON.stringify(P.verification, null, 1), P.warnings, P.grade, P.confidence);
+ok(r.body.replay && r.body.replay.replays === 10000 && r.body.replay.tf === '15m' && r.body.replay.hours === 48 && r.body.replay.fillPct > 0, 'tradeplan: the finished plan is replayed 10,000 times: ' + JSON.stringify(r.body.replay));
 ok(P.sl < P.entry && P.entry < P.tp1 && P.tp1 < P.tp2 && P.tp3 === null && P.netRR >= 1.5, 'tradeplan: levels ordered, R:R after fees >= 1.5');
 ok(P.claimedGroups === 4 && P.alignedGroups < P.claimedGroups && P.grade !== 'A' && P.verification && P.verification.groups.length === 5 && P.verification.groups.every((g) => ['ok', 'against', 'neutral', 'na'].includes(g.state)), 'tradeplan: the AI claimed 4 agreeing groups, the data confirms fewer => grade is capped by the data, not by the claim: ' + P.grade + ' ' + P.alignedGroups);
 ok(P.warnings.some((w) => /The AI called/.test(w)) && P.validForMin === 180, 'tradeplan: claims that disagree with the data are flagged; validity window returned');
