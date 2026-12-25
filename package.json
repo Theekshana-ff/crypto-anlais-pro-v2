@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.71.2",
-  "description": "Crypto Analyzer PRO v2.71.2: one tested trade plan on every page",
+  "version": "2.71.3",
+  "description": "Crypto Analyzer PRO v2.71.3: one tested trade plan on every page",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

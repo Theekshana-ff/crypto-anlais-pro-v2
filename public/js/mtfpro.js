@@ -1,8 +1,8 @@
-import { formatPct, formatPrice, getCoinByPair } from './coins.js';
+import { formatPct, formatPrice, getCoinByPair, getTopCoins } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { COST } from './verdict.js';
 import { killZoneList } from './datetime.js';
-import { fetchCandles, connectLiveKlineStream, within } from './api.js';
+import { fetchCandles, connectLiveKlineStream, loadAllTickers, within } from './api.js';
 import { extras, flow, ahead, channel } from './mtfx.js';
 import { buildMTFForecast } from './forecast.js';
 import { smcTopDown, MIN_RR } from './smctd.js';
@@ -231,14 +231,15 @@ async function score(t){const c=await candles(t.symbol,'4H'),a=analyze(c),ch=+t.
 function scanUI(){const root=document.querySelector('#mp');if(!root)return;const b=root.querySelector('#mp-scr'),n=S.scan;
  b.disabled=!!n;b.textContent=n?'Scan වෙනවා…':'↻ Scan';if(n)root.querySelector('#mp-note').textContent=`Coin scan කරනවා ${n.done}/${n.all}…`;else picks(root)}
 async function screen(){if(S.scan||!S.tickers.length)return;
- const top=S.tickers.slice(0,40).filter(t=>Math.abs(+t.priceChangePercent)<=20),found=[],end=Date.now()+40000;S.scan={done:0,all:top.length};scanUI();
+ const top=S.tickers.slice(0,40).filter(t=>Math.abs(+t.priceChangePercent)<=20),found=[],t0=Date.now(),end=t0+40000;S.scan={done:0,all:top.length};scanUI();
  // six at a time; a slow coin is skipped and never holds up the others
  await Promise.all(Array.from({length:6},async()=>{while(top.length&&Date.now()<end){try{found.push(await within(score(top.shift()),10000))}catch{}S.scan.done++;scanUI()}}));
+ await sleep(Math.max(0,900-Date.now()+t0));      // answers from memory come at once: still show that a scan ran
  S.scan=null;S.at=Date.now()-(found.length?0:240000);
- if(found.length||!S.picks){S.picks=found.sort((a,b)=>b.n-a.n||b.v-a.v).slice(0,6);S.seen=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+` · coins ${found.length}`}
+ if(found.length||!S.picks){S.picks=found.sort((a,b)=>b.n-a.n||b.v-a.v).slice(0,6);S.seen=new Date().toLocaleTimeString('en-GB')+` · coins ${found.length}`}
  scanUI()}
 function picks(root){if(!S.picks)return;root.querySelector('#mp-picks').innerHTML=S.picks.map(x=>`<button class="mp-coin ${x.s===S.sym?'on':''}" data-s="${x.s}">${logo(x.s.replace('USDT',''))}<b>${x.s.replace('USDT','')}</b><small class="${x.ch>=0?'up':'dn'}">${x.ch>0?'+':''}${x.ch.toFixed(1)}%</small><small>${x.n}/5</small></button>`).join('');
- root.querySelector('#mp-note').textContent=S.picks.length?`Top 40 scan එකෙන් හොඳම ${S.picks.length} (ලකුණු 5න්). 3ට අඩු නම් දුර්වලයි. ${S.seen}`:'Coin data ගන්න බැරි වුණා. Scan ආයෙ ඔබන්න.'}
+ root.querySelector('#mp-note').textContent=S.picks.length?`Top 40 scan එකෙන් හොඳම ${S.picks.length} (ලකුණු 5න්). 3ට අඩු නම් දුර්වලයි. ✓ ${S.seen}`:'Coin data ගන්න බැරි වුණා. Scan ආයෙ ඔබන්න.'}
 function killzones(root){const sl=S.tz!=='UTC',off=sl?5.5:0,now=new Date(),h=now.getUTCHours()+now.getUTCMinutes()/60;
  const Z=killZoneList(now).map((z,i)=>[...z,['#a78bfa','#60a5fa','#fb923c'][i]]);
  const hm=x=>{const v=(x+off)%24;return String(Math.floor(v)).padStart(2,'0')+':'+(v%1?'30':'00')};
@@ -263,12 +264,18 @@ export function mountMtfPro(app,symbol,pick,want){const nt=wantedTfs(want,S.tfs)
  const pl=setInterval(()=>{if(!root.isConnected){clearInterval(pl);return}if(!document.hidden)pollLive(root)},6000);
  const go=s=>{S.ew=false;pick&&pick(s)};
  const redraw=()=>{app.innerHTML='';pick&&pick(S.sym)};
- root.querySelector('#mp-scr').onclick=()=>{if(S.tickers.length)screen();else{root.querySelector('#mp-note').textContent='Coin list load වෙනවා…';loadTickers()}};
+ root.querySelector('#mp-scr').onclick=()=>{const b=root.querySelector('#mp-scr');b.disabled=true;b.textContent='Scan වෙනවා…';loadTickers(true)};
  root.querySelector('#mp-picks').onclick=e=>{const b=e.target.closest('[data-s]');if(b)go(b.dataset.s)};
  root.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.tfs=all[b.dataset.p];save('mp_tfs',S.tfs);redraw()});
  const del=root.querySelector('#mp-del');del.hidden=!Object.keys(S.custom).length;del.onclick=()=>{S.custom={};S.tfs=PRESETS['Day (නිර්දේශිත)'];save('mp_custom',{});save('mp_tfs',S.tfs);redraw()};
  root.querySelector('#mp-add').onclick=()=>{const t=[...root.querySelectorAll('details input:checked')].map(x=>x.value).reverse();if(!okTfs(t)){root.querySelector('#mp-note').textContent='Custom preset එකට timeframes 2ක් ඉඳන් 4ක් තෝරන්න.';return}const n=(root.querySelector('#mp-name').value||t.join('/')).replace(/[<>"&]/g,'');S.custom[n]=t;S.tfs=t;save('mp_custom',S.custom);save('mp_tfs',t);redraw()};
- const ready=()=>{if(!S.tickers.length)throw Error('empty');if(S.picks)picks(root);if(Date.now()-(S.at||0)>300000)screen();if(S.scan)scanUI()};
- const loadTickers=()=>fetch('/api/tickers',{signal:AbortSignal.timeout(12000)}).then(r=>r.json()).then(j=>{S.tickers=j.filter(t=>!/^(USDC|FDUSD|TUSD|USDP|USD1|EUR|DAI)USDT$/.test(t.symbol)).sort((a,b)=>b.quoteVolume-a.quoteVolume);const me=j.find(t=>t.symbol===S.sym),px=root.querySelector('[data-live-price]'),ch=root.querySelector('[data-live-pct]');if(me&&px&&!S.live[S.tfs.at(-1)]){px.textContent=formatPrice(+me.lastPrice);ch.textContent=formatPct(+me.priceChangePercent);ch.className='live-pct-val '+(+me.priceChangePercent>=0?'up':'down')}ready()}).catch(()=>{root.querySelector('#mp-note').textContent='Coin list load වුණේ නැහැ. Scan ඔබා නැවත උත්සාහ කරන්න.'});
+ const ready=()=>{if(S.picks)picks(root);if(Date.now()-(S.at||0)>300000)screen();if(S.scan)scanUI()};
+ // The coin list of the whole app (several sources, already loaded on most visits), not a request of its own.
+ const list=()=>{S.tickers=getTopCoins('volume',60).filter(c=>c.live&&!/^(USDC|FDUSD|TUSD|USDP|USD1|EUR|DAI)$/.test(c.base)).map(c=>({symbol:c.pair,priceChangePercent:c.change,quoteVolume:c.vol||0}));return S.tickers.length};
+ const loadTickers=async tap=>{if(!list()){await loadAllTickers();list()}if(!root.isConnected)return;
+  const me=getCoinByPair(S.sym),px=root.querySelector('[data-live-price]'),ch=root.querySelector('[data-live-pct]');
+  if(me.live&&px&&!S.live[S.tfs.at(-1)]){px.textContent=formatPrice(me.price);ch.textContent=formatPct(me.change);ch.className='live-pct-val '+(me.change>=0?'up':'down')}
+  if(!S.tickers.length){scanUI();root.querySelector('#mp-note').textContent='Coin list load වුණේ නැහැ. Internet බලලා Scan ආයෙ ඔබන්න.';return}
+  if(tap)screen();else ready()};
   loadTickers();
  killzones(root);analyse(root);return true}

@@ -1,4 +1,10 @@
-# CryptoAnlais Pro v2.71.2
+# CryptoAnlais Pro v2.71.3
+
+## v2.71.3: scan always answers, new versions load by themselves
+
+- Multi-Timeframe Scan uses the coin list of the app (three sources) instead of one request of its own.
+- Both Scan buttons react at once, and the result shows the time with seconds, also when the answer comes from memory.
+- A page that was left open loads a new version by itself (not while typing, or on the AI and Chart Analysis pages until they are left in the background).
 
 ## v2.71.2: nothing waits forever
 

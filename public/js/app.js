@@ -135,7 +135,19 @@ document.getElementById('drawer-site-name').textContent = SITE_NAME;
 // Register PWA Service Worker
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    const sw = navigator.serviceWorker;
+    let old = !!sw.controller, waiting = false;
+    // A page that stays open keeps running the old code. When a new version takes over, load it: at once, or as soon as
+    // nothing is being typed, drawn or answered.
+    const swap = () => {
+      if (!waiting || (!document.hidden && (userIsTyping() || state.route === 'ai' || state.route === 'chart-analysis'))) return;
+      waiting = false; location.reload();
+    };
+    sw.addEventListener('controllerchange', () => { if (old) { waiting = true; swap(); } old = true; });
+    sw.register('/sw.js').then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); swap(); });
+      setInterval(() => { if (!document.hidden) reg.update().catch(() => {}); swap(); }, 600000);
+    }).catch(() => {});
   });
 }
 
