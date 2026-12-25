@@ -61,6 +61,7 @@ export function createChart(cv, S) {
     const pw = W - 64, ph = Ht - 90, n = Math.round(view.n), end = S.k.length - view.off, start = Math.max(0, end - n);
     const k = S.k.slice(start, end), bw = pw / n, a = S.a, on = S.on;
     let min = Math.min(...k.map(x => x.l)), max = Math.max(...k.map(x => x.h));
+    if (S.plan && on.plan) { min = Math.min(min, S.plan.sl, S.plan.tp); max = Math.max(max, S.plan.sl, S.plan.tp); }      // keep entry / SL / TP in view
     const pad = (max - min) * 0.08 || max * 0.001; min -= pad; max += pad;
     { const mid = (min + max) / 2 + view.po * (max - min), half = (max - min) / 2 * view.ps; min = mid - half; max = mid + half; }
     const X = i => (i - start + 0.5) * bw;
@@ -144,7 +145,7 @@ export function createChart(cv, S) {
     S.overlayAdv?.(c, { X, Y, pw, ph, start, end, bw });
     S.overlayX?.(c, { X, Y, pw, ph, start, end, bw });
     c.restore();
-    if (a && S.plan && on.plan) for (const [key, col] of [['entry', '#4d8dff'], ['sl', R], ['tp', G]]) { const p = S.plan[key]; line(0, Y(p), pw, Y(p), col, [8, 4]); tag(p, col, key.toUpperCase() + ' ' + p.toFixed(dp(p))); }
+    if (a && S.plan && on.plan) for (const [key, col] of [['entry', '#4d8dff'], ['sl', R], ['tp', G]]) { const p = S.plan[key]; if (Y(p) < 0 || Y(p) > ph) continue; line(0, Y(p), pw, Y(p), col, [8, 4]); tag(p, col, key.toUpperCase() + ' ' + p.toFixed(dp(p))); }
     const last = S.k[S.k.length - 1], col = last.c >= last.o ? G : R;
     line(0, Y(last.c), pw, Y(last.c), col, [2, 2]); tag(last.c, col);
     const left = Math.max(0, Math.floor((last.t + S.ms - Date.now()) / 1000));
