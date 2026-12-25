@@ -1,5 +1,5 @@
 // Is the AI any good? Every day one plan each for BTC, ETH and SOL is asked from the live site and followed to its TP1 or SL. No message per plan.
-// SITE_URL (repository variable) is the site; SITE_AI_CODE (secret) only when the site asks for an access code. The AI key itself stays on the site.
+// SITE_URL (repository secret, so the public logs hide it) is the site; SITE_AI_CODE (secret) only when the site asks for an access code. The AI key itself stays on the site.
 import { replayVerdict } from '../public/js/aiplan.js';
 
 export const AI_COINS = ['BTC', 'ETH', 'SOL'];
