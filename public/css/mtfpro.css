@@ -31,3 +31,4 @@
 .mp-warn{color:#f59e0b;font-weight:700;margin:8px 0}
 #mp details.mp-card ol{margin:10px 0 0;padding-left:1.5em;list-style-position:outside}
 #mp details.mp-card li{margin-bottom:6px}
+#mp button:disabled{opacity:.6}

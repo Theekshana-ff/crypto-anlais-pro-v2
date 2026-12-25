@@ -1,4 +1,9 @@
-# CryptoAnlais Pro v2.71.0
+# CryptoAnlais Pro v2.71.1
+
+## v2.71.1: Multi-Timeframe coin scan fixed
+
+- One slow coin no longer freezes the scan at 0/38: six coins load at a time, each has 10 seconds, the whole scan 40.
+- The result is shown also when a preset or another coin was tapped during the scan. The Scan button shows that it is working, and the note shows the time of the result.
 
 ## Telegram signals, 24 hours (server side)
 
