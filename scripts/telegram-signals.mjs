@@ -4,13 +4,12 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { advance, netR, replay, strongAt, tooLate } from '../public/js/of-trade.js';
-import { aiText, newAi, runAi } from './ai-check.mjs';
+import { aiText, newAi, price, runAi } from './ai-check.mjs';
 
 const MS = 4 * 3600e3, FEE = 0.0011;
 export const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'DOGE', 'ADA', 'LINK', 'AVAX', 'LTC'];
 const NOTE = 'මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ (පරණ test: win 54%, +0.05R). මුලින් paper trade කරන්න.';
 
-export const price = v => v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : String(+v.toPrecision(5));
 const pct = (p, e) => `${p >= e ? '+' : ''}${((p / e - 1) * 100).toFixed(2)}%`;
 const r2 = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}R`;
 const side = d => d > 0 ? '🟢 LONG' : '🔴 SHORT';
@@ -129,7 +128,7 @@ async function main() {
     } catch (e) { failed = true; console.log(c, e.message); }
   }
   fs.writeFileSync(file, JSON.stringify(state));      // signals are safe before the slower AI part starts
-  if (process.env.SITE_URL) try { await runAi(state.ai, { site: process.env.SITE_URL.trim(), code: (process.env.SITE_AI_CODE || '').trim(), json }); } catch (_) { console.log('AI check failed'); }
+  if (process.env.SITE_URL) try { await runAi(state.ai, { site: process.env.SITE_URL.trim(), code: (process.env.SITE_AI_CODE || '').trim(), json, send }); } catch (_) { console.log('AI check failed'); }
   // Monday 02:00 UTC = 07:30 in Sri Lanka. It also shows that the service is still alive.
   const d = new Date(), week = d.toISOString().slice(0, 10);
   const weekly = d.getUTCDay() === 1 && d.getUTCHours() >= 2 && state.week !== week;

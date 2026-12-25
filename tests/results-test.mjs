@@ -3,7 +3,7 @@ import assert from 'assert';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 const { history, replay } = await import('../public/js/of-trade.js');
 const { tally, resultsHtml, curve, STAR_SINCE } = await import('../public/js/results.js');
-const { newAi, due, addPlan, outcome, settle, aiText } = await import('../scripts/ai-check.mjs');
+const { newAi, due, addPlan, outcome, settle, aiText, runAi, planMessage } = await import('../scripts/ai-check.mjs');
 const { scoreTest } = await import('../public/js/indicators.js');
 const MS = 4 * 3600e3;
 
@@ -41,4 +41,14 @@ settle(ai, s, w); assert.equal(ai.skipped.win, 1); assert.equal(ai.stats.n, 0); 
 
 assert.equal(scoreTest(85, '4H').pct, 47); assert.equal(scoreTest(-30, '15m').exact, false); assert.equal(scoreTest(5, '4H'), null);
 assert.match(curve([{ name: 'a', cls: 'a', x }], 0, 5), /<path/);
+// LONG / SHORT plans are announced once, a failed message is sent again, WAIT stays silent
+const a2 = newAi(), t0 = Date.now(), noon = Math.floor(t0 / 864e5) * 864e5 + 12 * 3600e3, msgs = []; let up = true, reply = { ok: true, plan, replay: { filled: 9, fillPct: 60, tp1Pct: 45, slPct: 40, needPct: 41 } }, rows = [];
+const old = globalThis.fetch; globalThis.fetch = async () => ({ ok: true, json: async () => reply });
+const go = () => runAi(a2, { site: 'https://x.test', json: async () => rows, now: noon, log() {}, send: async m => { if (!up) throw new Error('Telegram unreachable'); msgs.push(m); } });
+up = false; await go(); assert.equal(msgs.length, 0); assert.equal(a2.open[0].sent, false); assert.deepEqual(a2.done, ['BTC']);
+up = true; reply = { ok: true, plan: { action: 'WAIT' } }; await go(); assert.equal(msgs.length, 1); assert.match(msgs[0], /පරීක්ෂණයක් විතරයි[\s\S]*LONG BTC[\s\S]*limit[\s\S]*TP 45%/); assert.doesNotMatch(msgs[0], /undefined|NaN|⛔/);
+await go(); assert.equal(msgs.length, 1, 'WAIT and a known plan: no message');
+const q = a2.open[0]; rows = [[q.at, 0, 101, 99.5, 100], [q.at + M5, 0, 103.5, 100, 103]].map(r => r.map(String));
+up = false; await go(); assert.equal(a2.open.length, 1, 'result is kept until the message is out'); up = true; await go(); assert.equal(a2.stats.win, 1); assert.match(msgs[1], /TP වැදුණා/); await go(); assert.equal(msgs.length, 2);
+globalThis.fetch = old; assert.match(planMessage({ ...q, skip: true, odds: null }), /⛔/);
 console.log('results-test: OK');

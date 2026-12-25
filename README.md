@@ -1,4 +1,8 @@
-# CryptoAnlais Pro v2.74.0
+# CryptoAnlais Pro v2.74.1
+
+## v2.74.1: AI test plans in Telegram
+
+- LONG and SHORT plans of the daily AI test are sent to Telegram, marked as a test, and again when TP1 or SL is hit or the entry never filled. WAIT stays silent.
 
 ## v2.74.0: measured analysis
 

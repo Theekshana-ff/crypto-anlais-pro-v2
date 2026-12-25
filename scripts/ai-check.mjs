@@ -1,9 +1,11 @@
-// Is the AI any good? Every day one plan each for BTC, ETH and SOL is asked from the live site and followed to its TP1 or SL. No message per plan.
+// Is the AI any good? Every day one plan each for BTC, ETH and SOL is asked from the live site and followed to its TP1 or SL. LONG and SHORT plans and their results are sent to Telegram.
 // SITE_URL (repository secret, so the public logs hide it) is the site; SITE_AI_CODE (secret) only when the site asks for an access code. The AI key itself stays on the site.
 import { replayVerdict } from '../public/js/aiplan.js';
 
 export const AI_COINS = ['BTC', 'ETH', 'SOL'];
 const FROM_HOUR = 6, TRIES = 3, OPEN_MS = 48 * 3600e3, FEE = 0.001, M5 = 300e3;      // Day plans stay open 2 days, as in the 10,000 replays
+export const price = v => v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : String(+v.toPrecision(5));
+const pct = (p, e) => `${p >= e ? '+' : ''}${((p / e - 1) * 100).toFixed(2)}%`;
 const zero = () => ({ n: 0, win: 0, loss: 0, time: 0, net: 0 });
 export const newAi = () => ({ day: '', done: [], tries: 0, open: [], stats: zero(), skipped: zero(), wait: 0, nofill: 0, said: 0, saidN: 0 });
 
@@ -23,7 +25,7 @@ export function addPlan(ai, coin, answer, now) {
   if (!d || ![p.entry, p.sl, p.tp1].every(ok) || (p.entry - p.sl) * d <= 0 || (p.tp1 - p.entry) * d <= 0) throw new Error('plan without usable levels');
   const r = answer.replay, closed = r ? r.tp1Pct + r.slPct : 0;
   ai.done.push(coin);
-  ai.open.push({ coin, d, type: p.orderType || 'market', entry: p.entry, sl: p.sl, tp: p.tp1, at: now, validMs: (p.validForMin || 180) * 60e3, skip: !!replayVerdict(r)?.skip, said: closed > 0 ? r.tp1Pct / closed : null });
+  ai.open.push({ coin, d, type: p.orderType || 'market', entry: p.entry, sl: p.sl, tp: p.tp1, at: now, validMs: (p.validForMin || 180) * 60e3, skip: !!replayVerdict(r)?.skip, said: closed > 0 ? r.tp1Pct / closed : null, odds: r?.filled ? [r.tp1Pct, r.slPct] : null, sent: false });
   return p.action;
 }
 
@@ -59,6 +61,25 @@ export function settle(ai, s, o) {
   if (s.said != null && o.r !== 'time') { ai.said += s.said; ai.saidN++; ai.hit = (ai.hit || 0) + (o.r === 'win' ? 1 : 0); }
 }
 
+const HEAD = '🧪 AI පරීක්ෂණයක් විතරයි (ලාභද කියලා තාම දන්නේ නැහැ)';
+const side = s => `${s.d > 0 ? '🟢 LONG' : '🔴 SHORT'} ${s.coin}/USDT · Day`;
+const clock = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Colombo', hour: '2-digit', minute: '2-digit' });
+export function planMessage(s) {
+  const how = { market: 'දැන් මිලට (market)', limit: 'limit order: මිල Entry එකට ආවොත් විතරයි', stop: 'stop order: මිල Entry එක පහු කළොත් විතරයි' }[s.type];
+  return `${HEAD}
+${side(s)}
+${s.skip ? '\n⛔ 10,000 replay එකෙන් මේක පාඩුයි. ගන්න එපා.\n' : ''}
+Entry: ${price(s.entry)} · ${how}
+Stop Loss: ${price(s.sl)} (${pct(s.sl, s.entry)})
+Take Profit 1: ${price(s.tp)} (${pct(s.tp, s.entry)})
+${s.odds ? `\n10,000 replay: TP ${s.odds[0]}% · SL ${s.odds[1]}%` : ''}
+Entry එක වලංගු ${clock(s.at + s.validMs)} වෙනකල් (ලංකාවේ වෙලාව).
+ඇත්ත සල්ලි දාන්න එපා, paper trade විතරයි. ⭐ signals මේකෙන් වෙනස්.`;
+}
+export const planResult = (s, o) => `${HEAD}
+${{ win: '✅ TP වැදුණා', loss: '❌ SL වැදුණා', time: '⏱ දින 2ක් ගියා, close කරන්න', nofill: '➖ Entry එකට ආවේ නැහැ, order එක අයින් කරන්න' }[o.r]} · ${side(s)}
+Entry ${price(s.entry)}${o.net == null ? '' : ` · ${o.net >= 0 ? '+' : ''}${o.net.toFixed(2)}R (fees එක්ක)`}`;
+
 export function aiText(ai) {
   const line = (name, x) => `${name}: ${x.n}${x.n ? ` · ✅ ${x.win} · ❌ ${x.loss} · ⏱ ${x.time} · ${x.net >= 0 ? '+' : ''}${x.net.toFixed(2)}R` : ''}`;
   if (!ai.stats.n && !ai.skipped.n && !ai.open.length && !ai.wait && !ai.nofill) return '';
@@ -69,12 +90,16 @@ WAIT ${ai.wait} · fill නොවුණු ${ai.nofill} · දැන් යන $
 Trades 100ක් යනකල් තීරණයක් ගන්න එපා.`;
 }
 
-export async function runAi(ai, { site, code, json, now = Date.now(), log = console.log }) {
+export async function runAi(ai, { site, code, json, send, now = Date.now(), log = console.log }) {
   for (const s of [...ai.open]) try {
     const list = await json(`https://data-api.binance.vision/api/v3/klines?symbol=${s.coin}USDT&interval=5m&startTime=${Math.ceil(s.at / M5) * M5}&limit=1000`);
     const o = outcome(s, list.map(x => ({ t: +x[0], h: +x[2], l: +x[3], c: +x[4] })), now);
-    if (o) { settle(ai, s, o); log('AI plan', s.coin, o.r); }
-  } catch (_) { log('AI plan', s.coin, 'no candles'); }
+    if (!o) continue;
+    if (s.sent && o.r !== 'unknown') await send(planResult(s, o));      // a failed message leaves the plan open: tried again on the next run
+    settle(ai, s, o); log('AI plan', s.coin, o.r);
+  } catch (e) { log('AI plan', s.coin, 'not settled:', /^Telegram/.test(e.message) ? e.message : 'no candles'); }
+  const tell = async () => { for (const s of ai.open) if (s.sent === false && Date.now() < s.at + s.validMs) try { await send(planMessage(s)); s.sent = true; } catch (_) { log('AI plan', s.coin, 'message not sent'); } };
+  await tell();
   const coin = due(ai, now);
   if (!coin) return;
   ai.tries++;
@@ -85,5 +110,6 @@ export async function runAi(ai, { site, code, json, now = Date.now(), log = cons
     if (!r.ok) throw new Error(`HTTP ${r.status}${r.status === 401 ? ' (access code)' : ''}`);
     log('AI plan', coin, addPlan(ai, coin, await r.json(), Date.now()));
     ai.tries = 0;
+    await tell();
   } catch (e) { log('AI plan', coin, 'failed:', /^(HTTP|SITE_URL|no plan|plan without)/.test(e.message) ? e.message : 'site not reachable'); }
 }
