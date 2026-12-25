@@ -1166,13 +1166,13 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
 
     <div class="acc-group">${acc('scan-tech', 'RSI / Trend / SMC table', scannerState.loading ? 'Scanning...' : `${rows.length} coins`, `
     ${renderTimeframes(tf, false)}
-    <button type="button" class="tz-toggle-btn" data-action="run-scanner" style="margin:10px 0;">${scannerState.loading ? 'Scanning...' : '↻ Rescan'}</button>
+    <button type="button" class="tz-toggle-btn" data-action="run-scanner" style="margin:10px 0;" ${scannerState.loading ? 'disabled' : ''}>${scannerState.loading ? 'Scanning...' : '↻ Rescan'}</button>
       <div class="info-note"><span class="info-ico">i</span><span>Top USDT coins 12ක් real closed candles වලින් scan කර RSI Oversold/Overbought, Bollinger Squeeze, සහ EMA Trend පෙන්වයි. Coin එකක් tap කළොත් SMC page එකට යයි. 🧭 බොත්තම ${tf} timeframe එකත් සමඟ Multi-Timeframe Bias පිටුව විවෘත කරයි.</span></div>
 
       ${scannerState.loading ? `
         <div style="text-align:center;padding:24px;color:var(--text-muted);font-size:13px;">
           <div class="spinner" style="margin:0 auto 10px;"></div>
-          Scanning live Binance candles...
+          <span data-tech-done>Coins ${scannerState.done || 0}/${scannerState.total || 12}</span> scan වෙනවා…
         </div>
       ` : `
         <div class="methods-table-wrap">

@@ -52,6 +52,12 @@ function pruneKlineCache(now = Date.now(), max = 120) {
   while (klineCache.size > max) klineCache.delete(klineCache.keys().next().value);
 }
 
+// Gives up waiting after ms, so one slow coin cannot hold up a whole scan.
+export function within(promise, ms) {
+  let id;
+  return Promise.race([promise, new Promise((_, no) => { id = setTimeout(() => no(new Error('timeout')), ms); })]).finally(() => clearTimeout(id));
+}
+
 async function fetchWithTimeout(url, ms = 7500) {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), ms);
@@ -309,6 +315,7 @@ async function fetchCandlesImpl(pair, tf = '4H', limit = 250, opts = null) {
       let got;
       try { got = await fetchJsonWithSource(url, 7500); }
       catch (e1) {
+        if (e1 && e1.name === 'AbortError') throw e1;   // already waited the full time: try the next source instead
         if (e1 && e1.retryAfterMs) await new Promise(r => setTimeout(r, Math.min(e1.retryAfterMs, 3000)));
         got = await fetchJsonWithSource(url, 7500);   // one retry, same as before
       }
@@ -567,7 +574,7 @@ export async function fetchFuturesMetrics(pair) {
   const cached = futuresCache.get(sym);
   if (cached && Date.now() - cached.ts < 30000) return cached.data;
   try {
-    const r = await fetch(`/api/futures?symbol=${sym}`);
+    const r = await fetch(`/api/futures?symbol=${sym}`, { signal: AbortSignal.timeout(8000) });
     if (r.ok) {
       const data = await r.json();
       if (data && data.ok) {
@@ -578,8 +585,8 @@ export async function fetchFuturesMetrics(pair) {
   } catch (_) {}
   try {
     const [pRes, oRes] = await Promise.all([
-      fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`).then(r => r.ok ? r.json() : null).catch(() => null)
+      fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`, { signal: AbortSignal.timeout(4000) }).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`, { signal: AbortSignal.timeout(4000) }).then(r => r.ok ? r.json() : null).catch(() => null)
     ]);
     if (pRes || oRes) {
       const data = {
@@ -653,7 +660,8 @@ export async function sendTelegramAlert(token, chatId, text) {
     const r = await fetch('/api/telegram', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000)
     });
     const data = await r.json().catch(() => ({}));
     return r.ok && data.ok ? { ok: true } : { ok: false, error: data.error || 'Telegram send failed' };
@@ -664,7 +672,7 @@ export async function sendTelegramAlert(token, chatId, text) {
 
 export async function fetchTelegramStatus() {
   try {
-    const r = await fetch('/api/telegram?status=1', { cache: 'no-store' });
+    const r = await fetch('/api/telegram?status=1', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     const data = await r.json().catch(() => ({}));
     return !!(r.ok && data.ok && data.envConfigured);
   } catch (_) {

@@ -39,7 +39,7 @@ function paint() {
 
 async function ping() {
   try {
-    const res = await fetch(`/api/online?id=${getVisitorId()}`, { cache: 'no-store' });
+    const res = await fetch(`/api/online?id=${getVisitorId()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!res.ok) return;
     const data = await res.json();
     if (data && data.ok && Number.isFinite(data.online)) {

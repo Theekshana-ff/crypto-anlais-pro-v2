@@ -1,6 +1,6 @@
 // One tested Entry / SL / TP plan for every page: the Order Flow 4H breakout rule (of-detect.js / of-trade.js) on the open coin,
 // plus the scanner that looks for the same setup on many coins. Closed candles only; the running candle is used just to see SL / TP hits.
-import { fetchCandles } from './api.js';
+import { fetchCandles, within } from './api.js';
 import { coinCatalog, coinLogoHtml, escapeHtml, formatPrice, getTopCoins } from './coins.js';
 import { TRADE_TF } from './of-detect.js';
 import { netR, replay, riskOf, savedOpen, tooLate } from './of-trade.js';
@@ -139,7 +139,7 @@ export function mountPlan(root, pair, onChange = null) {
 }
 
 // ---- Scanner: the same setup on the tested coins plus the biggest coins by volume
-export const scan = { rows: [], loading: false, at: 0, total: 0 };
+export const scan = { rows: [], loading: false, at: 0, total: 0, done: 0 };
 const rank = { open: 0, wait: 1, late: 2 };
 const gap = r => Math.min(Math.abs(r.hi / r.price - 1), Math.abs(r.lo / r.price - 1));
 export const sortScan = rows => [...rows].sort((a, b) => rank[a.state] - rank[b.state] || (a.state === 'wait' ? gap(a) - gap(b) : b.plan.t - a.plan.t));
@@ -147,15 +147,19 @@ export const sortScan = rows => [...rows].sort((a, b) => rank[a.state] - rank[b.
 let seq = 0;
 export async function runSetupScan(onUpdate) {
   const id = ++seq, list = [...new Set([...TESTED.map(b => b + 'USDT'), ...getTopCoins('volume', 24).map(c => c.pair)])].slice(0, 24), found = [];
-  scan.loading = true; scan.total = list.length; onUpdate?.();
-  await Promise.all([0, 1, 2, 3].map(async () => { while (list.length && id === seq) { const st = await getPlan(list.shift()); if (st.state !== 'nodata') found.push(st); } }));
+  scan.loading = true; scan.done = 0; scan.total = list.length; onUpdate?.();
+  await Promise.all([0, 1, 2, 3].map(async () => { while (list.length && id === seq) { 
+    try { const st = await within(getPlan(list.shift()), 12000); if (st.state !== 'nodata') found.push(st); } catch (_) {}
+    scan.done++; const el = document.querySelector('[data-scan-done]'); if (el && id === seq) el.textContent = `Coins ${scan.done}/${scan.total} බලනවා…`; } }));
   if (id !== seq) return;
-  Object.assign(scan, { rows: sortScan(found), loading: false, at: Date.now() });
+  // nothing arrived: keep the earlier list (its time is shown) and try again soon
+  if (found.length || !scan.rows.length || Date.now() - scan.seen > 900000) { scan.rows = sortScan(found); scan.seen = Date.now(); }
+  scan.loading = false; scan.at = Date.now() - (found.length ? 0 : 120000);
   onUpdate?.();
 }
 
 export function setupScanHtml() {
-  const { rows, loading, at, total } = scan;
+  const { rows, loading, seen, total, done } = scan;
   const by = s => rows.filter(r => r.state === s);
   const row = r => {
     const base = r.pair.replace(/USDT$/, ''), s = r.plan, up = r.hi != null && Math.abs(r.hi / r.price - 1) < Math.abs(r.lo / r.price - 1);
@@ -169,8 +173,8 @@ export function setupScanHtml() {
   const open = by('open'), late = by('late'), wait = by('wait');
   return `<section class="setup-scan">
     <div class="card-title-row"><div class="card-title">4H Entry setups</div><button type="button" class="tz-toggle-btn" data-action="run-setup-scan" ${loading ? 'disabled' : ''}>${loading ? 'Scan වෙනවා…' : '↻ Scan'}</button></div>
-    ${!rows.length ? `<p class="stat-sub">${loading ? `Coins ${total}ක් බලනවා…` : 'Live data ගන්න බැරි වුණා. ↻ Scan ආයෙ ඔබන්න.'}</p>` : `
-      <p class="stat-sub">Coins ${rows.length}ක් බැලුවා · ${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p>
+    ${!rows.length ? `<p class="stat-sub"${loading ? ' data-scan-done' : ''}>${loading ? `Coins ${done}/${total} බලනවා…` : 'Live data ගන්න බැරි වුණා. ↻ Scan ආයෙ ඔබන්න.'}</p>` : `
+      ${loading ? `<p class="stat-sub" data-scan-done>Coins ${done}/${total} බලනවා…</p>` : ''}<p class="stat-sub">Coins ${rows.length}ක් බැලුවා · ${new Date(seen).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p>
       <h3 class="sc-h">දැන් enter වෙන්න පුළුවන් (${open.length})</h3>
       ${open.length ? open.map(row).join('') + (open.length > 1 ? '<p class="stat-sub">Coins ගොඩක් එකට උඩ පහළ යනවා. එකම පැත්තට trades කිහිපයක් ගන්න එක, එක ලොකු risk එකක් ගන්නවා වගේ.</p>' : '') : '<p class="stat-sub">දැන් කිසිම coin එකක setup එකක් නැහැ. බලාගෙන ඉන්න.</p>'}
       <h3 class="sc-h">Breakout එකට ළඟම coins</h3>${wait.slice(0, 8).map(row).join('') || '<p class="stat-sub">නැහැ</p>'}

@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.71.1
+# CryptoAnlais Pro v2.71.2
+
+## v2.71.2: nothing waits forever
+
+- Every request has a time limit (futures data, Order Flow, AI, Telegram test, plan history). Before, one that never answered left the page or button waiting.
+- A source that timed out is not asked a second time: the next one is tried at once.
+- Both scans of the Scanner page skip a slow coin, show their progress, and keep the scroll position. A scan without any answer keeps the earlier list for 15 minutes.
+- AI page: an answer that arrives after leaving and reopening the page is shown (it stayed on "AI is thinking...").
+- Tapping a timeframe marks it at once, and a thin line on top shows that data is loading.
 
 ## v2.71.1: Multi-Timeframe coin scan fixed
 

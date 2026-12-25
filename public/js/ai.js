@@ -310,12 +310,13 @@ async function callAI(ai, payload) {
   try {
     const headers = { 'Content-Type': 'application/json' };
     if (ai.code) headers['x-ai-code'] = ai.code;
-    const res = await fetch('/api/ai', { method: 'POST', headers, body: JSON.stringify({ ...payload, lang: ai.lang, provider: ai.provider || undefined }) });
+    const res = await fetch('/api/ai', { signal: AbortSignal.timeout(75000), method: 'POST', headers, body: JSON.stringify({ ...payload, lang: ai.lang, provider: ai.provider || undefined }) });
     let j = null;
     try { j = await res.json(); } catch (_) {}
     if (j && j.ok) return j;
     return { ok: false, error: (j && j.error) || `Request failed (HTTP ${res.status}).` };
-  } catch (_) {
+  } catch (e) {
+    if (e && e.name === 'TimeoutError') return { ok: false, error: 'The AI took too long to answer. Please try again.' };
     return { ok: false, error: 'Could not reach the server. Check your connection.' };
   }
 }
@@ -324,7 +325,7 @@ export async function loadAIStatus(ai) {
   if (ai.statusLoading) return;
   ai.statusLoading = true;
   try {
-    const res = await fetch('/api/ai', { headers: { Accept: 'application/json' } });
+    const res = await fetch('/api/ai', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
     const j = await res.json();
     ai.status = j && j.ok ? j : { configured: false, problem: 'AI status unavailable.', providers: [] };
     if (ai.status.providers && ai.provider && !ai.status.providers.some((p) => p.id === ai.provider)) ai.provider = '';
@@ -334,13 +335,14 @@ export async function loadAIStatus(ai) {
   ai.statusLoading = false;
 }
 
+let mounted = null;
 // root: the freshly rendered #ai-root element.
 // getCtx(): { pair, tf, context } at the moment of the click.
 export function mountAI(root, ai, getCtx) {
   if (!root) return;
   const $ = (id) => root.querySelector(`#${id}`) || document.getElementById(id);
   let riskUi = null;
-  const paint = {
+  const own = {
     status: () => { const el = $('ai-status'); if (el) el.innerHTML = statusHtml(ai); },
     plan: () => { const el = $('ai-plan'); if (el) el.innerHTML = planHtml(ai, getCtx().livePrice); if (riskUi) riskUi.refresh(); },
     hist: () => { const el = $('ai-hist'); if (el) el.innerHTML = histHtml(ai); },
@@ -354,6 +356,9 @@ export function mountAI(root, ai, getCtx) {
       el.scrollTop = el.scrollHeight;
     }
   };
+  // An answer can arrive after the page was left and opened again: always paint the page that is on screen now.
+  mounted = own;
+  const paint = Object.fromEntries(Object.keys(own).map((k) => [k, () => mounted[k]()]));
 
   if (!ai.status && !ai.statusLoading) {
     const pending = loadAIStatus(ai);
@@ -376,6 +381,7 @@ export function mountAI(root, ai, getCtx) {
   const keyOf = (c) => `${c.pair}|${c.tf}`;
 
   async function runTask(task, box, done) {
+    if (box.loading) return;
     const c = getCtx();
     box.loading = true; box.error = '';
     done();
@@ -452,7 +458,7 @@ export function mountAI(root, ai, getCtx) {
     let failed = 0;
     for (const pair of Object.keys(byPair)) {
       try {
-        const res = await fetch(`/api/klines?symbol=${encodeURIComponent(pair)}&interval=5m&limit=1000`);
+        const res = await fetch(`/api/klines?symbol=${encodeURIComponent(pair)}&interval=5m&limit=1000`, { signal: AbortSignal.timeout(12000) });
         const rows = await res.json();
         if (!Array.isArray(rows)) throw new Error('no candles');
         const candles = rows.map((r) => ({ time: Number(r[0]), high: Number(r[2]), low: Number(r[3]) }));

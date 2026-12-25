@@ -83,7 +83,7 @@ export function mountOrderFlow({ pair, tf }) {
   document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; document.querySelectorAll(`[data-layer="${b.dataset.layer}"]`).forEach(x => x.setAttribute('aria-pressed', on[b.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} countOn(); chart.draw(); });
 
   const api = async path => {
-    const j = await (await fetch('https://api.bybit.com/v5/market/' + path)).json();
+    const j = await (await fetch('https://api.bybit.com/v5/market/' + path, { signal: AbortSignal.timeout(10000) })).json();
     if (j.retCode !== 0 || !j.result.list?.length) throw new Error(j.retMsg || 'no data');
     return j.result.list;
   };
@@ -169,7 +169,7 @@ export function mountOrderFlow({ pair, tf }) {
       while (!done && calls++ < 30) {
         const q = new URLSearchParams({ symbol: sym, startTime: bar, endTime: end });
         if (fromId !== null) q.set('fromId', fromId); if (src) q.set('src', src);
-        let j; try { j = await (await fetch('/api/trades-history?' + q)).json(); } catch (_) { return; }
+        let j; try { j = await (await fetch('/api/trades-history?' + q, { signal: AbortSignal.timeout(15000) })).json(); } catch (_) { return; }
         if (S.dead || gen !== S.gen || !j.ok) return;
         src = j.source || src; for (const r of j.trades) rows.push(r);
         done = j.done; if (!done) { if (j.nextFromId == null) return; fromId = j.nextFromId; }

@@ -1,5 +1,5 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
-import { loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS } from './api.js';
+import { within, loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS } from './api.js';
 import { CA_TIMEFRAMES, renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
 import { renderOrderFlowShell, mountOrderFlow, destroyOrderFlow, OF_TFS } from './orderflow.js';
@@ -214,7 +214,7 @@ function startKlineAutoRefresh(pair, tf) {
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (userIsTyping()) return;
     if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
-    loadAndRender();
+    loadAndRender(true);
   });
 }
 function startLiveStream(pair) {
@@ -403,6 +403,7 @@ async function selectOrderFlowTf(tf) {
   if (!OF_TFS.includes(tf) || tf === state.ofTf) return;
   state.ofTf = tf;
   lsSet('ca_of_tf', tf);
+  markTf('data-of-tf', tf);
   await loadAndRender();
 }
 
@@ -413,6 +414,7 @@ async function selectTimeframe(tf) {
   state.chartPan = 0;
   state.pageViews = {};
   lsSet('ca_tf', tf);
+  markTf('data-tf', tf);
   await loadAndRender();
 }
 
@@ -465,23 +467,27 @@ setInterval(() => { if (state.route === 'scanner' && !document.hidden && !scan.l
 async function runMarketScanner() {
   const seq = ++scanSeq;          // a newer scan (other timeframe / Rescan) drops this one
   const tf = state.tf;
-  state.scannerState = { loading: true, rows: [], tf };
-  renderCurrentView();
-
   const coins = getTopCoins('hot', 12);
+  state.scannerState = { loading: true, rows: [], tf, done: 0, total: coins.length };
+  keepScroll(renderCurrentView);
+
   const rows = new Array(coins.length).fill(null);
   let next = 0;
   const worker = async () => {
     while (next < coins.length && seq === scanSeq) {
       const i = next++;
-      try { rows[i] = await scanCoin(coins[i], tf); } catch (_) { rows[i] = null; }
+      try { rows[i] = await within(scanCoin(coins[i], tf), 15000); } catch (_) { rows[i] = null; }
+      if (seq !== scanSeq) return;
+      state.scannerState.done++;
+      const el = document.querySelector('[data-tech-done]');
+      if (el) el.textContent = `Coins ${state.scannerState.done}/${coins.length}`;
     }
   };
   await Promise.all([worker(), worker(), worker()]);
   if (seq !== scanSeq) return;
 
   state.scannerState = { loading: false, rows: rows.filter(Boolean), tf };
-  if (state.route === 'scanner') renderCurrentView();
+  if (state.route === 'scanner') keepScroll(renderCurrentView);
 }
 
 // ---- Multi-Timeframe Bias: selection, history, deep links ----
@@ -706,7 +712,17 @@ async function refreshHomeNews() {
   } finally { newsLoading = false; }
   if (state.route === 'home' && state.candles.length && !userIsTyping()) renderCurrentView();
 }
-async function loadAndRender() {
+// Every coin / timeframe tap answers at once: a thin moving line on top while the data is on its way.
+let loadingTimer = null;
+async function loadAndRender(background = false) {
+  if (!background) { clearTimeout(loadingTimer); loadingTimer = setTimeout(() => document.body.classList.add('is-loading'), 200); }
+  const mine = loadSeq + 1;
+  try { await loadPage(); }
+  finally { if (mine === loadSeq) { clearTimeout(loadingTimer); document.body.classList.remove('is-loading'); } }
+}
+const markTf = (attr, tf) => appEl.querySelectorAll(`[${attr}]`).forEach(b => b.classList.toggle('active', b.getAttribute(attr) === tf));
+
+async function loadPage() {
   const seq = ++loadSeq;
   if (state.route === 'mtf') {
     renderCurrentView();
@@ -1737,7 +1753,7 @@ async function init() {
     const tick = await loadAllTickers();
     if (tick.ok) checkOtherCoinAlerts();
     if (document.hidden || userIsTyping()) return;   // do not wipe what the user is typing
-    if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis' && state.route !== 'ai') await loadAndRender();
+    if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis' && state.route !== 'ai') await loadAndRender(true);
   }, 45000);
 }
 

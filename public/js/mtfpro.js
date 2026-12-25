@@ -2,7 +2,7 @@ import { formatPct, formatPrice, getCoinByPair } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { COST } from './verdict.js';
 import { killZoneList } from './datetime.js';
-import { fetchCandles, connectLiveKlineStream } from './api.js';
+import { fetchCandles, connectLiveKlineStream, within } from './api.js';
 import { extras, flow, ahead, channel } from './mtfx.js';
 import { buildMTFForecast } from './forecast.js';
 import { smcTopDown, MIN_RR } from './smctd.js';
@@ -230,7 +230,6 @@ async function score(t){const c=await candles(t.symbol,'4H'),a=analyze(c),ch=+t.
 // Scan state lives in S and is painted on whatever MTF page is open now: the page is rebuilt when a preset or coin is tapped.
 function scanUI(){const root=document.querySelector('#mp');if(!root)return;const b=root.querySelector('#mp-scr'),n=S.scan;
  b.disabled=!!n;b.textContent=n?'Scan වෙනවා…':'↻ Scan';if(n)root.querySelector('#mp-note').textContent=`Coin scan කරනවා ${n.done}/${n.all}…`;else picks(root)}
-const within=(p,ms)=>Promise.race([p,sleep(ms).then(()=>{throw Error('slow')})]);
 async function screen(){if(S.scan||!S.tickers.length)return;
  const top=S.tickers.slice(0,40).filter(t=>Math.abs(+t.priceChangePercent)<=20),found=[],end=Date.now()+40000;S.scan={done:0,all:top.length};scanUI();
  // six at a time; a slow coin is skipped and never holds up the others
