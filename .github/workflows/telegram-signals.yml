@@ -4,7 +4,7 @@
 name: Telegram signals
 on:
   schedule:
-    - cron: '6,21,36,51 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
