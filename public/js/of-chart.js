@@ -3,6 +3,15 @@ export const dp = p => p >= 1000 ? 1 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8;
 export const short = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(Math.abs(v) < 10 ? 2 : 0);
 const G = '#12a67c', R = '#e0245e', BG = '#151a21';
 
+// move label centres so neighbours are at least gap apart, inside [lo, hi], keeping their order
+export function spread(ys, gap, lo, hi) {
+  const o = ys.map((y, i) => ({ y: Math.max(lo, Math.min(hi, y)), i })).sort((a, b) => a.y - b.y || a.i - b.i);
+  for (let n = 0; n < 30; n++) for (let j = 1; j < o.length; j++) { const d = gap - (o[j].y - o[j - 1].y); if (d > 0.01) { o[j - 1].y -= d / 2; o[j].y += d / 2; } }
+  for (let j = 0; j < o.length; j++) o[j].y = Math.max(o[j].y, j ? o[j - 1].y + gap : lo);
+  for (let j = o.length - 1; j >= 0; j--) o[j].y = Math.min(o[j].y, j < o.length - 1 ? o[j + 1].y - gap : hi);
+  const out = []; for (const v of o) out[v.i] = v.y; return out;
+}
+
 export function createChart(cv, S) {
   const view = { n: cv.clientWidth < 600 ? 40 : 90, off: 0, ps: 1, po: 0 }, pts = new Map();     // ps = price scale, po = price offset (fraction of range)
   let lastX = 0, lastY = 0, lastGap = 0, downX = 0, downY = 0, cross = null, seenT = 0, mode = null, moved = false;
@@ -69,7 +78,12 @@ export function createChart(cv, S) {
     S.priceAt = y => max - y / ph * (max - min);
     const line = (x1, y1, x2, y2, col, dash = []) => { c.strokeStyle = col; c.setLineDash(dash); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]); };
     const text = (s, x, y, col = '#9aa7bd') => { c.fillStyle = col; c.fillText(s, x, y); };
-    const tag = (p, col, label) => { const y = Y(p); if (y < 0 || y > ph) return; c.fillStyle = col; c.fillRect(pw, y - 8, 64, 16); text(label || p.toFixed(dp(p)), pw + 4, y + 3, '#fff'); };
+    const tags = [];
+    const tag = (p, col, label) => { const y = Y(p); if (y >= 0 && y <= ph) tags.push({ y, at: y, col, label: label || p.toFixed(dp(p)) }); };
+    const drawTags = () => {       // price-axis labels, drawn last and pushed apart so none hides another
+      for (const [i, y] of spread(tags.map(t => t.y), 17, 8, ph - 8).entries()) tags[i].at = y;
+      for (const t of tags) { c.fillStyle = BG; c.fillRect(pw, t.at - 8, AXIS, 16); c.fillStyle = t.col; c.fillRect(pw + 1, t.at - 8, AXIS - 1, 16); line(pw - 5, t.y, pw + 1, t.at, t.col); c.fillStyle = '#fff'; c.fillText(t.label, pw + 3, t.at + 3.5, AXIS - 5); }
+    };
 
     const raw = (max - min) / 6, mag = 10 ** Math.floor(Math.log10(raw)), tick = [1, 2, 2.5, 5, 10].find(m => m * mag >= raw) * mag;
     const gap = Math.ceil(70 / bw);
@@ -138,18 +152,19 @@ export function createChart(cv, S) {
         const key = side + ':' + y, v = rows.get(key) || { y, side, q: 0 }; v.q += q; rows.set(key, v);
       }
       const all = [...rows.values()], m = Math.max(1e-9, ...all.map(v => v.q));
-      for (const v of [...all].sort((a, b) => b.q - a.q).slice(0, 3)) { c.fillStyle = '#e8a33d40'; c.fillRect(0, v.y - 1, pw, 4); c.textAlign = 'right'; text(short(v.q), pw - 78, v.y - 2, '#e8a33d'); c.textAlign = 'start'; }
+      const walls = []; for (const v of [...all].sort((a, b) => b.q - a.q)) { if (walls.length === 3) break; if (walls.every(w => Math.abs(w.y - v.y) >= 14)) walls.push(v); }
+      for (const v of walls) { c.fillStyle = '#e8a33d40'; c.fillRect(0, v.y - 1, pw, 4); c.textAlign = 'right'; text(short(v.q), pw - 78, v.y - 2, '#e8a33d'); c.textAlign = 'start'; }
       for (const v of all) { const w = v.q / m * 70; c.fillStyle = (v.side > 0 ? G : R) + 'bb'; c.fillRect(pw - w, v.y, w, 2); }
     }
     S.overlay?.(c, { X, Y, pw, ph, start, end, bw });
     S.overlayAdv?.(c, { X, Y, pw, ph, start, end, bw });
     S.overlayX?.(c, { X, Y, pw, ph, start, end, bw });
     c.restore();
-    if (a && S.plan && on.plan) for (const [key, col] of [['entry', '#4d8dff'], ['sl', R], ['tp', G]]) { const p = S.plan[key]; if (Y(p) < 0 || Y(p) > ph) continue; line(0, Y(p), pw, Y(p), col, [8, 4]); tag(p, col, key.toUpperCase() + ' ' + p.toFixed(dp(p))); }
+    if (a && S.plan && on.plan) for (const [key, col] of [['entry', '#4d8dff'], ['sl', R], ['tp', G]]) { const p = S.plan[key]; if (Y(p) < 0 || Y(p) > ph) continue; line(0, Y(p), pw, Y(p), col, [8, 4]); tag(p, col, (key === 'entry' ? 'EN' : key.toUpperCase()) + ' ' + p.toFixed(dp(p))); }
     const last = S.k[S.k.length - 1], col = last.c >= last.o ? G : R;
-    line(0, Y(last.c), pw, Y(last.c), col, [2, 2]); tag(last.c, col);
+    line(0, Y(last.c), pw, Y(last.c), col, [2, 2]); tag(last.c, col); drawTags();
     const left = Math.max(0, Math.floor((last.t + S.ms - Date.now()) / 1000));
-    text([Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60].map(v => String(v).padStart(2, '0')).join(':'), pw + 6, Math.min(ph, Math.max(20, Y(last.c) + 20)), col);
+    text('⏱ ' + [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60].map(v => String(v).padStart(2, '0')).join(':'), 4, ph - 4, '#cfd6e1');
     const hx = cross && k[Math.floor(cross.x / bw)] || S.k[S.k.length - 1], hd = S.delta(hx);
     if (cross) { line(cross.x, 0, cross.x, ph, '#9aa7bd', [3, 3]); line(0, cross.y, pw, cross.y, '#9aa7bd', [3, 3]); }
     c.fillStyle = BG + 'dd'; c.fillRect(0, 0, pw, 16);

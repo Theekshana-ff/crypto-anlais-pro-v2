@@ -64,14 +64,14 @@ export const FEE_RT = 0.0011;      // taker fee, entry + exit (Bybit 0.055% per 
 const MIN_RISK = FEE_RT * 4;       // a tighter stop loses a quarter or more of the risk to fees
 export const TRADE_TF = '4H';      // the only timeframe where this rule was not a clear loser in the 2023-2026 test
 
-// Volume breakout on the last closed candle k.at(-1): close beyond the previous 48 candles with 1.5x volume. SL 2 ATR, TP 2R.
-// The numbers were fixed before looking at the 2025-2026 data; changing them makes the results in the README meaningless.
+// Volume breakout on the last closed candle k.at(-1): close beyond the previous 48 candles with 1.5x volume. SL 2 ATR, TP 2 ATR (1R).
+// TP was moved from 2R to 1R at the owner's request for more wins (54% instead of 39%); the average per trade is lower. See README.
 export function planSetup(k, atr) {
   if (k.length < 50 || !(atr > 0)) return { plan: null, hi: null, lo: null, volX: 0 };
   const x = k.at(-1), prev = k.slice(-49, -1), hi = Math.max(...prev.map(y => y.h)), lo = Math.min(...prev.map(y => y.l));
   const avg = k.slice(-20).reduce((s, y) => s + y.v, 0) / 20, volX = avg ? x.v / avg : 0;
   const d = x.c > hi && x.c > x.o ? 1 : x.c < lo && x.c < x.o ? -1 : 0, risk = 2 * atr, entry = x.c;
-  const plan = d && volX > 1.5 && risk >= entry * MIN_RISK && risk * 2 < entry ? { d, entry, sl: entry - d * risk, tp: entry + d * risk * 2, rr: 2 } : null;
+  const plan = d && volX > 1.5 && risk >= entry * MIN_RISK && risk < entry ? { d, entry, sl: entry - d * risk, tp: entry + d * risk, rr: 1 } : null;
   // levels the NEXT close has to break
   const n = k.slice(-48);
   return { plan, volX, hi: Math.max(...n.map(y => y.h)), lo: Math.min(...n.map(y => y.l)) };

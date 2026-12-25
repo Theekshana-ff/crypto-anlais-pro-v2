@@ -1,6 +1,7 @@
 // Locked trades: levels never move, SL / TP / time-out, late entries, reload, fees
 import assert from 'assert';
 import { planSetup } from '../public/js/of-detect.js';
+import { spread } from '../public/js/of-chart.js';
 import { advance, openTrade, createBook, netR, readiness, summary, MAX_BARS } from '../public/js/of-trade.js';
 
 const bar = (t, l, h, c = (l + h) / 2) => ({ t, o: c, h, l, c, v: 1 });
@@ -9,13 +10,20 @@ const after = (o, c, v) => [...range, { t: 60, o, h: Math.max(o, c), l: Math.min
 
 // planning
 const up = planSetup(after(100, 102, 30), 1).plan;
-assert.deepEqual(up, { d: 1, entry: 102, sl: 100, tp: 106, rr: 2 });
-assert.deepEqual(planSetup(after(100, 98, 30), 1).plan, { d: -1, entry: 98, sl: 100, tp: 94, rr: 2 });
+assert.deepEqual(up, { d: 1, entry: 102, sl: 100, tp: 104, rr: 1 });
+assert.deepEqual(planSetup(after(100, 98, 30), 1).plan, { d: -1, entry: 98, sl: 100, tp: 96, rr: 1 });
 assert(!planSetup(after(100, 102, 10), 1).plan, 'needs volume');
 assert(!planSetup(after(100, 100.9, 30), 1).plan, 'inside the range');
 assert(!planSetup(after(100, 102, 30), 0.1).plan, 'stop inside fees rejected');
 assert(!planSetup(range.slice(0, 40), 1).plan && !planSetup([], 1).plan, 'short data');
 assert.equal(planSetup(after(100, 102, 30), 1).hi, 102, 'next level includes the last candle');
+
+// axis labels
+for (const ys of [[100, 101, 100], [0, 0, 0, 0], [300, 299, 298], [50, 150, 250]]) {
+  const s = spread(ys, 17, 8, 292), o = [...s].sort((a, b) => a - b);
+  assert(o.every((y, i) => y >= 8 - 1e-6 && y <= 292 + 1e-6 && (!i || y - o[i - 1] >= 16.9)), 'labels apart and inside: ' + s);
+}
+assert.deepEqual(spread([50, 150], 17, 8, 292), [50, 150], 'free labels stay');
 
 // outcomes
 const L = { d: 1, entry: 100, sl: 99, tp: 102, rr: 2, t: 10 };

@@ -783,7 +783,7 @@ function renderCurrentView() {
   if (state.route !== 'chart-analysis') destroyChartAnalysis();
   if (state.route !== 'theory-orderflow') destroyOrderFlow(true);
   if (state.route !== 'mtf') document.body.classList.remove('mtf-fs-lock');
-  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf' || state.route === 'chart-analysis');
+  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf' || state.route === 'chart-analysis' || state.route === 'theory-orderflow');
 
   if (state.route === 'chart-analysis') {
     appEl.innerHTML = renderChartAnalysisPage({ coin, tf: state.caTf, ...meta });

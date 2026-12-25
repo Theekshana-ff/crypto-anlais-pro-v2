@@ -4,7 +4,7 @@ import { FEE_RT } from './of-detect.js';
 export const MAX_BARS = 60;      // a trade that reached neither level by then is closed at market
 export const LATE_R = 0.25;      // price further than this from entry (in R) = too late to enter
 const KEY = 'of_signals';
-const RULE = 'brk48';             // change when planSetup changes, so records of different rules never mix
+const RULE = 'brk48-1r';           // change when planSetup changes, so records of different rules never mix
 
 export const riskOf = s => Math.abs(s.entry - s.sl);
 export const netR = (s, exit) => ((exit - s.entry) * s.d - s.entry * FEE_RT) / riskOf(s);

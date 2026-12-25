@@ -54,3 +54,4 @@ body.of-full{overflow:hidden}
 
 .ofx .ofx-trade{border:1px solid #2563eb66;border-radius:12px;padding:12px}.ofx-trade p{margin:6px 0 0}
 .ofx-lv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}.ofx-lv div{background:#8881;border-radius:8px;padding:6px 2px}.ofx-lv small{display:block;opacity:.7;font-size:11px}.ofx-lv b{font-size:14px;font-variant-numeric:tabular-nums}
+.ofx-tools{padding:8px 8px 6px}.ofx-chart:not(.full) .ofx-tools button{padding:7px 9px}
