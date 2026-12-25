@@ -1,5 +1,6 @@
 // Pro tools for the Order Flow page
 import { detect, makePlan } from './of-detect.js';
+import { advance, openTrade } from './of-trade.js';
 import { dp, short } from './of-chart.js';
 import { sendTelegramAlert } from './api.js';
 
@@ -23,7 +24,7 @@ export const proShell = () => `<section><div class="ofx-chips">${[['heat', 'Heat
 
 export function mountPro(S, { pair, tf, api, sym, chart }) {
   const heat = new Map(), shown = new Map(), ice = new Map();
-  let mtf = [], oi = [], long = null, replay = null, sig = load('of_signals', []), watch = load('of_watch', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']), quotes = {}, n = 0, lastBig = '';
+  let mtf = [], oi = [], long = null, replay = null, watch = load('of_watch', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']), quotes = {}, n = 0, lastBig = '';
   S.minBars = 8;
 
   const slow = async () => {
@@ -39,26 +40,6 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
   };
   const paintWatch = () => { const el = $('of-watch'); if (el) el.innerHTML = watch.map(w => `<p><button data-pick="${esc(w)}">${esc(w)}</button> ${quotes[w] ? `${+quotes[w].lastPrice} <span class="${quotes[w].price24hPcnt >= 0 ? 'up' : 'dn'}">${(quotes[w].price24hPcnt * 100).toFixed(2)}%</span>` : '…'} <button data-del="${esc(w)}">✕</button></p>`).join(''); };
   const paintJournal = () => { $('of-journal').innerHTML = load('of_journal', []).slice(0, 8).map(j => `<p>${esc(j.pair)} ${esc(j.side)} ${+j.in} → ${+j.out} <b class="${j.pct >= 0 ? 'up' : 'dn'}">${j.pct.toFixed(2)}%</b></p>`).join('') || 'තාම trades නැහැ.'; };
-
-  // closed candles only; a bar that touches both levels counts as a loss
-  function settle() {
-    for (const s of sig) {
-      if (s.r || s.pair !== pair || s.tf !== tf) continue;
-      if (!S.k.length) continue;
-      if (S.k[0].t > s.t) { s.r = 'unknown'; continue; }
-      for (const x of S.k.slice(0, -1)) {
-        if (x.t <= s.t) continue;
-        if (s.d > 0 ? x.l <= s.sl : x.h >= s.sl) { s.r = 'loss'; break; }
-        if (s.d > 0 ? x.h >= s.tp : x.l <= s.tp) { s.r = 'win'; break; }
-      }
-    }
-    const p = S.plan, t = S.k.at(-1).t;
-    if (p && !replay && !sig.some(s => s.pair === pair && s.tf === tf && (!s.r || s.t === t))) {
-      sig.push({ pair, tf, t, d: p.d, sl: p.sl, tp: p.tp });
-      notify(`${pair} ${tf} ${p.d > 0 ? 'LONG' : 'SHORT'} entry ${p.entry.toFixed(dp(p.entry))} SL ${p.sl.toFixed(dp(p.sl))} TP ${p.tp.toFixed(dp(p.tp))}`);
-    }
-    sig = sig.slice(-200); const sj = JSON.stringify(sig); if (sj !== settle.last) { settle.last = sj; save('of_signals', sj ? sig : []); }
-  }
 
   function events() {
     const k = S.k, out = [];
@@ -97,8 +78,10 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
       const bar = $('of-rp');
       const stop = () => { clearInterval(replay); replay = null; S.replaying = false; bar.hidden = true; S.analyse(); b.textContent = '▶ Replay'; chart.live(); };
       if (replay) return stop();
-      let off = Math.max(0, Math.min(100, S.k.length - 40)), speed = 1, paused = false;
-      const step = () => { if (off <= 0) return stop(); S.a = detect(S.k.slice(0, S.k.length - off)); S.plan = S.a && makePlan(S.a, null); chart.seek(off--); };
+      let off = Math.max(0, Math.min(100, S.k.length - 40)), speed = 1, paused = false, trade = null, next = null;
+      const step = () => { if (off <= 0) return stop(); const k = S.k.slice(0, S.k.length - off);
+        if (trade) { trade = advance(trade, k, S.ms); if (trade.r) trade = null; } else trade = openTrade(next, k);
+        S.a = detect(k); next = S.a && makePlan(S.a, k.slice(-20).reduce((s, x) => s + S.delta(x).v, 0)); S.plan = trade; chart.seek(off--); };
       const run = () => { clearInterval(replay); replay = setInterval(() => paused || step(), 500 / speed); S.timers.push(replay); };
       bar.hidden = false; S.replaying = true; b.textContent = '■ නවත්වන්න';
       bar.onclick = e => { const x = e.target.closest('button'); if (!x) return; const k = x.dataset.rp; if (k === 'step') { paused = true; step(); } if (k === 'pause') paused = !paused; if (k === 'speed') { speed = speed === 4 ? 1 : speed * 2; x.textContent = speed + '×'; run(); } bar.querySelector('[data-rp=pause]').textContent = paused ? '▶' : '⏸'; };
@@ -137,10 +120,9 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
     for (const [p, at] of ice) if (at < t - S.ms * 10) ice.delete(p);
     const big = S.tape[0];
     if (big && big.id !== lastBig) { if (lastBig && big.qty * big.price >= S.bigMin * 5) beep(); lastBig = big.id; }
-    settle();
-    const mine = sig.filter(s => s.pair === pair && s.tf === tf), w = mine.filter(s => s.r === 'win').length, l = mine.filter(s => s.r === 'loss').length;
+    const st = S.book?.stats || { n: 0 };
     const change = oi.length > 1 ? (oi.at(-1) / oi[0] - 1) * 100 : null;
     $('of-pro').innerHTML = `<section><h3>Multi-timeframe</h3><p>${['15m', '1H', '4H'].map(name => { const v = mtf.find(x => x[0] === name)?.[1]; return `${name} ${v > 0 ? '<b class="up">▲</b>' : v < 0 ? '<b class="dn">▼</b>' : '—'}`; }).join(' · ')}</p><p>OI වෙනස (පැය 7): ${change === null ? '—' : change.toFixed(2) + '%'} · 90D POC: ${long ? long.toFixed(dp(long)) : '—'}</p></section>
-    <section><h3>Signal වාර්තාව</h3><p>ජය ${w} · පරාජය ${l} · ${w + l ? 'win rate ' + Math.round(w / (w + l) * 100) + '%' : 'තාම ප්‍රතිඵල නැහැ'}</p><small>මේ phone එකේ page එක open කරපු වෙලාවල signals පමණයි. Fees ගණන් ගෙන නැහැ.</small></section>`;
+    <section><h3>Signal වාර්තාව</h3><p>${st.n ? `Trades ${st.n} · TP ${st.tp} · SL ${st.sl} · time-out ${st.time} · win rate ${Math.round(st.tp / st.n * 100)}% · Net ${st.net.toFixed(1)}R` : 'තාම ප්‍රතිඵල නැහැ'}</p><small>මේ phone එකේ, මේ coin සහ timeframe එකට පමණයි. Fees ගණන් ගෙන ඇත.</small></section>`;
   };
 }

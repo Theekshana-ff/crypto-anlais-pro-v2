@@ -60,14 +60,29 @@ export function detect(k) {
   return { atr, z: z.slice(-12), marks: marks.slice(-10), sup, res, profile, trend, mom, exhaust, price };
 }
 
-// Entry only when structure, delta and momentum agree; otherwise wait
-export function makePlan(a, delta) {
-  const d = a.trend;
-  if (!d || (delta !== null && Math.sign(delta) !== d) || Math.sign(a.mom) !== d) return null;
+export const FEE_RT = 0.0011;      // taker fee, entry + exit (Bybit 0.055% per side)
+const MIN_RISK = FEE_RT * 4;       // a tighter stop loses a quarter or more of the risk to fees
+
+// Entry / SL / TP from the last closed candle, or the reason there is none. a.price must be that candle's close.
+export function planSetup(a, delta) {
+  const no = why => ({ plan: null, why }), d = a.trend;
+  if (!d) return no('Trend එක පැහැදිලි නැහැ.');
+  const side = d > 0 ? 'LONG' : 'SHORT';
+  if (delta !== null && Math.sign(delta) !== d) return no(`${side} trend එකක්, ඒත් delta විරුද්ධ පැත්තට.`);
+  if (Math.sign(a.mom) !== d) return no(`${side} trend එකක්, ඒත් momentum විරුද්ධ පැත්තට.`);
   const zone = (d > 0 ? a.sup : a.res)[0], target = (d > 0 ? a.res : a.sup)[0];
-  if (!zone) return null;
-  const entry = a.price, sl = zone.p - d * a.atr * 0.5, risk = Math.abs(entry - sl);
-  if (!(risk > 0) || risk > a.atr * 3) return null;
-  const tp = target && Math.abs(target.p - entry) >= risk * 1.5 ? target.p : entry + d * risk * 2;
-  return { d, entry, sl, tp, rr: Math.abs(tp - entry) / risk };
+  if (!zone) return no('SL එක තියන්න support / resistance level එකක් නැහැ.');
+  const entry = a.price, sl = zone.p - d * a.atr * 0.5, risk = (entry - sl) * d;
+  if (!(risk > 0) || !(sl > 0)) return no('SL එකට හරි තැනක් නැහැ.');
+  if (risk > a.atr * 3) return no('Price එක level එකෙන් දුර වැඩියි. Pullback එකක් එනකම් ඉන්න.');
+  if (risk < entry * MIN_RISK) return no('SL එක ළඟ වැඩියි, fees වලින් ලාභය නැති වෙනවා. ලොකු timeframe එකක් බලන්න.');
+  let tp = entry + d * risk * 2;
+  if (target) {                    // stop just short of the opposing level, never aim through it
+    const at = target.p - d * a.atr * 0.1, rr = (at - entry) * d / risk;
+    if (rr < 1.5) return no(`${d > 0 ? 'Resistance' : 'Support'} එක ළඟයි, R:R 1.5 ට අඩුයි.`);
+    if (rr < 3) tp = at;
+  }
+  if (!(tp > 0)) return no('TP එකට හරි තැනක් නැහැ.');
+  return { plan: { d, entry, sl, tp, rr: Math.abs(tp - entry) / risk }, why: '' };
 }
+export const makePlan = (a, delta) => planSetup(a, delta).plan;

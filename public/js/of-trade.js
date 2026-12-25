@@ -1,0 +1,64 @@
+// Locked Order Flow trades. A setup is taken once, at a candle close; entry / SL / TP then never move until SL, TP or time-out.
+import { FEE_RT } from './of-detect.js';
+
+export const MAX_BARS = 60;      // a trade that reached neither level by then is closed at market
+export const LATE_R = 0.25;      // price further than this from entry (in R) = too late to enter
+const KEY = 'of_signals';
+
+export const riskOf = s => Math.abs(s.entry - s.sl);
+export const netR = (s, exit) => ((exit - s.entry) * s.d - s.entry * FEE_RT) / riskOf(s);
+export const isLate = (s, price) => Math.abs(price - s.entry) > riskOf(s) * LATE_R;
+
+// s.t = open time of the first candle after the signal. The entry is that candle's open, so its whole range counts (live candle too).
+// A candle that touches both levels counts as a loss.
+export function advance(s, k, ms) {
+  if (s.r || !k.length) return s;
+  if (!(s.entry > 0) || k[0].t > s.t) return { ...s, r: 'unknown' };
+  for (const x of k) {
+    if (x.t < s.t) continue;
+    const end = (r, exit) => ({ ...s, r, exit, net: netR(s, exit), end: x.t });
+    if (s.d > 0 ? x.l <= s.sl : x.h >= s.sl) return end('loss', s.sl);
+    if (s.d > 0 ? x.h >= s.tp : x.l <= s.tp) return end('win', s.tp);
+    if (x.t >= s.t + (MAX_BARS - 1) * ms && x !== k.at(-1)) return end('time', x.c);
+  }
+  return s;
+}
+
+// plan made on the candle before k.at(-1); null when price already ran away or touched a level
+export function openTrade(plan, k) {
+  const x = k.at(-1);
+  if (!plan || !x || isLate(plan, x.c)) return null;
+  if (plan.d > 0 ? x.l <= plan.sl || x.h >= plan.tp : x.h >= plan.sl || x.l <= plan.tp) return null;
+  return { d: plan.d, entry: plan.entry, sl: plan.sl, tp: plan.tp, rr: plan.rr, t: x.t };
+}
+
+export function summary(list) {
+  const done = list.filter(s => s.entry > 0 && ['win', 'loss', 'time'].includes(s.r));
+  return { n: done.length, tp: done.filter(s => s.r === 'win').length, sl: done.filter(s => s.r === 'loss').length, time: done.filter(s => s.r === 'time').length, net: done.reduce((a, s) => a + s.net, 0) };
+}
+
+// One open trade per coin + timeframe, kept in localStorage. Re-read on every sync so two open tabs do not overwrite each other.
+export function createBook({ pair, tf, ms, onOpen, onClose, store = localStorage }) {
+  let mem = [];
+  const read = () => { try { const v = JSON.parse(store.getItem(KEY)); return Array.isArray(v) ? v : mem; } catch (_) { return mem; } };
+  const mineOf = l => l.filter(s => s.pair === pair && s.tf === tf);
+  return {
+    sync(k, plan) {
+      let list = read(), changed = false;
+      list = list.map(s => {
+        if (s.pair !== pair || s.tf !== tf || s.r) return s;
+        const n = advance(s, k, ms);
+        if (n !== s) { changed = true; if (n.r !== 'unknown') onClose?.(n); }
+        return n;
+      });
+      if (k.length && !mineOf(list).some(s => !s.r || s.t === k.at(-1).t || s.end === k.at(-1).t)) {
+        const s = openTrade(plan, k);
+        if (s) { const rec = { pair, tf, ...s }; list.push(rec); changed = true; onOpen?.(rec); }
+      }
+      mem = list = list.slice(-200);
+      if (changed) try { store.setItem(KEY, JSON.stringify(list)); } catch (_) {}
+      const mine = mineOf(list);
+      return { open: mine.find(s => !s.r) || null, last: mine.filter(s => s.r && s.r !== 'unknown').at(-1) || null, stats: summary(mine) };
+    },
+  };
+}

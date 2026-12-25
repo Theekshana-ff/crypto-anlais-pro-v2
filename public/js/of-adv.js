@@ -2,6 +2,7 @@
 import { dp, short } from './of-chart.js';
 import { mergePOCs } from './of-store.js';
 import { detect, makePlan } from './of-detect.js';
+import { advance, MAX_BARS } from './of-trade.js';
 import { stackedImbalance, deltaDivergence, cvdState, absorptionTrack, unfinishedAuctions, nakedPOCs, makeWallTracker, cascade } from './of-flow.js';
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
@@ -66,25 +67,19 @@ export function sessionStats(S) {
   return { buy, sell, delta: buy - sell, ratio: buy + sell ? buy / (buy + sell) * 100 : 50, poc: top ? +top[0] : null, bars: S.fp.size };
 }
 
-// ---- Backtest of makePlan on the loaded candles (walk forward, closed candles only, same-bar touch of both = loss)
+// ---- Backtest of makePlan on the loaded candles: same rules as the live trades (of-trade.js), in R after fees
 export function backtest(k, step = 1) {
-  const res = []; let busy = -1;
+  const res = [], ms = k.length > 1 ? k[1].t - k[0].t : 0; let busy = -1;
   for (let i = 60; i < k.length - 1; i += step) {
     if (i <= busy) continue;
     const a = detect(k.slice(0, i)); if (!a) continue;
-    a.price = k[i - 1].c;
     const recent = k.slice(i - 20, i).reduce((s, x) => s + (x.c - x.o) * x.v / ((x.h - x.l) || 1), 0);
     const p = makePlan(a, recent); if (!p) continue;
-    let r = null, j = i;
-    for (; j < Math.min(k.length, i + 60); j++) {
-      const x = k[j];
-      if (p.d > 0 ? x.l <= p.sl : x.h >= p.sl) { r = 'loss'; break; }
-      if (p.d > 0 ? x.h >= p.tp : x.l <= p.tp) { r = 'win'; break; }
-    }
-    if (!r) continue;
-    busy = j; res.push({ t: k[i].t, d: p.d, r, rr: r === 'win' ? p.rr : -1 });
+    const s = advance({ ...p, t: k[i].t }, k.slice(i, i + MAX_BARS + 1), ms);
+    if (!s.r) break;                              // still open when the data ends
+    busy = k.findIndex(x => x.t === s.end); res.push({ t: s.t, d: s.d, r: s.r, rr: s.net });
   }
-  const w = res.filter(x => x.r === 'win').length, l = res.length - w, net = res.reduce((s, x) => s + x.rr, 0);
+  const w = res.filter(x => x.rr > 0).length, l = res.length - w, net = res.reduce((s, x) => s + x.rr, 0);
   let peak = 0, run = 0, dd = 0; for (const x of res) { run += x.rr; peak = Math.max(peak, run); dd = Math.max(dd, peak - run); }
   return { n: res.length, w, l, rate: res.length ? w / res.length * 100 : 0, net, dd, exp: res.length ? net / res.length : 0 };
 }
@@ -175,7 +170,7 @@ export function mountAdvanced(S, { pair, tf, notify, chart }) {
     <section><h3>Key levels</h3>${keys.length ? keys.map(l => `<p class="${l.d > 0 ? 'up' : 'dn'}">${l.d > 0 ? '▲ Support' : '▼ Resistance'} ${f(l.p)} · ${l.kind}${l.real ? '' : ' (est)'} · ×${l.n}</p>`).join('') : '<p>තාම පැහැදිලි level නැහැ.</p>'}</section>
     <section><h3>Session tape (page open කළ දා සිට)</h3><p>Buy ${short(st.buy)} · Sell ${short(st.sell)} · Δ <b class="${st.delta >= 0 ? 'up' : 'dn'}">${short(st.delta)}</b></p><div class="ofx-bar"><i style="width:${st.ratio}%"></i></div><p>${st.poc ? 'Tape POC ' + f(st.poc) + ' · ' : ''}candles ${st.bars}</p></section>
     <section><h3>Liquidation map</h3>${lb.length ? lb.map(b => `<p>${f(b.p)} · <span class="dn">Long $${short(b.long)}</span> · <span class="up">Short $${short(b.short)}</span></p>`).join('') : '<p>Realised liquidation තාම නැහැ.</p>'}<p><small>Estimated leverage clusters (swing x 10/25/50x, exchange data නොවේ): ${est.map(e => `${e.note} ${f(e.p)}`).join(' · ') || '—'}</small></p></section>
-    <section><h3>Backtest (මේ chart එකේ candles ${S.k.length})</h3><p><button data-adv="bt">${btBusy ? 'ගණනය වෙමින්…' : 'Run backtest'}</button></p>${bt ? (bt.err ? '<p>Backtest එක අසාර්ථකයි.</p>' : bt.n ? `<p>Trades ${bt.n} · ජය ${bt.w} · පරාජය ${bt.l} · win ${bt.rate.toFixed(0)}% · Net ${bt.net.toFixed(1)}R · Max DD ${bt.dd.toFixed(1)}R · Expectancy ${bt.exp.toFixed(2)}R</p>` : '<p>Trades හමු වුණේ නැහැ.</p>') : ''}<small>Fees, slippage ගණන් ගෙන නැහැ. අතීතය අනාගතය ඒකාන්ත නැහැ.</small></section>
+    <section><h3>Backtest (මේ chart එකේ candles ${S.k.length})</h3><p><button data-adv="bt">${btBusy ? 'ගණනය වෙමින්…' : 'Run backtest'}</button></p>${bt ? (bt.err ? '<p>Backtest එක අසාර්ථකයි.</p>' : bt.n ? `<p>Trades ${bt.n} · ජය ${bt.w} · පරාජය ${bt.l} · win ${bt.rate.toFixed(0)}% · Net ${bt.net.toFixed(1)}R · Max DD ${bt.dd.toFixed(1)}R · Expectancy ${bt.exp.toFixed(2)}R</p>` : '<p>Trades හමු වුණේ නැහැ.</p>') : ''}<small>Fees ගණන් ගෙන ඇත, slippage නැහැ. අතීතය අනාගතය ඒකාන්ත නැහැ.</small></section>
     <section><h3>Position size (fees සහිතව)</h3><p>${sz ? `Qty ${sz.qty.toPrecision(3)} · Notional $${sz.notional.toFixed(2)} · Leverage ~${sz.lev.toFixed(1)}x · Fees ~$${sz.fee.toFixed(2)}${sz.lev > 20 ? ' <b class="dn">⚠ අධික leverage</b>' : ''}` : 'Setup නැහැ.'}</p></section>
     <section><h3>Alert rules</h3><div class="ofx-chips">${[['delta', 'Delta exhaustion'], ['absorb', 'Absorption'], ['liq', 'Liquidation burst'], ['keyTouch', 'Key level touch']].map(([k, v]) => `<button data-rule="${k}" aria-pressed="${!!rules[k]}">${v}</button>`).join('')}</div></section>`;
   }

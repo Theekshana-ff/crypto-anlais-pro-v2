@@ -1,10 +1,11 @@
 // Order Flow page: Bybit USDT perpetual, live
 import { coinLogoHtml, escapeHtml } from './coins.js';
-import { detect, makePlan } from './of-detect.js';
+import { detect, planSetup } from './of-detect.js';
+import { createBook, isLate, netR, riskOf } from './of-trade.js';
 import { createChart, dp, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
-import { mountAdvanced } from './of-adv.js';
+import { mountAdvanced, sizing } from './of-adv.js';
 import { EXTRA, mountExtra } from './of-extra.js';
 
 export const OF_TFS = ['1m', '5m', '15m', '1H', '4H', '12H', '1D'];
@@ -28,6 +29,7 @@ export function renderOrderFlowShell({ coin, ofTf }) {
   <div class="tf-row"><div class="tf-pills of-tf-pills">${OF_TFS.map(t => `<button class="tf-btn ${t === ofTf ? 'active' : ''}" data-of-tf="${t}">${t}</button>`).join('')}</div></div>
   <div class="ofx">
     <div class="ofx-chart ${full ? 'full' : ''}"><div class="ofx-tools"><button data-act="full">⛶ Full</button><button data-act="out">−</button><button data-act="in">+</button><button data-act="live">⏩ Live</button><button data-act="alert">🔔 Alert</button><button data-act="shot">📷 Save</button><button data-act="ind" aria-expanded="false">☰ Indicators</button></div><div class="ofx-menu" id="of-menu" hidden><input id="of-search" placeholder="🔍 Search"><div>${['Scalp', 'Intraday', 'Clean'].map(p => `<button data-preset="${p}">⭐ ${p}</button>`).join('')}<button data-tool="mine">My set</button><button data-tool="keep">💾 Save set</button><button data-tool="off">All off</button></div><div><button data-tool="anchor">⚓ Anchor</button><button data-tool="land">⟳ Landscape</button><button data-tool="test">🧪 Test</button><span>Confluence <b id="of-conf">—</b></span></div><p id="of-out2"></p>${GROUPS.map(([g, keys]) => `<p>${g}</p><div>${keys.map(k => `<span class="ofx-item"><button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button><button data-help="${k}">ⓘ</button><button data-bell="${k}">🔔</button></span>`).join('')}</div>`).join('')}<p>Settings</p><div>${[['big', 'Big trade $ (0=auto)'], ['ratio', 'Imbalance x'], ['z', 'Spike σ'], ['size', 'Filter $'], ['pane', 'Panel උස']].map(([k, v]) => `<label>${v} <input type="number" data-cfg="${k}"></label>`).join('')}</div></div><div class="ofx-tip" id="of-tip" hidden></div><div class="ofx-status" id="of-status">Bybit වෙත සම්බන්ධ වෙමින්…</div><canvas id="of-cv"></canvas><canvas id="of-panes"></canvas><div class="ofx-rp" id="of-rp" hidden><button data-rp="pause">⏸</button><button data-rp="step">⏭</button><button data-rp="speed">1×</button></div></div>
+    <div id="of-trade"></div>
     <div class="ofx-groups">${GROUPS.map(([g, keys]) => `<details ${keys.some(k => on[k]) ? 'open' : ''}><summary>${g}</summary><div class="ofx-chips">${keys.map(k => `<button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button>`).join('')}</div></details>`).join('')}</div>
     <div class="ofx-stats" id="of-stats"></div>${proShell()}<div id="of-adv"></div><div id="of-info"></div>
     <section><h3>Risk calculator</h3><label>Balance $ <input id="of-bal" type="number" value="10" min="0"></label> <label>Risk % <input id="of-risk" type="number" value="1" min="0"></label><p id="of-size"></p></section></div>`;
@@ -50,7 +52,8 @@ export function mountOrderFlow({ pair, tf }) {
   const bm = new Map(), am = new Map();
   let sym = pair, dirty = true, seen = new Set();
   S.isReal = t => t >= S.from || S.realBars.has(t);
-  S.delta = x => { const f = S.fp.get(x.t); return f ? { v: f.buy - f.sell, real: S.isReal(x.t) } : { v: x.v * (x.c - x.o) / ((x.h - x.l) || 1), real: false }; };
+  // tape share x candle volume, so Binance back-fill and Bybit bars are on one scale; a bar with only part of its tape uses the estimate
+  S.delta = x => { const f = S.fp.get(x.t), n = f ? f.buy + f.sell : 0; return n > 0 && S.isReal(x.t) ? { v: (f.buy - f.sell) / n * x.v, real: true } : { v: x.v * (x.c - x.o) / ((x.h - x.l) || 1), real: false }; };
   const chart = createChart($('of-cv'), S);
   document.body.classList.toggle('of-full', full);
   if (alertPair !== pair) { alertAt = null; alertPair = pair; }
@@ -81,14 +84,34 @@ export function mountOrderFlow({ pair, tf }) {
     if (j.retCode !== 0 || !j.result.list?.length) throw new Error(j.retMsg || 'no data');
     return j.result.list;
   };
+  const fp_ = p => p.toFixed(dp(p));
+  const name = s => `${pair} ${tf} ${s.d > 0 ? 'LONG' : 'SHORT'}`;
+  const book = createBook({ pair, tf, ms,
+    onOpen: s => notify(`${name(s)} entry ${fp_(s.entry)} SL ${fp_(s.sl)} TP ${fp_(s.tp)}`),
+    onClose: s => notify(`${name(s)} ${{ win: 'TP hit', loss: 'SL hit', time: 'time-out' }[s.r]} @ ${fp_(s.exit)} (${s.net.toFixed(2)}R)`) });
+  const syncTrade = () => { if (S.replaying || !S.setup) return; S.book = book.sync(S.k, S.setup.plan); S.plan = S.book.open; };
+
+  function tradeCard() {
+    const s = S.plan, price = S.k.at(-1).c, last = S.book?.last, el = $('of-trade'); if (!el) return;
+    const pct = p => `${p >= s.entry ? '+' : ''}${((p / s.entry - 1) * 100).toFixed(2)}%`;
+    const was = last ? `<p>කලින් trade: ${last.d > 0 ? 'LONG' : 'SHORT'} ${fp_(last.entry)} → ${fp_(last.exit)} · ${{ win: '✅ TP', loss: '❌ SL', time: '⏱ කාලය ඉවරයි' }[last.r]} · ${last.net.toFixed(2)}R</p>` : '';
+    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${S.setup?.why || 'මේ candle එකේ අලුත් entry එකක් නැහැ. ඊළඟ candle close එක එනකම් ඉන්න.'}</p>${was}</section>`; return; }
+    const now = (price - s.entry) * s.d / riskOf(s);
+    el.innerHTML = `<section class="ofx-trade"><h3><span class="${s.d > 0 ? 'up' : 'dn'}">${s.d > 0 ? '▲ LONG' : '▼ SHORT'}</span> · දැන් ${now >= 0 ? '+' : ''}${now.toFixed(2)}R</h3>
+      <div class="ofx-lv"><div><small>Entry</small><b>${fp_(s.entry)}</b><small>${tf} close</small></div><div><small>SL</small><b class="dn">${fp_(s.sl)}</b><small>${pct(s.sl)}</small></div><div><small>TP</small><b class="up">${fp_(s.tp)}</b><small>${pct(s.tp)}</small></div></div>
+      <p>R:R 1:${s.rr.toFixed(1)} · fees එක්ක: TP ${netR(s, s.tp).toFixed(2)}R / SL ${netR(s, s.sl).toFixed(2)}R</p>
+      <p>${isLate(s, price) ? '<b>⚠ දැන් අලුතෙන් enter වෙන්න එපා:</b> price එක entry එකෙන් ඈත් වෙලා.' : '✅ Price එක තාම entry එක ළඟ.'}</p>${ms < 3600e3 ? '<p><small>⚠ 1H ට අඩු timeframes වල පරණ data test එකේ fees එක්ක පාඩුයි. 1H / 4H බලන්න.</small></p>' : ''}${was}</section>`;
+  }
   const zoneKey = 'of_zones_' + pair + '_' + tf;
   const analyse = () => {
     if (S.replaying) return;
     const k = S.k.slice(0, -1); S.a = detect(k); if (!S.a) return;
+    S.setup = planSetup(S.a, k.slice(-20).reduce((s, x) => s + S.delta(x).v, 0));      // closed candles only
     S.a.price = S.k.at(-1).c;
     let saved = null; try { saved = JSON.parse(localStorage.getItem(zoneKey)); } catch (_) {}
     S.a.z = mergeZones(saved, S.a.z, k, ms);
     try { localStorage.setItem(zoneKey, JSON.stringify(packZones(S.a.z, k))); } catch (_) {}
+    syncTrade();
   };
 
   S.analyse = analyse;
@@ -178,7 +201,7 @@ export function mountOrderFlow({ pair, tf }) {
   function info() {
     const a = S.a; if (!a) return;
     const recent = S.k.slice(-20).map(S.delta), delta = recent.reduce((s, d) => s + d.v, 0);
-    a.price = S.k.at(-1).c; S.plan = makePlan(a, delta);
+    a.price = S.k.at(-1).c; syncTrade(); tradeCard();
     const f = p => p.toFixed(dp(p)), list = l => l.map(v => f(v.p)).join(', ') || '—';
     const side = v => v > 0 ? '<b class="up">ගැනුම්කරුවන්</b>' : '<b class="dn">විකුණුම්කරුවන්</b>';
     const cur = S.fp.get(S.k.at(-1).t);
@@ -186,16 +209,16 @@ export function mountOrderFlow({ pair, tf }) {
     const bq = S.bids.reduce((s, x) => s + x[1], 0), aq = S.asks.reduce((s, x) => s + x[1], 0), bidPct = bq + aq ? bq / (bq + aq) * 100 : 50;
     const abs = a.marks.filter(m => m.text === 'ABS').at(-1);
     const p = S.plan;
-    const dir = Math.sign(delta) || 1, t = S.tk;
+    const dir = p?.d || a.trend || Math.sign(delta) || 1, t = S.tk;
     const checks = [['Trend', a.trend === dir], ['Delta', Math.sign(delta) === dir], ['Momentum', Math.sign(a.mom) === dir], ['VWAP', S.vwap && Math.sign(a.price - S.vwap) === dir], ['Order book', Math.sign(bidPct - 50) === dir]];
     const score = checks.filter(x => x[1]).length;
     $('of-stats').innerHTML = [['Side', p ? (p.d > 0 ? 'LONG' : 'SHORT') : 'WAIT'], ['එකඟතාව', `${score}/5 ${dir > 0 ? '▲' : '▼'}`], ['Funding', t.fundingRate !== undefined && t.fundingRate !== '' ? (+t.fundingRate * 100).toFixed(4) + '%' : '—'], ['Open interest', t.openInterestValue ? '$' + short(+t.openInterestValue) : '—']].map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
-    const bal = +$('of-bal').value, risk = bal * $('of-risk').value / 100;
-    $('of-size').textContent = p ? `SL වැදුණොත් පාඩුව $${risk.toFixed(2)} · size ${(risk / Math.abs(p.entry - p.sl)).toPrecision(3)} ${sym.replace('USDT', '')} (fees නැතුව)` : 'Setup එකක් නැති නිසා size ගණනය කරන්නේ නැහැ.';
+    const sz = sizing(+$('of-bal').value, +$('of-risk').value, p);
+    $('of-size').textContent = sz ? `SL වැදුණොත් පාඩුව $${sz.loss.toFixed(2)} · size ${sz.qty.toPrecision(3)} ${sym.replace('USDT', '')} (fees සහිතව)` : 'Setup එකක් නැති නිසා size ගණනය කරන්නේ නැහැ.';
     $('of-info').innerHTML = `
     <section><h3>Score එකට අහුවුණු දේ</h3><p>${checks.map(([n, ok]) => `${ok ? '✅' : '❌'} ${n}`).join(' · ')}</p></section>
     <section><h3>Trade tape</h3>${S.tape.map(x => `<p class="${x.side === 'Buy' ? 'up' : 'dn'}">${x.side} ${short(+x.qty)} @ ${+x.price}</p>`).join('') || '—'}<h3>Liquidations</h3>${S.liq.map(x => `<p class="${x.S === 'Buy' ? 'dn' : 'up'}">${x.S === 'Buy' ? 'Long' : 'Short'} $${short(x.v * x.p)} @ ${+x.p}</p>`).join('') || 'තාම නැහැ'}</section>
-    <section><h3>නිගමනය</h3>${p ? `<p><b class="${p.d > 0 ? 'up' : 'dn'}">${p.d > 0 ? 'LONG' : 'SHORT'} setup</b> · R:R 1:${p.rr.toFixed(1)}</p><p>Entry ${f(p.entry)} · SL ${f(p.sl)} · TP ${f(p.tp)}</p>` : '<p><b>බලා ඉන්න.</b> Structure, delta සහ momentum එකම පැත්තට නැහැ, නැත්නම් හොඳ SL තැනක් නැහැ.</p>'}<small>ස්වයංක්‍රීය අනුමානයක් පමණයි. මූල්‍ය උපදෙසක් නොවේ.</small></section>
+    <section><small>Entry / SL / TP ස්වයංක්‍රීය අනුමානයක් පමණයි. මූල්‍ය උපදෙසක් නොවේ.</small></section>
     <section><h3>විශ්ලේෂණ වාර්තාව</h3><ol>
       <li>දත්ත: candles ${S.k.length}, footprint candles ${S.fp.size}</li>
       <li>Support: ${list(a.sup)}<br>Resistance: ${list(a.res)}<br>POC ${f(a.profile.poc)} · VAH ${f(a.profile.vah)} · VAL ${f(a.profile.val)}</li>

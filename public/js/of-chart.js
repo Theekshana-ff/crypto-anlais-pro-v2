@@ -113,7 +113,7 @@ export function createChart(cv, S) {
     }
     {      // VWAP is always computed (the score uses it); drawn only when the layer is on
       let pv = 0, vv = 0, day = -1; c.strokeStyle = '#ff9f43'; c.beginPath();
-      S.k.slice(0, end).forEach((x, i) => { const d = S.ms < 86400e3 ? Math.floor(x.t / 86400e3) : 0, fresh = d !== day; if (fresh) { pv = vv = 0; day = d; } pv += (x.h + x.l + x.c) / 3 * x.v; vv += x.v; if (i >= start && vv) c[fresh || i === start ? 'moveTo' : 'lineTo'](X(i), Y(pv / vv)); S.vwap = pv / vv; });
+      S.k.slice(0, end).forEach((x, i) => { const d = S.ms < 86400e3 ? Math.floor(x.t / 86400e3) : 0, fresh = d !== day; if (fresh) { pv = vv = 0; day = d; } pv += (x.h + x.l + x.c) / 3 * x.v; vv += x.v; if (i >= start && vv) c[fresh || i === start ? 'moveTo' : 'lineTo'](X(i), Y(pv / vv)); if (!view.off) S.vwap = pv / vv; });
       if (on.vwap) c.stroke();
     }
     if (on.pd && S.pd) for (const [name, p] of [['PDH', S.pd.h], ['PDL', S.pd.l]]) { line(0, Y(p), pw, Y(p), '#7f93c9', [6, 4]); text(name, pw * 0.7, Y(p) - 3); }

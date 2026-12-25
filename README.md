@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.65.0
+# CryptoAnlais Pro v2.68.0
+
+## v2.68.0: Order Flow entry / SL / TP are locked
+
+- A setup is taken once, at a candle close. Entry, SL and TP then stay fixed (also after a reload) until SL, TP or 60 candles. Before, all three were recalculated from the live price every 2 seconds.
+- TP stops just short of the opposing level (or 2R); no trade when R:R is under 1.5, or when the stop is so tight that fees take a quarter or more of the risk.
+- New card under the chart: levels, R after fees, "too late to enter" warning, or the reason for WAIT.
+- Delta: candles with only part of their tape now use the estimate, and Binance back-fill is scaled to the candle's own volume.
+- Signal record, backtest and size calculator include fees. Records from before v2.68.0 have no entry price and are not counted.
+- Checked on BTC, ETH, SOL, XRP Binance futures candles, Aug-Nov 2026, average per trade after fees (candle-estimated delta, no slippage): 1H + 4H +0.08R (304 trades, standard error 0.08, so not proven profitable; before -0.20R), 15m -0.08R (before -0.50R), 5m (Oct only) -0.31R (before -1.01R).
 
 ## v2.67.0: 25 more Order Flow indicators (of-extra.js), presets, search, help, settings, confluence, per-indicator alerts, replay controls, panels, indicator test
 
