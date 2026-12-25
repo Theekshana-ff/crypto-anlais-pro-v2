@@ -23,6 +23,7 @@
 
 - `.github/workflows/telegram-signals.yml` runs `scripts/telegram-signals.mjs` about every 15 minutes on GitHub, so the site does not have to be open. Same rule and code as the trade card, only for the ten tested coins. Messages: new signal (Entry, SL, TP, size for $100), its TP / SL / time-out result, and a summary every Monday with the running record.
 - Setup: repository Settings, Secrets and variables, Actions, New repository secret: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Then Actions, Telegram signals, Run workflow: a status message must arrive.
+- If the GitHub schedule does not start: any outside timer can send `POST /repos/<owner>/<repo>/actions/workflows/telegram-signals.yml/dispatches` with `{"ref":"main","inputs":{"quiet":"true"}}` and a fine-grained token for this repository only (Actions: read and write).
 - Limits: GitHub can start a run late or skip one. A signal that can no longer be entered is not sent. GitHub pauses scheduled workflows in a public repository after 60 days without a commit (press Enable on the Actions page). Prices are Bybit perpetual, or Binance spot when Bybit refuses the server's country, so a signal can sometimes differ from the site.
 
 ## v2.71.0: one tested trade plan on every page, setup scanner
