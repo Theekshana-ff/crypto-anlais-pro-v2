@@ -3,7 +3,7 @@
 // The logs of a public repository are public: never print the token, the chat id or a request URL.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { advance, netR, replay, tooLate } from '../public/js/of-trade.js';
+import { advance, netR, replay, strongAt, tooLate } from '../public/js/of-trade.js';
 
 const MS = 4 * 3600e3, FEE = 0.0011;
 export const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'DOGE', 'ADA', 'LINK', 'AVAX', 'LTC'];
@@ -13,16 +13,20 @@ export const price = v => v >= 1000 ? v.toLocaleString('en-US', { maximumFractio
 const pct = (p, e) => `${p >= e ? '+' : ''}${((p / e - 1) * 100).toFixed(2)}%`;
 const r2 = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}R`;
 const side = d => d > 0 ? '🟢 LONG' : '🔴 SHORT';
-const record = s => s.stats.n ? `මෙතෙක් signals ${s.stats.n}: ✅ ${s.stats.win} · ❌ ${s.stats.loss} · ⏱ ${s.stats.time} · එකතුව ${r2(s.stats.net)}` : 'තාම ඉවර වුණු signals නැහැ.';
+const line = (name, x) => x.n ? `\n${name} ${x.n}: ✅ ${x.win} · ❌ ${x.loss} · ⏱ ${x.time} · ${r2(x.net)}` : '';
+const record = s => s.stats.n ? `මෙතෙක් signals ${s.stats.n}: ✅ ${s.stats.win} · ❌ ${s.stats.loss} · ⏱ ${s.stats.time} · එකතුව ${r2(s.stats.net)}${line('⭐ Strong', s.strong)}${line('⭐ නැති', s.weak)}` : 'තාම ඉවර වුණු signals නැහැ.';
 
-export const newState = () => ({ open: {}, seen: {}, stats: { n: 0, win: 0, loss: 0, time: 0, net: 0 }, week: '' });
+const zero = () => ({ n: 0, win: 0, loss: 0, time: 0, net: 0 });
+const count = (x, s) => ({ ...x, n: x.n + 1, [s.r]: x[s.r] + 1, net: x.net + s.net });
+export const newState = () => ({ open: {}, seen: {}, stats: zero(), strong: zero(), weak: zero(), week: '' });
 
 // k: 4H candles {t,o,h,l,c,v}, the last one still running
 export const usable = (k, now) => Array.isArray(k) && k.length >= 60 && now >= k.at(-1).t && now - k.at(-1).t < MS;
 
 export function entryText(coin, s, now, src, sameSide) {
   const lossPct = Math.abs(s.sl / s.entry - 1) + FEE;
-  return `${side(s.d)} ${coin}/USDT · 4H
+  return `${s.strong ? '⭐ STRONG ' : ''}${side(s.d)} ${coin}/USDT · 4H
+${s.strong ? 'Volume 2x ට වැඩියි + 4H trend එකත් මේ පැත්තට (පරණ test: win 56.6%, +0.10R)' : '⭐ නැහැ: volume හරි trend හරි මදි (පරණ test: win 52.4%, +0.01R)'}
 
 Entry: ${price(s.entry)} (දැන් ${price(now)})
 Stop Loss: ${price(s.sl)} (${pct(s.sl, s.entry)})
@@ -38,7 +42,7 @@ Data: ${src}. Site එකේ card එකත් බලන්න.`;
 
 export function resultText(coin, s, state) {
   const what = { win: '✅ TP වැදුණා', loss: '❌ SL වැදුණා', time: '⏱ දින 10ක් ගියා, close කරන්න' }[s.r];
-  return `${what} · ${coin}/USDT ${s.d > 0 ? 'LONG' : 'SHORT'}
+  return `${what}${s.strong ? ' ⭐' : ''} · ${coin}/USDT ${s.d > 0 ? 'LONG' : 'SHORT'}
 Entry ${price(s.entry)} → ${price(s.exit)} · ${r2(s.net)} (fees එක්ක)
 
 ${record(state)}`;
@@ -53,13 +57,15 @@ export async function step(state, coin, k, src, now, send) {
     const s = advance(cur, k, MS);
     if (!s.r) return true;
     if (s.r !== 'unknown') {
-      const st = state.stats, stats = { ...st, n: st.n + 1, [s.r]: st[s.r] + 1, net: st.net + s.net };
-      await send(resultText(coin, s, { stats }));
-      state.stats = stats;
+      const kind = s.strong === true ? 'strong' : s.strong === false ? 'weak' : null;      // trades announced before the ⭐ existed count only in the total
+      const next = { strong: state.strong, weak: state.weak, stats: count(state.stats, s) };
+      if (kind) next[kind] = count(state[kind], s);
+      await send(resultText(coin, s, next));
+      Object.assign(state, next);
     }
     delete state.open[coin];
   }
-  const s = replay(k, MS).open, last = k.at(-1);
+  const o = replay(k, MS).open, s = o && { ...o, strong: strongAt(k, o) }, last = k.at(-1);
   if (!s || tooLate(s, last, MS) || state.seen[coin] >= s.t) return true;
   const same = Object.values(state.open).filter(o => o.d === s.d).length;
   await send(entryText(coin, s, last.c, src, same));
@@ -68,7 +74,7 @@ export async function step(state, coin, k, src, now, send) {
 }
 
 export function statusText(state, ok, manual) {
-  const open = Object.entries(state.open).map(([c, s]) => `• ${c} ${s.d > 0 ? 'LONG' : 'SHORT'} · Entry ${price(s.entry)} · SL ${price(s.sl)} · TP ${price(s.tp)}`);
+  const open = Object.entries(state.open).map(([c, s]) => `• ${s.strong ? '⭐ ' : ''}${c} ${s.d > 0 ? 'LONG' : 'SHORT'} · Entry ${price(s.entry)} · SL ${price(s.sl)} · TP ${price(s.tp)}`);
   return `${manual ? '✅ Telegram signals වැඩ කරනවා' : '📊 සතියේ වාර්තාව'}
 Coins ${ok}/${COINS.length} data හරි · 4H
 

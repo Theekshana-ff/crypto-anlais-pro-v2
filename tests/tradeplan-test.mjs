@@ -49,5 +49,19 @@ assert.doesNotMatch(planCardHtml({ ...open, state: 'late' }, 'BTCUSDT'), /copy/,
 // scanner order: enter now, nearest breakout, running
 const w = (pair, hi) => ({ state: 'wait', pair, price: 100, hi, lo: 50 });
 assert.deepEqual(sortScan([{ ...open, state: 'late', pair: 'L' }, w('B', 110), w('A', 101), open]).map(x => x.pair), ['BTCUSDT', 'A', 'B', 'L']);
+// ⭐: more than 2x volume and the EMA50 / EMA200 trend on the same side
+const { strongAt } = await import('../public/js/of-trade.js');
+const trend = (n, step) => Array.from({ length: n }, (_, i) => { const c = 100 + i * step; return { t: t0 + i * MS, o: c, h: c + 1, l: c - 1, c, v: 10 }; });
+const jump = (n, step, d, v) => { const b = trend(n, step), c = b.at(-1).c, x = add(b, c, c + (d > 0 ? 14 : 0.1), c - (d < 0 ? 14 : 0.1), c + d * 13.8, v); return add(x, c + d * 13.8, c + d * 13.8 + 0.1, c + d * 13.8 - 0.1, c + d * 13.8); };
+const starOf = q => { const z = planState(q, at(q)); assert.equal(z.state, 'open'); return z.plan.strong; };
+assert.equal(starOf(jump(260, 0.05, 1, 60)), true, 'with the trend, big volume');
+assert.equal(starOf(jump(260, 0.05, -1, 60)), false, 'against the trend');
+assert.equal(starOf(jump(260, -0.05, -1, 60)), true, 'short in a downtrend');
+assert.equal(starOf(jump(260, 0.05, 1, 17)), false, 'volume between 1.5x and 2x');
+assert.equal(starOf(jump(150, 0.05, 1, 60)), false, 'too few candles for EMA200');
+assert.equal(strongAt(flat(80), { t: 1, d: 1 }), false);
+const S1 = { ...open, plan: { ...first, strong: true } };
+assert.match(planCardHtml(S1, 'BTCUSDT'), /⭐ STRONG[\s\S]*56\.6%/); assert.match(planCardHtml(open, 'BTCUSDT'), /⭐ නැහැ[\s\S]*52\.4%/); assert.doesNotMatch(planCardHtml(S1, 'PEPEUSDT'), /56\.6%/);
+assert.equal(sortScan([{ ...open, plan: { ...first, t: first.t + 1 } }, { ...S1, pair: 'STAR' }])[0].pair, 'STAR', 'strong first, even when older');
 for (const v of Object.values(METHOD_TEST)) assert.ok(v[2] < 0);
 console.log('tradeplan-test: OK');

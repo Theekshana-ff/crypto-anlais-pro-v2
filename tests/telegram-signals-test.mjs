@@ -37,5 +37,13 @@ const down = async () => { throw new Error('x'); };
 await assert.rejects(run(open, b, down)); assert(!b.open.BTC && !b.seen.BTC); await run(open, b); assert.equal(sent.length, 1);
 await assert.rejects(run(win, b, down)); assert(b.open.BTC && b.stats.n === 0); await run(win, b); assert.equal(b.stats.n, 1);
 
+// ⭐ and the rest keep separate records; a state file from before the ⭐ still works
+assert.equal(st.weak.win, 1); assert.equal(st.strong.n, 0);
+const up = Array.from({ length: 260 }, (_, i) => { const c = 100 + i * 0.05; return { t: t0 + i * MS, o: c, h: c + 1, l: c - 1, c, v: 10 }; }), c0 = up.at(-1).c;
+const so = add(add(up, c0, c0 + 14, c0, c0 + 13.8, 60), c0 + 13.8, c0 + 13.9, c0 + 13.7, c0 + 13.8);
+let g = newState(); sent = []; await run(so, g); assert.match(sent[0], /^⭐ STRONG 🟢 LONG/);
+await run(add(so, c0 + 13.8, g.open.BTC.tp + 1, c0 + 13.7, c0 + 14), g); assert.match(sent[1], /TP වැදුණා ⭐/); assert.match(sent[1], /⭐ Strong 1: ✅ 1/); assert.equal(g.weak.n, 0); assert.equal(g.stats.n, 1);
+const { stats, open: o1, seen } = b, old = { ...newState(), stats, open: o1, seen }; old.open = { BTC: { d: 1, entry: s.entry, sl: s.sl, tp: s.tp, rr: 1, t: s.t } };
+await run(win, old); assert.equal(old.stats.n, 2); assert.equal(old.strong.n + old.weak.n, 0, 'older trades only in the total');
 assert.match(statusText(newState(), 10, true), /10\/10/);
 console.log('telegram-signals-test: OK');

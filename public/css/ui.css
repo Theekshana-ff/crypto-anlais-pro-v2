@@ -167,3 +167,8 @@ body.dark .tf-btn.active { color: #fff; }
 body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; width: 40%; height: 3px; z-index: 200; background: #2563eb; animation: ui-load 1.1s ease-in-out infinite; }
 @keyframes ui-load { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 button:disabled { opacity: 0.6; }
+
+.tp-star, .tp-weak { margin: 8px 0; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid var(--border); }
+.tp-star { background: var(--amber-soft); border-color: var(--amber); color: var(--text); }
+.tp-weak { color: var(--text-sec); }
+.sc-star { margin-right: 6px; font-size: 16px; }

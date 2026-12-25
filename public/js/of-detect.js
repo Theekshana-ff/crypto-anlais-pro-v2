@@ -76,3 +76,11 @@ export function planSetup(k, atr) {
   const n = k.slice(-48);
   return { plan, volX, hi: Math.max(...n.map(y => y.h)), lo: Math.min(...n.map(y => y.l)) };
 }
+
+// ⭐ Strong: a breakout with more than 2x volume, in the direction of the 4H trend (EMA50 against EMA200).
+// k = closed candles up to and including the signal candle. Fewer than 200 candles: no trend to read, so not strong.
+export function isStrong(k, d) {
+  if (k.length < 200) return false;
+  const ema = n => { let e = k[0].c; for (const x of k) e += (x.c - e) * 2 / (n + 1); return e; };
+  return planSetup(k.slice(-50), 1).volX > 2 && (ema(50) - ema(200)) * d > 0;
+}

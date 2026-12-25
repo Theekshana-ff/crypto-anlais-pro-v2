@@ -1,4 +1,9 @@
-# CryptoAnlais Pro v2.72.1
+# CryptoAnlais Pro v2.73.0
+
+## v2.73.0: ⭐ Strong signals
+
+- A 4H setup gets a ⭐ when the breakout candle has more than 2x volume and EMA50 is on the same side of EMA200 as the trade. Shown on the trade card, first in the scanner, and in Telegram, which keeps separate records with and without ⭐.
+- Test, 10 coins, 2023 to Nov 2026, 0.15% cost, one trade per coin at a time: ⭐ 1144 trades, 56.6% win, +0.10R each; without ⭐ 1159 trades, 52.4%, +0.01R. The ⭐ was picked after looking at about 40 variants on the same data, so expect less from new trades. Not proven.
 
 ## v2.72.1: a losing AI plan says so at the top
 

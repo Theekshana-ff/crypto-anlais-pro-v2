@@ -1,5 +1,5 @@
 // Locked Order Flow trades. A setup is taken once, at a candle close; entry / SL / TP then never move until SL, TP or time-out.
-import { FEE_RT, planSetup } from './of-detect.js';
+import { FEE_RT, isStrong, planSetup } from './of-detect.js';
 
 export const MAX_BARS = 60;      // a trade that reached neither level by then is closed at market
 export const LATE_R = 0.25;      // price further than this from entry (in R) = too late to enter
@@ -49,6 +49,12 @@ export function replay(k, ms) {
   }
   const n = k.slice(-49, -1);
   return { open, last, hi: Math.max(...n.map(x => x.h)), lo: Math.min(...n.map(x => x.l)) };
+}
+
+// ⭐ or not, read from the candles before the trade opened
+export function strongAt(k, s) {
+  const i = k.findIndex(x => x.t === s.t);
+  return i > 0 && isStrong(k.slice(0, i), s.d);
 }
 
 // a trade the Order Flow page recorded, if it is still running on these candles
