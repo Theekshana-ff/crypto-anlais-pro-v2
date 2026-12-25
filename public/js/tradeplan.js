@@ -178,7 +178,7 @@ export function setupScanHtml() {
   };
   const open = by('open'), late = by('late'), wait = by('wait');
   return `<section class="setup-scan">
-    <div class="card-title-row"><div class="card-title">4H Entry setups</div><button type="button" class="tz-toggle-btn" data-action="run-setup-scan" ${loading ? 'disabled' : ''}>${loading ? 'Scan වෙනවා…' : '↻ Scan'}</button></div>
+    <div class="card-title-row"><div class="card-title">4H Entry setups</div><button type="button" class="tz-toggle-btn" data-route="results" style="margin-left:auto">📊 ප්‍රතිඵල</button><button type="button" class="tz-toggle-btn" data-action="run-setup-scan" ${loading ? 'disabled' : ''}>${loading ? 'Scan වෙනවා…' : '↻ Scan'}</button></div>
     ${!rows.length ? `<p class="stat-sub"${loading ? ' data-scan-done' : ''}>${loading ? `Coins ${done}/${total} බලනවා…` : 'Live data ගන්න බැරි වුණා. ↻ Scan ආයෙ ඔබන්න.'}</p>` : `
       ${loading ? `<p class="stat-sub" data-scan-done>Coins ${done}/${total} බලනවා…</p>` : ''}<p class="stat-sub">Coins ${rows.length}ක් බැලුවා · ${new Date(seen).toLocaleTimeString('en-GB')}</p>
       <h3 class="sc-h">දැන් enter වෙන්න පුළුවන් (${open.length})</h3>${open.length ? '<p class="stat-sub">⭐ = volume 2x ට වැඩියි + 4H trend එකත් ඒ පැත්තට. පරණ test: ⭐ win 56.6%, ⭐ නැති ඒවා 52.4%.</p>' : ''}

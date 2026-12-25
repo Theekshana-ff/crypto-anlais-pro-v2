@@ -2,6 +2,7 @@ import { killZoneList, kzLabel } from './datetime.js';
 import { onlineBadgeHtml } from './online.js';
 import { formatHeaderDateTime } from './datetime.js';
 import { setupScanHtml } from './tradeplan.js';
+import { scoreTest } from './indicators.js';
 import { acc, accIsOpen, bellBtnHtml, coinBarHtml, icon, pageHeaderHtml, starBtnHtml } from './ui.js';
 
 export { formatHeaderDateTime };
@@ -73,6 +74,7 @@ export const MENU_ITEMS = [
   { id: 'fibonacci', num: '10', title: 'Fibonacci', short: 'Retracement (Golden Pocket) & Extension', cat: 'Math Levels' },
   ...THEORY_METHODS,
   { id: 'scanner', num: '⚡', title: 'Market Scanner', short: 'Live Top Coins Scanner (RSI / Squeeze / Trend)', cat: 'Pro Tools' },
+  { id: 'results', num: '🏆', title: 'Signal Results', short: '4H signals වල ඇත්ත ප්‍රතිඵල (⭐ සහ ⭐ නැති)', cat: 'Pro Tools' },
   { id: 'backtest', num: '📊', title: 'Backtester', short: 'Zero-Look-Ahead Backtest & Walk-Forward', cat: 'Pro Tools' },
   { id: 'ai', num: '✨', title: 'AI Analyst', short: 'AI Analyst (explain, news summary, Q&A)', cat: 'AI' }
 ];
@@ -175,7 +177,9 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
 
   const v = confluence && !confluence.insufficientData ? confluence : null;
   const lean = !v ? '' : (v.badgeType === 'green' ? 'up' : (v.badgeType === 'red' && isLive && !isStale ? 'down' : 'flat'));
-  const leanWord = { up: ['Bullish', 'උඩට බර වැඩියි'], down: ['Bearish', 'පහළට බර වැඩියි'], flat: ['Neutral', 'පැහැදිලි දිශාවක් නැහැ'] }[lean];
+  const leanWord = { up: ['Bullish', 'දැන් indicators උඩ පැත්තට'], down: ['Bearish', 'දැන් indicators පහළ පැත්තට'], flat: ['Neutral', 'පැහැදිලි පැත්තක් නැහැ'] }[lean];
+  const agree = v ? v.pillars.filter(p => p.signal === (lean === 'up' ? 'Bullish' : 'Bearish')).length : 0;
+  const hit = v && lean !== 'flat' ? scoreTest(v.netScore, tf) : null;
 
   return `
     <header class="home-topbar">
@@ -213,9 +217,10 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
 
     ${v ? `
     <details class="verdict verdict-${lean}" data-acc="verdict"${accIsOpen('verdict') ? ' open' : ''}>
-      <summary><b>${leanWord[0]}</b><span>${leanWord[1]}</span><b>${lean === 'flat' ? '' : `${lean === 'up' ? v.bullishWeight : v.bearishWeight}%`}</b>${icon('down', 16)}
+      <summary><b>${leanWord[0]}</b><span>${leanWord[1]}</span><b>${lean === 'flat' ? '' : `${agree}/${v.pillars.length}`}</b>${icon('down', 16)}
         <span class="conf-bar"><i class="conf-seg-bull" style="width:${v.bullishWeight}%"></i><i class="conf-seg-neut" style="width:${v.neutralWeight}%"></i><i class="conf-seg-bear" style="width:${v.bearishWeight}%"></i></span>
       </summary>
+      ${hit ? `<p class="verdict-test"><b>මේකෙන් trade ගන්න එපා.</b> පරණ data වල (${hit.tf}, coins 10, 2023–2026) score එක මේ වගේ තිබුණු අවස්ථා ${hit.n.toLocaleString('en-US')}න් මිල මේ පැත්තට ගියේ <b>${hit.pct}%</b> විතරයි (candles 24කට පස්සේ).${hit.exact ? '' : ` ${escapeHtml(tf)} එක වෙනම මැනලා නැහැ.`} Entry එකට 4H card එක බලන්න.</p>` : ''}
       <div class="stat-sub">${escapeHtml(v.verdict)} (${v.netScore > 0 ? '+' : ''}${v.netScore}) · Bullish ${v.bullishWeight}% · Neutral ${v.neutralWeight}% · Bearish ${v.bearishWeight}%</div>
       <div class="kv-list" style="margin-top:6px;">
         ${v.pillars.map(p => {

@@ -67,6 +67,7 @@ export function buildAIContext({ pair, tf, price, isLive, confluence, intelligen
     price: Number.isFinite(price) ? price : null,
     dataIsLive: !!isLive,
     confluence: slim(confluence),
+    confluenceNote: 'Describes the chart now. Tested on 10 coins 2023-2026: price went the way of the score only 43-50% of the time, so never use it as a reason to enter.',
     intelligence: slim(intelligence)
   };
 }
@@ -155,7 +156,7 @@ function dataHtml(r) {
     if (d.fundingPct != null) bits.push(`funding ${d.fundingPct}%`);
     if (d.oiRead4h) bits.push(`${d.oiRead4h} (4h)`);
     if (d.accountsLongShortRatio != null) bits.push(`L/S ${d.accountsLongShortRatio}`);
-    if (bits.length) rows.push(`<div><b>Futures</b> ${bits.map((x) => escapeHtml(x)).join(' · ')}</div>`);
+    if (bits.length) rows.push(`<div><b>Futures</b>${d.source ? ` (${escapeHtml(String(d.source))})` : ''} ${bits.map((x) => escapeHtml(x)).join(' · ')}</div>`);
   } else rows.push('<div><b>Futures</b> data not reachable</div>');
   const ob = m.orderBook;
   if (ob && ob.imbalance1pct != null) rows.push(`<div><b>Order book</b> imbalance ${ob.imbalance1pct > 0 ? '+' : ''}${escapeHtml(String(ob.imbalance1pct))}% within 1%</div>`);

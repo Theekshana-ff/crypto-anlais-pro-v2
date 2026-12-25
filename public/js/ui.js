@@ -79,7 +79,7 @@ export function sparkSvg(closes) {
 }
 
 const NAV = [['home', 'Home', 'home'], ['chart', 'Chart', 'chart'], ['scanner', 'Scanner', 'scan'], ['theory-orderflow', 'Order Flow', 'flow'], ['menu', 'Menu', 'menu']];
-const tabOf = (route) => (['home', 'scanner', 'theory-orderflow'].includes(route) ? route : (['mtf', 'ai', 'backtest'].includes(route) ? 'menu' : 'chart'));
+const tabOf = (route) => (['home', 'scanner', 'theory-orderflow'].includes(route) ? route : (['mtf', 'ai', 'backtest', 'results'].includes(route) ? 'menu' : 'chart'));
 export function mountNav(el, onPick) {
   if (!el) return;
   el.innerHTML = NAV.map(([id, label, ic]) => `<button type="button" data-nav="${id}">${icon(ic)}<span>${label}</span></button>`).join('');

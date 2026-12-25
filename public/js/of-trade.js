@@ -37,14 +37,14 @@ export function openTrade(plan, k) {
 
 // The rule replayed over history, one trade at a time, exactly like the README test. k.at(-1) is the running candle.
 // open = trade still running now, last = the one before it, hi / lo = levels the running candle has to close beyond.
-export function replay(k, ms) {
+export function replay(k, ms, all = null) {
   let open = null, last = null, i = 50;
   while (i < k.length) {
     const w = k.slice(i - 50, i), p = planSetup(w, w.slice(-14).reduce((a, x) => a + x.h - x.l, 0) / 14).plan;
     if (!p) { i++; continue; }
     const s = advance({ d: p.d, entry: p.entry, sl: p.sl, tp: p.tp, rr: p.rr, t: k[i].t }, k.slice(i), ms);
     if (!s.r) { open = s; break; }
-    last = s;
+    last = s; all?.push(s);
     i = k.findIndex(x => x.t === s.end) + 1;
   }
   const n = k.slice(-49, -1);
@@ -55,6 +55,13 @@ export function replay(k, ms) {
 export function strongAt(k, s) {
   const i = k.findIndex(x => x.t === s.t);
   return i > 0 && isStrong(k.slice(0, i), s.d);
+}
+
+// Every trade of the rule on these candles, the running one last. The ⭐ is read from 299 candles, as on the card; earlier trades have none, so they are left out.
+export function history(k, ms) {
+  const all = [], { open } = replay(k, ms, all);
+  if (open) all.push(open);
+  return all.flatMap(s => { const i = k.findIndex(x => x.t === s.t); return i < 299 ? [] : [{ ...s, strong: isStrong(k.slice(i - 299, i), s.d) }]; });
 }
 
 // a trade the Order Flow page recorded, if it is still running on these candles

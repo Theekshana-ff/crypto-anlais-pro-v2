@@ -1,4 +1,11 @@
-# CryptoAnlais Pro v2.73.0
+# CryptoAnlais Pro v2.74.0
+
+## v2.74.0: measured analysis
+
+- Confluence score tested on 10 coins (2023 to Nov 2026, 1H and 4H, 47,000 moments, without the 15m / 5m confirmation): price went the way of the score 43 to 50% of the time, no better than a coin flip. The Home page now says so next to it, shows how many of the 6 parts agree instead of a percentage, and tells the AI not to use it as a reason to enter.
+- New page "Signal Results": the 4H signals of the last ~4 months, with and without ⭐, recomputed from live candles. Trades after 25 Dec 2026 are counted separately, they are the only fair test of the ⭐.
+- AI plan test: with the repository variable `SITE_URL` set (and the secret `SITE_AI_CODE` if the site has an access code), the Telegram job asks the site for one Day plan a day for BTC, ETH and SOL, follows it to TP1 or SL and adds the result to the weekly report.
+- Futures data: when Binance refuses the server, Bybit and then OKX are asked, for the AI plan too.
 
 ## v2.73.0: ⭐ Strong signals
 

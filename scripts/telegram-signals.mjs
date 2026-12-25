@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { advance, netR, replay, strongAt, tooLate } from '../public/js/of-trade.js';
+import { aiText, newAi, runAi } from './ai-check.mjs';
 
 const MS = 4 * 3600e3, FEE = 0.0011;
 export const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'DOGE', 'ADA', 'LINK', 'AVAX', 'LTC'];
@@ -18,7 +19,7 @@ const record = s => s.stats.n ? `මෙතෙක් signals ${s.stats.n}: ✅ ${
 
 const zero = () => ({ n: 0, win: 0, loss: 0, time: 0, net: 0 });
 const count = (x, s) => ({ ...x, n: x.n + 1, [s.r]: x[s.r] + 1, net: x.net + s.net });
-export const newState = () => ({ open: {}, seen: {}, stats: zero(), strong: zero(), weak: zero(), week: '' });
+export const newState = () => ({ open: {}, seen: {}, stats: zero(), strong: zero(), weak: zero(), week: '', ai: newAi() });
 
 // k: 4H candles {t,o,h,l,c,v}, the last one still running
 export const usable = (k, now) => Array.isArray(k) && k.length >= 60 && now >= k.at(-1).t && now - k.at(-1).t < MS;
@@ -81,7 +82,7 @@ Coins ${ok}/${COINS.length} data හරි · 4H
 ${open.length ? 'දැන් යන signals:\n' + open.join('\n') : 'දැන් signals නැහැ. Setup එකක් ආවම message එකක් එනවා.'}
 
 ${record(state)}
-${NOTE}`;
+${aiText(state.ai) ? `\n${aiText(state.ai)}\n` : ''}${NOTE}`;
 }
 
 async function json(url, opt = {}) {
@@ -127,6 +128,8 @@ async function main() {
       console.log(c, good ? data[i].src : `no usable data ${data[i].err || ''}`, state.open[c] ? 'open' : '-');
     } catch (e) { failed = true; console.log(c, e.message); }
   }
+  fs.writeFileSync(file, JSON.stringify(state));      // signals are safe before the slower AI part starts
+  if (process.env.SITE_URL) try { await runAi(state.ai, { site: process.env.SITE_URL.trim(), code: (process.env.SITE_AI_CODE || '').trim(), json }); } catch (_) { console.log('AI check failed'); }
   // Monday 02:00 UTC = 07:30 in Sri Lanka. It also shows that the service is still alive.
   const d = new Date(), week = d.toISOString().slice(0, 10);
   const weekly = d.getUTCDay() === 1 && d.getUTCHours() >= 2 && state.week !== week;

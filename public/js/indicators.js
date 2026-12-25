@@ -1480,6 +1480,18 @@ export function analyzeFibonacci(candles) {
   };
 }
 
+// What price did 24 candles after each score, in the direction of the score. Ten coins, 2023 to Nov 2026, 45,000+ moments, 15m / 5m confirmation not included.
+// [moments, % that moved that way]. A coin flip is 49 to 51%: the score describes the chart now, it does not predict.
+const SCORE_TEST = {
+  '1H': { up: [[8721, 46.8], [2829, 48.0]], down: [[9276, 47.1], [2665, 48.6]] },
+  '4H': { up: [[8756, 47.0], [2500, 43.4]], down: [[10161, 49.1], [2683, 49.9]] }
+};
+export function scoreTest(net, tf) {
+  if (Math.abs(net) < 20) return null;
+  const use = SCORE_TEST[tf] ? tf : tf === '1D' || tf === '1W' ? '4H' : '1H', [n, pct] = SCORE_TEST[use][net > 0 ? 'up' : 'down'][Math.abs(net) >= 45 ? 0 : 1];
+  return { tf: use, exact: use === tf, n, pct };
+}
+
 // =========================================================================
 // 12. WEIGHTED CONFLUENCE ENGINE (Non-Overlapping Pillars — Not Win Probability)
 // =========================================================================
@@ -1569,13 +1581,13 @@ export function analyzeConfluence(candles, mtfMap = {}, dataQuality = { isLive: 
     verdict = 'Data Quality Degraded';
     badgeType = 'red';
   } else if (netScore >= 45) {
-    verdict = 'Strong Bullish Confluence';
+    verdict = 'Mostly Bullish now';
     badgeType = 'green';
   } else if (netScore >= 20) {
     verdict = 'Bullish Bias';
     badgeType = 'green';
   } else if (netScore <= -45) {
-    verdict = 'Strong Bearish Confluence';
+    verdict = 'Mostly Bearish now';
     badgeType = 'red';
   } else if (netScore <= -20) {
     verdict = 'Bearish Bias';

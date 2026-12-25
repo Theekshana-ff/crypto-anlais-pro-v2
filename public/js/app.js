@@ -16,8 +16,9 @@ import {
 import { runMarketIntelligence } from './intelligence.js';
 import { createAIState, buildAIContext, renderAIPage, mountAI } from './ai.js';
 import { startOnlineCounter } from './online.js';
+import { bindResults, book, loadResults, renderResultsPage } from './results.js';
 import { METHOD_TEST, cachedPlan, mountPlan, runSetupScan, scan } from './tradeplan.js';
-import { mountNav, openSection, paintNav, setUiContext, sparkSvg } from './ui.js';
+import { mountNav, openSection, pageHeaderHtml, paintNav, setUiContext, sparkSvg } from './ui.js';
 import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash, tfMinutes as tfMinutesOf
@@ -225,7 +226,7 @@ function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (userIsTyping()) return;
-    if (state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
+    if (state.route === 'results' || state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
     loadAndRender(true);
   });
 }
@@ -473,6 +474,7 @@ async function scanCoin(c, tf) {
   };
 }
 const keepScroll = (fn) => { const y = window.scrollY; fn(); window.scrollTo({ top: y, behavior: 'instant' }); };
+const loadBook = () => loadResults(() => { if (state.route === 'results' && !userIsTyping()) keepScroll(renderCurrentView); });
 const scanSetups = () => runSetupScan(() => { if (state.route === 'scanner' && !userIsTyping()) keepScroll(renderCurrentView); });
 setInterval(() => { if (state.route === 'scanner' && !document.hidden && !scan.loading && Date.now() - scan.at > 180000) scanSetups(); }, 30000);
 
@@ -740,6 +742,10 @@ async function loadPage() {
     renderCurrentView();
     return;
   }
+  if (state.route === 'results') {
+    if (Date.now() - book.at > 600000) loadBook(); else renderCurrentView();
+    return;
+  }
   if (state.route === 'scanner') {
     if (!scan.loading && Date.now() - scan.at > 120000) scanSetups();
     if (state.scannerState.tf !== state.tf || (!state.scannerState.rows.length && !state.scannerState.loading)) {
@@ -907,7 +913,7 @@ function buildChartImageBlob(srcCanvas, title) {
 // every page except Order Flow (own live card) and the scanner gets the same tested trade card
 function renderCurrentView() {
   renderRoute();
-  if (state.route === 'theory-orderflow' || state.route === 'scanner' || (state.route === 'mtf' && appEl.querySelector('[data-tp-card]')?.dataset.tpCard === state.pair)) return;
+  if (state.route === 'theory-orderflow' || state.route === 'scanner' || state.route === 'results' || (state.route === 'mtf' && appEl.querySelector('[data-tp-card]')?.dataset.tpCard === state.pair)) return;
   mountPlan(appEl, state.pair, () => state.redrawTheory?.());
 }
 
@@ -922,7 +928,7 @@ function renderRoute() {
   if (state.route !== 'chart-analysis') destroyChartAnalysis();
   if (state.route !== 'theory-orderflow') destroyOrderFlow(true);
   if (state.route !== 'mtf') document.body.classList.remove('mtf-fs-lock');
-  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'mtf' || state.route === 'chart-analysis' || state.route === 'theory-orderflow');
+  appEl.classList.toggle('wide-mode', state.route === 'home' || state.route === 'scanner' || state.route === 'results' || state.route === 'mtf' || state.route === 'chart-analysis' || state.route === 'theory-orderflow');
 
   if (state.route === 'chart-analysis') {
     appEl.innerHTML = renderChartAnalysisPage({ coin, tf: state.caTf, ...meta });
@@ -1061,6 +1067,12 @@ function renderRoute() {
     return;
   }
 
+  if (state.route === 'results') {
+    appEl.innerHTML = renderResultsPage(pageHeaderHtml('Signal Results', 'LIVE'));
+    bindViewEvents();
+    bindResults(appEl);
+    return;
+  }
   if (state.route === 'scanner') {
     appEl.innerHTML = renderScannerPage({ tf: state.tf, scannerState: state.scannerState, ...meta });
     bindViewEvents();
@@ -1611,6 +1623,7 @@ function bindViewEvents() {
   }
 
   // Market Scanner actions
+  appEl.querySelectorAll('[data-action="results-reload"]').forEach(btn => btn.addEventListener('click', loadBook));
   appEl.querySelectorAll('[data-action="run-setup-scan"]').forEach(btn => btn.addEventListener('click', scanSetups));
   appEl.querySelectorAll('[data-setup-pick]').forEach(btn => btn.addEventListener('click', () => {
     state.pair = btn.dataset.setupPick;
@@ -1765,7 +1778,7 @@ async function init() {
     const tick = await loadAllTickers();
     if (tick.ok) checkOtherCoinAlerts();
     if (document.hidden || userIsTyping()) return;   // do not wipe what the user is typing
-    if (state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis' && state.route !== 'ai') await loadAndRender(true);
+    if (state.route !== 'results' && state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis' && state.route !== 'ai') await loadAndRender(true);
   }, 45000);
 }
 

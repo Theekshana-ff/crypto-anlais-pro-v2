@@ -1,4 +1,5 @@
 const globalLimits = require('../lib/global-limits');
+const futures = require('../lib/futures-data');
 // Binance Futures metrics proxy: Funding Rate, Open Interest, Long/Short Ratio
 async function fetchJson(url, timeoutMs = 4500) {
   const ctrl = new AbortController();
@@ -12,28 +13,15 @@ async function fetchJson(url, timeoutMs = 4500) {
   }
 }
 
-// Bybit v5 fallback (funding, mark price, open interest, long/short ratio) in the same shape as the Binance answer.
-async function bybitFutures(symbol) {
-  const base = 'https://api.bybit.com/v5/market';
-  const [tk, ls] = await Promise.allSettled([
-    fetchJson(`${base}/tickers?category=linear&symbol=${symbol}`),
-    fetchJson(`${base}/account-ratio?category=linear&symbol=${symbol}&period=1h&limit=1`)
-  ]);
-  const t = tk.status === 'fulfilled' && tk.value && tk.value.retCode === 0 && tk.value.result && Array.isArray(tk.value.result.list) ? tk.value.result.list[0] : null;
-  const r = ls.status === 'fulfilled' && ls.value && ls.value.retCode === 0 && ls.value.result && Array.isArray(ls.value.result.list) ? ls.value.result.list[0] : null;
-  if (!t && !r) return null;
+// Bybit, then OKX, in the same shape as the Binance answer.
+async function otherFutures(symbol) {
+  const f = await futures.other((u) => fetchJson(u).catch(() => null), symbol);
+  if (!f) return null;
   const num = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
-  const buy = r ? num(r.buyRatio) : null;
-  const sell = r ? num(r.sellRatio) : null;
+  const ratio = f.ls ? num(f.ls[0].longShortRatio) : null;
   return {
-    ok: true, symbol, source: 'bybit',
-    fundingRate: t ? num(t.fundingRate) : null,
-    markPrice: t ? num(t.markPrice) : null,
-    nextFundingTime: t ? num(t.nextFundingTime) : null,
-    openInterest: t ? num(t.openInterest) : null,
-    longShortRatio: buy != null && sell != null && sell > 0 ? buy / sell : null,
-    longAccount: buy,
-    shortAccount: sell
+    ok: true, symbol, source: f.source, fundingRate: num(f.prem.lastFundingRate), markPrice: num(f.prem.markPrice), nextFundingTime: null, openInterest: num(f.oiNow.openInterest),
+    longShortRatio: ratio, longAccount: ratio == null ? null : ratio / (1 + ratio), shortAccount: ratio == null ? null : 1 / (1 + ratio)
   };
 }
 
@@ -59,11 +47,11 @@ module.exports = async function handler(req, res) {
     const oData = oi.status === 'fulfilled' ? oi.value : null;
     const lData = ls.status === 'fulfilled' && Array.isArray(ls.value) && ls.value[0] ? ls.value[0] : null;
     if (!pData && !oData && !lData) {
-      // Binance futures is blocked from some server regions (HTTP 451 / 403), e.g. US data centres: use Bybit's linear perpetual instead.
-      const by = await bybitFutures(symbol);
+      // Binance futures is blocked from some server regions (HTTP 451 / 403), e.g. US data centres: use Bybit or OKX instead.
+      const by = await otherFutures(symbol);
       if (by) {
         res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
-        res.setHeader('X-Futures-Source', 'bybit');
+        res.setHeader('X-Futures-Source', by.source);
         return res.status(200).json(by);
       }
       return res.status(502).json({ ok: false, error: 'Futures metrics unavailable' });
