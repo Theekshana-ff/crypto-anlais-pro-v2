@@ -1,5 +1,6 @@
 // Order Flow page: Bybit USDT perpetual, live
-import { coinLogoHtml, escapeHtml } from './coins.js';
+import { formatPrice } from './coins.js';
+import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
 import { detect, planSetup, TRADE_TF } from './of-detect.js';
 import { createBook, isLate, netR, readiness, riskOf } from './of-trade.js';
 import { createChart, dp, short } from './of-chart.js';
@@ -18,21 +19,21 @@ const BASE = {'Delta': [], 'Profile': ['profile'], 'VWAP': ['vwap'], 'Tape': ['b
 const GROUPS = Object.entries(BASE).map(([g, keys]) => [g, [...keys, ...EXTRA.filter(e => e[2] === g).map(e => e[0])]]);
 let session = null, full = false, alertAt = null, alertPair = '';
 
+const ACTS = '<button data-act="out" aria-label="Zoom out">−</button><button data-act="in" aria-label="Zoom in">+</button><button data-act="live">⏩ Live</button><button data-act="alert">🔔 Alert</button><button data-act="shot">📷 Save</button>';
+const countOn = () => { const el = document.getElementById('of-on'); if (el) el.textContent = Object.values(on).filter(Boolean).length; };
+
 export function renderOrderFlowShell({ coin, ofTf }) {
-  return `<header class="page-header-card">
-    <div class="page-header-left"><button class="menu-btn menu-btn-inline" data-action="open-drawer" aria-label="Open menu">☰</button><div class="page-title">Order Flow</div></div>
-    <div class="page-header-right" id="of-clock"></div></header>
-  <div class="search-wrap" data-search-container="1"><div class="coin-bar-card">
-    <div class="coin-bar-left">${coinLogoHtml(coin.base)}<input class="coin-bar-input" data-coin-search="1" value="${escapeHtml(coin.base)}/USDT" autocomplete="off" spellcheck="false" aria-label="Search coin"></div>
-    <div class="coin-bar-right"><span class="live-price-val" id="of-price">…</span></div></div>
-    <div class="search-dropdown hidden" data-search-dropdown="1"></div></div>
+  return `${pageHeaderHtml('Order Flow', '', '<div class="page-header-right" id="of-clock"></div>')}
+  ${coinBarHtml(coin, 'id="of-price"', '…')}
   <div class="tf-row"><div class="tf-pills of-tf-pills">${OF_TFS.map(t => `<button class="tf-btn ${t === ofTf ? 'active' : ''}" data-of-tf="${t}">${t}</button>`).join('')}</div></div>
   <div class="ofx">
-    <div class="ofx-chart ${full ? 'full' : ''}"><div class="ofx-tools"><button data-act="full">⛶ Full</button><button data-act="out">−</button><button data-act="in">+</button><button data-act="live">⏩ Live</button><button data-act="alert">🔔 Alert</button><button data-act="shot">📷 Save</button><button data-act="ind" aria-expanded="false">☰ Indicators</button></div><div class="ofx-menu" id="of-menu" hidden><input id="of-search" placeholder="🔍 Search"><div>${['Scalp', 'Intraday', 'Clean'].map(p => `<button data-preset="${p}">⭐ ${p}</button>`).join('')}<button data-tool="mine">My set</button><button data-tool="keep">💾 Save set</button><button data-tool="off">All off</button></div><div><button data-tool="anchor">⚓ Anchor</button><button data-tool="land">⟳ Landscape</button><button data-tool="test">🧪 Test</button><span>Confluence <b id="of-conf">—</b></span></div><p id="of-out2"></p>${GROUPS.map(([g, keys]) => `<p>${g}</p><div>${keys.map(k => `<span class="ofx-item"><button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button><button data-help="${k}">ⓘ</button><button data-bell="${k}">🔔</button></span>`).join('')}</div>`).join('')}<p>Settings</p><div>${[['big', 'Big trade $ (0=auto)'], ['ratio', 'Imbalance x'], ['z', 'Spike σ'], ['size', 'Filter $'], ['pane', 'Panel උස']].map(([k, v]) => `<label>${v} <input type="number" data-cfg="${k}"></label>`).join('')}</div></div><div class="ofx-tip" id="of-tip" hidden></div><div class="ofx-status" id="of-status">Bybit වෙත සම්බන්ධ වෙමින්…</div><canvas id="of-cv"></canvas><canvas id="of-panes"></canvas><div class="ofx-rp" id="of-rp" hidden><button data-rp="pause">⏸</button><button data-rp="step">⏭</button><button data-rp="speed">1×</button></div></div>
+    <div class="ofx-chart ${full ? 'full' : ''}"><div class="ofx-tools"><button data-act="ind" aria-expanded="false">Indicators · <span id="of-on"></span></button><button data-act="full" aria-label="Full screen">⛶</button>${ACTS}</div><div class="ofx-menu" id="of-menu" hidden><div class="ofx-acts">${ACTS}</div><input id="of-search" placeholder="🔍 Search"><div>${['Scalp', 'Intraday', 'Clean'].map(p => `<button data-preset="${p}">⭐ ${p}</button>`).join('')}<button data-tool="mine">My set</button><button data-tool="keep">💾 Save set</button><button data-tool="off">All off</button></div><div><button data-tool="anchor">⚓ Anchor</button><button data-tool="land">⟳ Landscape</button><button data-tool="test">🧪 Test</button><span>Confluence <b id="of-conf">—</b></span></div><p id="of-out2"></p>${GROUPS.map(([g, keys]) => `<p>${g}</p><div>${keys.map(k => `<span class="ofx-item"><button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button><button data-help="${k}">ⓘ</button><button data-bell="${k}">🔔</button></span>`).join('')}</div>`).join('')}<p>Settings</p><div>${[['big', 'Big trade $ (0=auto)'], ['ratio', 'Imbalance x'], ['z', 'Spike σ'], ['size', 'Filter $'], ['pane', 'Panel උස']].map(([k, v]) => `<label>${v} <input type="number" data-cfg="${k}"></label>`).join('')}</div></div><div class="ofx-tip" id="of-tip" hidden></div><div class="ofx-status" id="of-status">Bybit වෙත සම්බන්ධ වෙමින්…</div><canvas id="of-cv"></canvas><canvas id="of-panes"></canvas><div class="ofx-rp" id="of-rp" hidden><button data-rp="pause">⏸</button><button data-rp="step">⏭</button><button data-rp="speed">1×</button></div></div>
     <div id="of-trade"></div>
-    <div class="ofx-groups">${GROUPS.map(([g, keys]) => `<details ${keys.some(k => on[k]) ? 'open' : ''}><summary>${g}</summary><div class="ofx-chips">${keys.map(k => `<button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button>`).join('')}</div></details>`).join('')}</div>
-    <div class="ofx-stats" id="of-stats"></div>${proShell()}<div id="of-adv"></div><div id="of-info"></div>
-    <section><h3>Risk calculator</h3><label>Balance $ <input id="of-bal" type="number" value="10" min="0"></label> <label>Risk % <input id="of-risk" type="number" value="0.25" step="0.05" min="0"></label><p id="of-size"></p></section></div>`;
+    <div class="ofx-stats" id="of-stats"></div>
+    <div class="acc-group">${acc('of-info', 'විශ්ලේෂණ වාර්තාව', 'Score · Tape · Order book', '<div id="of-info"></div>')}
+    ${acc('of-tools', 'Tools', 'Heatmap · Replay · Journal', proShell())}
+    ${acc('of-adv', 'Signals', 'Levels · Backtest · Alerts', '<div id="of-adv"></div>')}
+    ${acc('of-risk', 'Risk calculator', 'Position size', `<section><label>Balance $ <input id="of-bal" type="number" value="10" min="0"></label> <label>Risk % <input id="of-risk" type="number" value="0.25" step="0.05" min="0"></label><p id="of-size"></p></section>`)}</div></div>`;
 }
 
 export function destroyOrderFlow(leaving = false) {
@@ -71,14 +72,15 @@ export function mountOrderFlow({ pair, tf }) {
     ind: () => menu($('of-menu').hidden),
     full: () => { full = !full; menu(false); if (!full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); document.querySelector('.ofx-chart').classList.toggle('full', full); document.body.classList.toggle('of-full', full); setTimeout(chart.draw, 50); },
     in: () => chart.zoom(0.8), out: () => chart.zoom(1.25), live: () => { tip(); chart.live(); },
-    alert: () => { arming = true; tip('Alert එක ඕන price එක chart එකේ tap කරන්න'); },
+    alert: () => { menu(false); arming = true; tip('Alert එක ඕන price එක chart එකේ tap කරන්න'); },
     shot: () => { const a = document.createElement('a'); a.href = $('of-cv').toDataURL(); a.download = `${pair}-${tf}.png`; a.click(); },
   };
   document.querySelectorAll('[data-act]').forEach(b => b.onclick = acts[b.dataset.act]);
+  countOn();
   const onResize = () => setTimeout(chart.draw, 120);
   window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize); S.cleanup = () => { window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); document.body.classList.remove('of-full'); };
 
-  document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; document.querySelectorAll(`[data-layer="${b.dataset.layer}"]`).forEach(x => x.setAttribute('aria-pressed', on[b.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} chart.draw(); });
+  document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; document.querySelectorAll(`[data-layer="${b.dataset.layer}"]`).forEach(x => x.setAttribute('aria-pressed', on[b.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} countOn(); chart.draw(); });
 
   const api = async path => {
     const j = await (await fetch('https://api.bybit.com/v5/market/' + path)).json();
@@ -95,7 +97,7 @@ export function mountOrderFlow({ pair, tf }) {
   const ready = () => {
     if (!S.canTrade) return '';
     const r = readiness(S.book?.all || { n: 0, net: 0 });
-    return `<p><small>${r.ok ? `Paper record එක හොඳයි: trades ${r.n}, ${r.net.toFixed(1)}R. මේක ලාභ සහතිකයක් නොවේ.` : `<b>🧪 PAPER TRADE විතරයි.</b> Record: trades ${r.n}/${r.need} · ${r.net.toFixed(1)}R. මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ.`}</small></p>`;
+    return `<p><small>${r.ok ? `Paper record එක හොඳයි: trades ${r.n}, ${r.net.toFixed(1)}R. මේක ලාභ සහතිකයක් නොවේ.` : `<b>🧪 PAPER TRADE විතරයි.</b> Record: trades ${r.n}/${r.need} · ${r.net.toFixed(1)}R. මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ. Risk 0.25% කට වඩා දාන්න එපා.`}</small></p>`;
   };
   function tradeCard() {
     const s = S.plan, price = S.k.at(-1).c, last = S.book?.last, el = $('of-trade'); if (!el) return;
@@ -103,9 +105,9 @@ export function mountOrderFlow({ pair, tf }) {
     const was = last ? `<p>කලින් trade: ${last.d > 0 ? 'LONG' : 'SHORT'} ${fp_(last.entry)} → ${fp_(last.exit)} · ${{ win: '✅ TP', loss: '❌ SL', time: '⏱ කාලය ඉවරයි' }[last.r]} · ${last.net.toFixed(2)}R</p>` : '';
     if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. ${TRADE_TF} එක තෝරන්න.` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${was}${ready()}</section>`; return; }
     const now = (price - s.entry) * s.d / riskOf(s);
-    el.innerHTML = `<section class="ofx-trade"><h3><span class="${s.d > 0 ? 'up' : 'dn'}">${s.d > 0 ? '▲ LONG' : '▼ SHORT'}</span> · දැන් ${now >= 0 ? '+' : ''}${now.toFixed(2)}R</h3>
-      <div class="ofx-lv"><div><small>Entry</small><b>${fp_(s.entry)}</b><small>${tf} close</small></div><div><small>SL</small><b class="dn">${fp_(s.sl)}</b><small>${pct(s.sl)}</small></div><div><small>TP</small><b class="up">${fp_(s.tp)}</b><small>${pct(s.tp)}</small></div></div>
-      <p>R:R 1:${s.rr.toFixed(1)} · fees එක්ක: TP ${netR(s, s.tp).toFixed(2)}R / SL ${netR(s, s.sl).toFixed(2)}R</p>
+    el.innerHTML = `<section class="ofx-trade"><div class="ofx-th"><b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b><span>${tf} candle එක close වුණා</span><small>R:R 1:${s.rr.toFixed(1)}</small></div>
+      <div class="ofx-lv"><div><small>Entry</small><b>${fp_(s.entry)}</b></div><div><small>Stop Loss</small><b class="dn">${fp_(s.sl)}</b><small>${pct(s.sl)}</small></div><div><small>Take Profit</small><b class="up">${fp_(s.tp)}</b><small>${pct(s.tp)}</small></div></div>
+      <p>දැන් <b class="${now >= 0 ? 'up' : 'dn'}">${now >= 0 ? '+' : ''}${now.toFixed(2)}R</b> · fees එක්ක: TP ${netR(s, s.tp).toFixed(2)}R / SL ${netR(s, s.sl).toFixed(2)}R</p>
       <p>${isLate(s, price) ? '<b>⚠ දැන් අලුතෙන් enter වෙන්න එපා:</b> price එක entry එකෙන් ඈත් වෙලා.' : '✅ Price එක තාම entry එක ළඟ.'}</p>${was}${ready()}</section>`;
   }
   const zoneKey = 'of_zones_' + pair + '_' + tf;
@@ -238,7 +240,7 @@ export function mountOrderFlow({ pair, tf }) {
 
   const pro = mountPro(S, { pair, tf, api, sym: () => sym, chart });
   const adv = mountAdvanced(S, { pair, tf, notify, chart });
-  const apply = keys => { for (const k in on) on[k] = keys.includes(k); document.querySelectorAll('[data-layer]').forEach(x => x.setAttribute('aria-pressed', on[x.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} chart.draw(); };
+  const apply = keys => { for (const k in on) on[k] = keys.includes(k); document.querySelectorAll('[data-layer]').forEach(x => x.setAttribute('aria-pressed', on[x.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} countOn(); chart.draw(); };
   const extra = mountExtra(S, { api, sym: () => sym, pair, tf, notify, chart, apply });
   let tick = 0;
   S.timers.push(setInterval(() => {
@@ -246,7 +248,7 @@ export function mountOrderFlow({ pair, tf }) {
     if (!S.k.length) return;
     pro(); adv(); extra();
     const last = S.k.at(-1);
-    $('of-price').textContent = last.c.toFixed(dp(last.c));
+    $('of-price').textContent = formatPrice(last.c);
     if (alertAt && S.prev && (S.prev - alertAt) * (last.c - alertAt) <= 0) { navigator.vibrate?.(500); notify(`${pair} price alert ${alertAt}`); tip('🔔 Price එක ' + alertAt.toFixed(dp(alertAt)) + ' වෙත ආවා'); S.alert = alertAt = null; }
     S.prev = last.c;
     if (++tick % 4 === 1 && !S.replaying) info();

@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.69.0",
-  "description": "Crypto Analyzer PRO v2.69.0: full scan fixes",
+  "version": "2.70.0",
+  "description": "Crypto Analyzer PRO v2.70.0: new mobile design",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

@@ -272,8 +272,9 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low), data.swingLow) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high), data.swingHigh) * 1.004;
+  const minP = Math.min(...vis.map(c => c.low), data.swingLow), maxP = Math.max(...vis.map(c => c.high), data.swingHigh);
+  const room = (maxP - minP) * 0.09 || maxP * 0.004;
+  const lo = minP - room, hi = maxP + room;
   const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(4, Math.min(11, (plotW / vis.length) * 0.6));
@@ -284,7 +285,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
   drawDashedLine(ctx, pad.left, eqY, pad.left + plotW, eqY, '#cbd5e1', [3, 3], 1);
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 10px Inter, sans-serif';
-  ctx.fillText('EQ 50%', pad.left + 4, eqY - 4);
+  ctx.fillText('EQ 50%', pad.left + plotW - 42, eqY - 4);
 
   if (layers.ob) {
     if (data.bearishOB) {
@@ -294,7 +295,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       ctx.fillRect(pad.left, bTop, plotW, bBot - bTop);
       ctx.fillStyle = '#b91c1c';
       ctx.font = '600 10px Inter, sans-serif';
-      ctx.fillText(`Bearish OB · ${data.bearishOB.status}`, pad.left + 5, bTop + 10);
+      ctx.fillText(`Bearish OB · ${data.bearishOB.status}`, pad.left + 5, bTop - 4);
     }
     if (data.bullishOB) {
       const gTop = yFor(data.bullishOB.high);
@@ -303,7 +304,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       ctx.fillRect(pad.left, gTop, plotW, gBot - gTop);
       ctx.fillStyle = '#15803d';
       ctx.font = '600 10px Inter, sans-serif';
-      ctx.fillText(`Bullish OB · ${data.bullishOB.status}`, pad.left + plotW * 0.25, gTop + 10);
+      ctx.fillText(`Bullish OB · ${data.bullishOB.status}`, pad.left + plotW * 0.32, gBot + 11);
     }
   }
 
@@ -360,6 +361,13 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
   }
 
   const ly = yFor(data.price);
+  ctx.fillStyle = '#7b8494';
+  ctx.font = '500 10px Inter, sans-serif';
+  ctx.textAlign = 'left';
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.top + (plotH / 4) * i;
+    if (Math.abs(y - ly) > 14) ctx.fillText(formatPrice(hi - ((hi - lo) / 4) * i), pad.left + plotW + 6, y + 3);
+  }
   drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
 }
 

@@ -16,6 +16,7 @@ import {
 import { runMarketIntelligence } from './intelligence.js';
 import { createAIState, buildAIContext, renderAIPage, mountAI } from './ai.js';
 import { startOnlineCounter } from './online.js';
+import { mountNav, openSection, paintNav, setUiContext, sparkSvg } from './ui.js';
 import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash, tfMinutes as tfMinutesOf
@@ -66,7 +67,7 @@ const state = {
   tf: MAIN_TFS.includes(lsGet('ca_tf')) ? lsGet('ca_tf') : '4H',
   caTf: CA_TIMEFRAMES.includes(lsGet('ca_ca_tf')) ? lsGet('ca_ca_tf') : '1H',
   ofTf: OF_TFS.includes(lsGet('ca_of_tf')) ? lsGet('ca_of_tf') : '5m',
-  topMode: (['hot', 'gainers', 'losers', 'volume'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
+  topMode: (['hot', 'gainers', 'losers', 'volume', 'watch'].includes(lsGet('ca_topmode')) ? lsGet('ca_topmode') : 'hot'),
   kzTz: lsGet('ca_kztz') || 'SLST',
   watchlist: savedList('ca_watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], p => PAIR_RE.test(String(p))),
   alerts: savedList('ca_alerts', [], a => a && PAIR_RE.test(String(a.pair)) && a.target > 0),
@@ -251,6 +252,41 @@ function openDrawer() {
   backdropEl.classList.remove('hidden');
 }
 
+// Bell: the price alert box lives on Home
+function showAlertSection() {
+  const el = document.getElementById('acc-alerts');
+  if (!el) return;
+  el.open = true;
+  el.scrollIntoView({ block: 'center' });
+}
+function openAlerts() {
+  openSection('alerts');
+  if (state.route === 'home') { showAlertSection(); return; }
+  state.showAlerts = true;
+  navigate('home');
+}
+
+// Small 24h lines in the Home coin list: real 1H closes, kept 10 minutes
+const sparkCache = new Map();
+async function paintSparks() {
+  const pairs = [...new Set([...appEl.querySelectorAll('[data-spark]')].map(el => el.dataset.spark))];
+  const paint = (pair) => {
+    const svg = sparkSvg(sparkCache.get(pair)?.closes);
+    if (svg && state.route === 'home') appEl.querySelectorAll(`[data-spark="${pair}"]`).forEach(el => { el.innerHTML = svg; });
+  };
+  pairs.forEach(paint);
+  const todo = pairs.filter(p => !(sparkCache.get(p)?.until > Date.now()));
+  todo.forEach(p => sparkCache.set(p, { closes: sparkCache.get(p)?.closes, until: Date.now() + 60000 }));
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let p = todo.shift(); p; p = todo.shift()) {
+      try {
+        const r = await fetchCandles(p, '1H', 25);
+        if (r.isLive && !r.isStale) { sparkCache.set(p, { closes: r.candles.slice(-25).map(c => c.close), until: Date.now() + 600000 }); paint(p); }
+      } catch (_) { /* the row simply has no line */ }
+    }
+  }));
+}
+
 function closeDrawer() {
   drawerEl.classList.remove('open');
   backdropEl.classList.add('hidden');
@@ -273,6 +309,13 @@ if (themeToggleBtn) {
     if (state.candles.length) renderCurrentView();
   });
 }
+
+const navEl = document.getElementById('bottom-nav');
+mountNav(navEl, (id) => {
+  if (id === 'menu') { openDrawer(); return; }
+  closeDrawer();
+  navigate(id === 'chart' ? 'chart-analysis' : id);
+});
 
 function renderDrawer() {
   const coin = getCoinByPair(state.pair);
@@ -831,6 +874,8 @@ function renderCurrentView() {
   const candles = state.candles;
   const meta = { isLive: state.isLive, isStale: state.isStale, dataSource: state.dataSource };
 
+  setUiContext({ pair: state.pair, starred: state.watchlist.includes(state.pair) });
+  paintNav(navEl, state.route);
   if (state.route !== 'chart-analysis') destroyChartAnalysis();
   if (state.route !== 'theory-orderflow') destroyOrderFlow(true);
   if (state.route !== 'mtf') document.body.classList.remove('mtf-fs-lock');
@@ -1094,6 +1139,10 @@ function renderCurrentView() {
 
   appEl.innerHTML = html;
   bindViewEvents();
+  if (state.route === 'home') {
+    paintSparks();
+    if (state.showAlerts) { state.showAlerts = false; showAlertSection(); }
+  }
   if (state.route === 'smc') bindRiskCalculator();
 
   const canvas = document.getElementById('main-chart');
@@ -1125,11 +1174,13 @@ function ensurePageView() {
 
 function bindViewEvents() {
   appEl.querySelectorAll('[data-action="open-drawer"]').forEach(btn => btn.addEventListener('click', openDrawer));
+  appEl.querySelectorAll('[data-action="open-alerts"]').forEach(btn => btn.addEventListener('click', openAlerts));
+  appEl.querySelectorAll('[data-action="focus-search"]').forEach(btn => btn.addEventListener('click', () => appEl.querySelector('[data-coin-search="1"]')?.focus()));
   appEl.querySelectorAll('[data-route]').forEach(btn => btn.addEventListener('click', () => navigate(btn.dataset.route)));
   appEl.querySelectorAll('[data-select-coin]').forEach(btn => btn.addEventListener('click', () => selectCoin(btn.dataset.selectCoin)));
   appEl.querySelectorAll('[data-top-mode]').forEach(btn => btn.addEventListener('click', () => {
     const m = btn.dataset.topMode;
-    if (!TOP_MODES.some(x => x.id === m) || m === state.topMode) return;
+    if (!(m === 'watch' || TOP_MODES.some(x => x.id === m)) || m === state.topMode) return;
     state.topMode = m;
     try { lsSet('ca_topmode', m); } catch (_) {}
     renderCurrentView();
@@ -1397,7 +1448,8 @@ function bindViewEvents() {
       if (state.watchlist.includes(p)) state.watchlist = state.watchlist.filter(x => x !== p);
       else state.watchlist = [p, ...state.watchlist].slice(0, 15);
       lsSet('ca_watchlist', JSON.stringify(state.watchlist));
-      renderCurrentView();
+      btn.classList.toggle('starred', state.watchlist.includes(p));
+      if (state.route === 'home') keepScroll(renderCurrentView);
     });
   });
 

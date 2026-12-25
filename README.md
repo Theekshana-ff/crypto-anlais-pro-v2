@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.69.0
+# CryptoAnlais Pro v2.70.0
+
+## v2.70.0: new mobile design (appearance only, no signal or calculation changed)
+
+- Bottom navigation on phones: Home, Chart, Scanner, Order Flow, Menu.
+- One header, coin / price row and timeframe control on every page. The bell opens price alerts, the star adds the coin to the watchlist.
+- Home: chart edge to edge, one-line market verdict, coin list with a real 24h line and a Watchlist tab. The other sections fold out.
+- SMC / ICT: the status and its reason come first, then the five timeframes; details fold out.
+- Order Flow: indicators moved behind one button, ENTRY / SL / TP labels stand beside the price axis, trade card directly under the chart. The chart now follows the Light / Dark theme.
 
 ## v2.69.0: full project scan, faults fixed
 

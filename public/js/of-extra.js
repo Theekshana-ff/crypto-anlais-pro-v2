@@ -1,5 +1,5 @@
 // Order Flow extras: 25 indicators, menu tools, indicator panes
-import { dp, short } from './of-chart.js';
+import { chartTheme, dp, short } from './of-chart.js';
 
 // key, name, group, help
 // Help for the base layers (the ones defined in orderflow.js)
@@ -114,7 +114,7 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
     const hist = (pr, x0, wd, col) => { const m = Math.max(...pr.bins) || 1; c.fillStyle = col; pr.bins.forEach((v, j) => c.fillRect(x0, Y(pr.min + (j + 1) * pr.step), v / m * wd, Math.max(1, Y(pr.min + j * pr.step) - Y(pr.min + (j + 1) * pr.step) - 1))); };
     if (on.vrp) hist(profile(vis.map(r => r.x)), 0, pw * .25, '#4d8dff40');
     if (on.sprof) { let a = 0; for (let j = 1; j <= vis.length; j++) if (j === vis.length || ses(vis[j].x.t) !== ses(vis[a].x.t)) { if (j - a > 2) hist(profile(vis.slice(a, j).map(r => r.x), 20), X(start + a), (j - a) * bw * .7, '#c58bff33'); a = j; } }
-    if (on.hvn) { const p = profile(vis.map(r => r.x)); p.bins.forEach((v, j, a) => { if (j < 1 || j > a.length - 2) return; const t = v > a[j - 1] && v >= a[j + 1] ? 'HVN' : v < a[j - 1] && v <= a[j + 1] ? 'LVN' : ''; if (!t) return; const y = Y(p.min + (j + .5) * p.step); c.fillStyle = t === 'HVN' ? Y_ : '#9aa7bd'; c.fillRect(pw - 40, y, 12, 1); c.fillText(t, pw - 26, y + 3); }); }
+    if (on.hvn) { const p = profile(vis.map(r => r.x)); p.bins.forEach((v, j, a) => { if (j < 1 || j > a.length - 2) return; const t = v > a[j - 1] && v >= a[j + 1] ? 'HVN' : v < a[j - 1] && v <= a[j + 1] ? 'LVN' : ''; if (!t) return; const y = Y(p.min + (j + .5) * p.step); c.fillStyle = t === 'HVN' ? Y_ : chartTheme().dim; c.fillRect(pw - 40, y, 12, 1); c.fillText(t, pw - 26, y + 3); }); }
     if (on.dpoc) { path(r => r.va.poc, Y_); path(r => r.va.vah, '#7f93c9', [3, 3]); path(r => r.va.val, '#7f93c9', [3, 3]); }
     if (on.vwapb) { path(r => r.vw, '#ff9f43'); for (const n of [1, 2, 3]) for (const s of [1, -1]) path(r => r.vw + s * n * r.sd, '#ff9f43' + ['99', '66', '44'][n - 1]); }
     if (on.avwap) path(r => r.av, '#7fd4ff');
@@ -127,9 +127,9 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
       if (on.sweep) for (const s of r.e?.sweeps || []) { c.fillStyle = s.d > 0 ? G : R; c.fillText(s.d > 0 ? '⇈' : '⇊', X(i) - 4, Y(s.p)); }
       if (on.tfilter) for (const q of r.e?.prints || []) dot(i, q.p, (q.d > 0 ? G : R) + 'aa', 3);
     });
-    if (on.spread && S.bids.length && S.asks.length) { const b = +S.bids[0][0], a = +S.asks[0][0], bps = (a - b) / a * 1e4, usd = S.bids.slice(0, 10).concat(S.asks.slice(0, 10)).reduce((s, r) => s + r[0] * r[1], 0); c.fillStyle = bps > 3 || usd < S.bigMin * 2 ? R : '#9aa7bd'; c.fillText(`Spread ${bps.toFixed(2)}bp · top10 $${short(usd)}`, 4, 28); }
+    if (on.spread && S.bids.length && S.asks.length) { const b = +S.bids[0][0], a = +S.asks[0][0], bps = (a - b) / a * 1e4, usd = S.bids.slice(0, 10).concat(S.asks.slice(0, 10)).reduce((s, r) => s + r[0] * r[1], 0); c.fillStyle = bps > 3 || usd < S.bigMin * 2 ? R : chartTheme().dim; c.fillText(`Spread ${bps.toFixed(2)}bp · top10 $${short(usd)}`, 4, 28); }
     const votes = Object.keys(VOTE).filter(key => on[key]).map(key => VOTE[key](rows.at(-1))), up = votes.filter(v => v > 0).length, dn = votes.filter(v => v < 0).length;
-    if (votes.length) { c.fillStyle = up > dn ? G : dn > up ? R : '#9aa7bd'; c.fillText(`Confluence ▲${up} ▼${dn} / ${votes.length}`, 4, ph - 14); const el = $('of-conf'); if (el) el.textContent = `▲${up} ▼${dn}`; }
+    if (votes.length) { c.fillStyle = up > dn ? G : dn > up ? R : chartTheme().dim; c.fillText(`Confluence ▲${up} ▼${dn} / ${votes.length}`, 4, ph - 14); const el = $('of-conf'); if (el) el.textContent = `▲${up} ▼${dn}`; }
     panes(vis, pw, bw);
   };
 
@@ -157,8 +157,8 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
       else if (key === 'oid') val = bars(a => a.oid);
       else if (key === 'rvol') val = bars(a => a.rv);
       else if (key === 'curve') { const side = (rows, col, x0, dir) => { let s = 0; const v = rows.slice(0, 100).map(q => s += q[1]); return { v, col, x0, dir }; }; const sides = [side(S.bids, G, pw / 2, -1), side(S.asks, R, pw / 2, 1)], m = Math.max(1e-9, ...sides.map(s => s.v.at(-1) || 0)); for (const s of sides) { c.strokeStyle = s.col; c.beginPath(); c.moveTo(s.x0, top + H - 3); s.v.forEach((a, j) => c.lineTo(s.x0 + s.dir * (j + 1) / s.v.length * pw / 2, top + H - 3 - a / m * (H - 16))); c.stroke(); } }
-      c.fillStyle = '#9aa7bd'; c.fillText(`${name}${val == null ? (key === 'curve' ? '' : ' · data එකතු වෙමින්') : ' ' + short(val)}`, 3, top + 10);
-      c.fillStyle = '#2a3342'; c.fillRect(0, top, W, 1);
+      c.fillStyle = chartTheme().dim; c.fillText(`${name}${val == null ? (key === 'curve' ? '' : ' · data එකතු වෙමින්') : ' ' + short(val)}`, 3, top + 10);
+      c.fillStyle = chartTheme().grid; c.fillRect(0, top, W, 1);
     });
   }
 

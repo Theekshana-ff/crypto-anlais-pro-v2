@@ -1,6 +1,7 @@
 import { killZoneList, kzLabel } from './datetime.js';
 import { onlineBadgeHtml } from './online.js';
 import { formatHeaderDateTime } from './datetime.js';
+import { acc, accIsOpen, bellBtnHtml, coinBarHtml, icon, pageHeaderHtml, starBtnHtml } from './ui.js';
 
 export { formatHeaderDateTime };
 import { eventWarning } from './events.js';
@@ -90,45 +91,8 @@ function renderDataStatusBanner(isLive, isStale) {
   return '';
 }
 
-function renderAnalysisHeader(title, rightText) {
-  return `
-    <header class="page-header-card">
-      <div class="page-header-left">
-        <button class="menu-btn menu-btn-inline" data-action="open-drawer" aria-label="Open menu">${HAMBURGER_SVG}</button>
-        <div class="page-title">${escapeHtml(title)}</div>
-      </div>
-      <div class="topbar-right">${onlineBadgeHtml()}<div class="page-header-right" data-live-clock="${rightText === 'LIVE' ? '1' : '0'}">${rightText === 'LIVE' ? formatHeaderDateTime() : escapeHtml(rightText)}</div></div>
-    </header>
-  `;
-}
-
-function renderCoinSearchBar(coin) {
-  const chgCls = coin.change >= 0 ? 'up' : 'down';
-  return `
-    <div class="search-wrap" data-search-container="1">
-      <div class="coin-bar-card">
-        <div class="coin-bar-left">
-          ${SEARCH_SVG}
-          ${coinLogoHtml(coin.base)}
-          <input
-            type="text"
-            class="coin-bar-input"
-            data-coin-search="1"
-            value="${escapeHtml(coin.base)}/USDT"
-            placeholder="Search coin (BTC, ETH, SOL...)"
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </div>
-        <div class="coin-bar-right">
-          <span class="live-price-val" data-live-price="1">${formatPrice(coin.price)}</span>
-          <span class="live-pct-val ${chgCls}" data-live-pct="1">${formatPct(coin.change)}</span>
-        </div>
-      </div>
-      <div class="search-dropdown hidden" data-search-dropdown="1"></div>
-    </div>
-  `;
-}
+const renderAnalysisHeader = pageHeaderHtml;
+const renderCoinSearchBar = coinBarHtml;
 
 function renderTimeframes(activeTf, showLayersBtn = false) {
   const tfs = ['5m', '15m', '1H', '4H', '1D'];
@@ -171,9 +135,10 @@ function pageFooter(isLive, isStale = false) {
 // HOME PAGE (Preserved Design & Navigation)
 // =========================================================================
 export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, confluence, intelligence, watchlist = [], alerts = [], wsConnected = false, topMode = 'hot' }) {
-  const topCoins = getTopCoins(topMode, 12);
+  const topCoins = topMode === 'watch'
+    ? watchlist.map(p => coinCatalog.find(c => c.pair === p) || { pair: p, base: p.replace(/USDT$/, ''), price: 0, change: 0 })
+    : getTopCoins(topMode, 12);
   const topIsLive = hasLiveTickers();
-  const chgCls = coin.change >= 0 ? 'up' : 'down';
   const high24 = coin.high24h || Math.max(...candles.slice(-24).map(c => c.high));
   const low24 = coin.low24h || Math.min(...candles.slice(-24).map(c => c.low));
 
@@ -207,166 +172,77 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
     `;
   }
 
+  const v = confluence && !confluence.insufficientData ? confluence : null;
+  const lean = !v ? '' : (v.badgeType === 'green' ? 'up' : (v.badgeType === 'red' && isLive && !isStale ? 'down' : 'flat'));
+  const leanWord = { up: ['Bullish', 'උඩට බර වැඩියි'], down: ['Bearish', 'පහළට බර වැඩියි'], flat: ['Neutral', 'පැහැදිලි දිශාවක් නැහැ'] }[lean];
+
   return `
     <header class="home-topbar">
-      <button class="site-brand-btn" data-route="home">
-        <span class="brand-dot"></span>
-        <span class="site-name-text">${SITE_NAME}</span>
-      </button>
-
-      <div class="search-wrap" data-search-container="1">
-        <div class="home-search-input-box">
-          ${SEARCH_SVG}
-          <input
-            type="text"
-            class="search-input"
-            data-coin-search="1"
-            placeholder="Coin search (BTC, SOL...)"
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </div>
-        <div class="search-dropdown hidden" data-search-dropdown="1"></div>
-      </div>
-
+      <button class="menu-btn menu-btn-inline only-d" data-action="open-drawer" aria-label="Open analysis menu">${HAMBURGER_SVG}</button>
+      <button class="site-brand-btn" data-route="home"><span class="site-name-text">${SITE_NAME}</span></button>
       <div class="topbar-right">
-        ${onlineBadgeHtml()}
-        <div class="datetime-pill" data-live-clock="1">${formatHeaderDateTime()}</div>
+        <span class="only-d ui-meta">${onlineBadgeHtml()}<span class="datetime-pill" data-live-clock="1">${formatHeaderDateTime()}</span></span>
+        <button type="button" class="ui-ic" data-action="focus-search" aria-label="Search coin">${icon('scan')}</button>
+        ${starBtnHtml()}${bellBtnHtml()}
       </div>
     </header>
 
     ${renderDataStatusBanner(isLive, isStale)}
-
-    <div class="home-subbar">
-      <button class="menu-btn" data-action="open-drawer" aria-label="Open analysis menu">${HAMBURGER_SVG}</button>
-      <div class="top-coins-strip" aria-label="Top coins today">
-        ${topCoins.map(c => `
-          <button class="top-coin-chip ${c.pair === coin.pair ? 'active' : ''}" data-select-coin="${escapeHtml(c.pair)}">
-            ${coinLogoHtml(c.base, 'coin-logo-sm')}
-            <span class="top-coin-sym">${escapeHtml(c.base)}</span>
-            <span class="top-coin-price">${formatPrice(c.price)}</span>
-            <span class="top-coin-chg ${c.change >= 0 ? 'up' : 'down'}">${formatPct(c.change)}</span>
-          </button>
-        `).join('')}
-      </div>
-    </div>
-    <div class="top-mode-row">
-      <div class="top-mode-tabs" role="tablist" aria-label="Top coins ranking">
-        ${TOP_MODES.map(m => `<button class="top-mode-tab ${m.id === topMode ? 'active' : ''}" role="tab" data-top-mode="${m.id}">${m.label}</button>`).join('')}
-      </div>
-      <span class="top-mode-note">${topIsLive ? 'Live 24h · ≥ $20M volume' : 'Sample list (live tickers loading…)'}</span>
-    </div>
-    <div class="mtf-open-row">
-      <button type="button" class="mtf-open-btn" data-mtf-open="${escapeHtml(coin.pair)}|${escapeHtml(tf)}">🧭 ${escapeHtml(coin.base)} · Multi-Timeframe Bias <span class="mtf-open-tf">${escapeHtml(String(tf).toUpperCase())} included</span></button>
-    </div>
-
-    ${watchlist.length ? `
-    <section class="card card-compact">
-      <div class="card-title-row" style="margin-bottom:6px;">
-        <div class="card-title" style="font-size:13.5px;">★ My Watchlist</div>
-        <span class="badge badge-amber">${watchlist.length} Saved</span>
-      </div>
-      <div class="top-coins-strip">
-        ${watchlist.map(p => {
-          const wc = coinCatalog.find(c => c.pair === p) || { pair: p, base: p.replace(/USDT$/, ''), price: 0, change: 0 };
-          return `
-            <button class="top-coin-chip ${wc.pair === coin.pair ? 'active' : ''}" data-select-coin="${escapeHtml(wc.pair)}">
-              ${coinLogoHtml(wc.base, 'coin-logo-sm')}
-              <span class="top-coin-sym">${escapeHtml(wc.base)}</span>
-              <span class="top-coin-price">${formatPrice(wc.price)}</span>
-              <span class="top-coin-chg ${wc.change >= 0 ? 'up' : 'down'}">${formatPct(wc.change)}</span>
-            </button>
-          `;
-        }).join('')}
-      </div>
-    </section>
-    ` : ''}
+    ${renderCoinSearchBar(coin)}
+    ${renderTimeframes(tf, false)}
 
     <section class="chart-card">
-      <div class="card-title-row" style="margin-bottom:8px;">
-        <div style="display:flex;align-items:center;gap:9px;">
-          ${coinLogoHtml(coin.base, 'coin-logo-lg')}
-          <div>
-            <div style="font-size:16px;font-weight:800;line-height:1.15;display:flex;align-items:center;gap:6px;">
-              <span>${escapeHtml(coin.base)}/USDT</span>
-              <button class="star-btn ${watchlist.includes(coin.pair) ? 'starred' : ''}" data-toggle-star="${escapeHtml(coin.pair)}" title="Add to Watchlist">${watchlist.includes(coin.pair) ? '★' : '☆'}</button>
-            </div>
-            <div style="font-size:11.5px;color:var(--text-muted);">${wsConnected ? '<span class="ws-dot"></span>Live WS · ' : ''}${escapeHtml(coin.name)}</div>
-          </div>
-        </div>
-        <div style="text-align:right;">
-          <div class="live-price-val" style="font-size:18px;" data-live-price="1" data-prefix="$">$${formatPrice(coin.price)}</div>
-          <div class="live-pct-val ${chgCls}" data-live-pct="1" data-suffix=" (24h)">${formatPct(coin.change)} (24h)</div>
-        </div>
-      </div>
-
-      ${renderTimeframes(tf, false)}
-
-      <div class="chart-toolbar">
-        <span style="font-size:11px;color:var(--text-muted);">Chart Zoom &amp; Pan</span>
-        <div class="zoom-btns">
-          <button type="button" class="zoom-btn" data-chart-pan="left" title="Pan Older">◀</button>
-          <button type="button" class="zoom-btn" data-chart-zoom="in" title="Zoom In">+</button>
-          <button type="button" class="zoom-btn" data-chart-zoom="out" title="Zoom Out">−</button>
-          <button type="button" class="zoom-btn" data-chart-pan="right" title="Pan Newer">▶</button>
-          <button type="button" class="zoom-btn" data-chart-zoom="reset" title="Reset">Reset</button>
-        </div>
-      </div>
-
-      <div class="chart-canvas-wrap" style="margin-top:10px;">
+      <div class="chart-canvas-wrap">
         <div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas>
       </div>
-
-      <div class="home-stats-row">
-        <div class="home-mini-stat">
-          <div class="home-mini-label">24h High</div>
-          <div class="home-mini-val up">${formatPrice(high24)}</div>
+      <div class="chart-foot">
+        <div class="chart-foot-stats">
+          <span>H <b class="up">${formatPrice(high24)}</b></span>
+          <span>L <b class="down">${formatPrice(low24)}</b></span>
+          <span>Vol <b>${formatCompactVol(coin.vol || 0)}</b></span>
         </div>
-        <div class="home-mini-stat">
-          <div class="home-mini-label">24h Low</div>
-          <div class="home-mini-val down">${formatPrice(low24)}</div>
-        </div>
-        <div class="home-mini-stat">
-          <div class="home-mini-label">24h Volume</div>
-          <div class="home-mini-val">${formatCompactVol(coin.vol || 0)}</div>
+        <div class="zoom-btns">
+          <button type="button" class="zoom-btn" data-chart-pan="left" aria-label="Pan older">◀</button>
+          <button type="button" class="zoom-btn" data-chart-zoom="out" aria-label="Zoom out">−</button>
+          <button type="button" class="zoom-btn" data-chart-zoom="in" aria-label="Zoom in">+</button>
+          <button type="button" class="zoom-btn" data-chart-pan="right" aria-label="Pan newer">▶</button>
         </div>
       </div>
     </section>
 
-
-    ${confluence && !confluence.insufficientData ? `
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Weighted Confluence Score (${tf})</div>
-        <span class="badge badge-${confluence.badgeType}">${confluence.verdict} (${confluence.netScore > 0 ? '+' : ''}${confluence.netScore})</span>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
-        <span class="up">Bullish: ${confluence.bullishWeight}%</span>
-        <span class="neutral-c">Neutral: ${confluence.neutralWeight}%</span>
-        <span class="down">Bearish: ${confluence.bearishWeight}%</span>
-      </div>
-      <div class="conf-bar">
-        <div class="conf-seg-bull" style="width:${confluence.bullishWeight}%"></div>
-        <div class="conf-seg-neut" style="width:${confluence.neutralWeight}%"></div>
-        <div class="conf-seg-bear" style="width:${confluence.bearishWeight}%"></div>
-      </div>
+    ${v ? `
+    <details class="verdict verdict-${lean}" data-acc="verdict"${accIsOpen('verdict') ? ' open' : ''}>
+      <summary><b>${leanWord[0]}</b><span>${leanWord[1]}</span><b>${lean === 'flat' ? '' : `${lean === 'up' ? v.bullishWeight : v.bearishWeight}%`}</b>${icon('down', 16)}
+        <span class="conf-bar"><i class="conf-seg-bull" style="width:${v.bullishWeight}%"></i><i class="conf-seg-neut" style="width:${v.neutralWeight}%"></i><i class="conf-seg-bear" style="width:${v.bearishWeight}%"></i></span>
+      </summary>
+      <div class="stat-sub">${escapeHtml(v.verdict)} (${v.netScore > 0 ? '+' : ''}${v.netScore}) · Bullish ${v.bullishWeight}% · Neutral ${v.neutralWeight}% · Bearish ${v.bearishWeight}%</div>
       <div class="kv-list" style="margin-top:6px;">
-        ${confluence.pillars.map(p => {
+        ${v.pillars.map(p => {
           const cls = p.signal === 'Bullish' ? 'up' : (p.signal === 'Bearish' ? 'down' : 'neutral-c');
           return `<div class="kv-row" style="padding:6px 0;font-size:12px;"><span><b>${escapeHtml(p.name)}</b> (${p.weight}%)</span><span class="${cls}" style="font-weight:700;">${escapeHtml(p.explanation)}</span></div>`;
         }).join('')}
       </div>
-      <div class="stat-sub" style="margin-top:6px;">${escapeHtml(confluence.disclaimer)}</div>
-    </section>
+      <div class="stat-sub" style="margin-top:6px;">${escapeHtml(v.disclaimer)}</div>
+    </details>
     ` : ''}
 
-    ${intelligence && !intelligence.insufficientData ? `
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Market Intelligence (${tf})</div>
-        <span class="badge badge-blue">${escapeHtml(intelligence.signalQuality.grade)}</span>
+    <section class="coin-list">
+      <div class="list-tabs" role="tablist" aria-label="Top coins ranking">
+        ${[...TOP_MODES, { id: 'watch', label: 'Watchlist' }].map(m => `<button type="button" class="${m.id === topMode ? 'on' : ''}" role="tab" aria-selected="${m.id === topMode}" data-top-mode="${m.id}">${m.label.replace(/^[^A-Za-z]+/, '')}</button>`).join('')}
       </div>
-      <div class="stat-sub" style="margin-bottom:8px;">Engine: ${escapeHtml(intelligence.engineType)}</div>
+      ${topCoins.length ? topCoins.map(c => `
+        <button type="button" class="coin-row ${c.pair === coin.pair ? 'on' : ''}" data-select-coin="${escapeHtml(c.pair)}">
+          ${coinLogoHtml(c.base)}
+          <span class="coin-row-name"><b>${escapeHtml(c.base)}</b><small>${escapeHtml(c.name || c.base)}</small></span>
+          <span class="coin-row-spark" data-spark="${escapeHtml(c.pair)}"></span>
+          <span class="coin-row-price"><b>${formatPrice(c.price)}</b><small class="${c.change >= 0 ? 'up' : 'down'}">${formatPct(c.change)}</small></span>
+        </button>`).join('') : '<p class="stat-sub">Watchlist එක හිස්. Coin එකක් තෝරලා උඩ තියෙන තරුව ඔබන්න.</p>'}
+      <div class="top-mode-note">${topIsLive ? 'Live 24h · ≥ $20M volume' : 'Sample list (live tickers loading…)'}</div>
+    </section>
+
+    <div class="acc-group">
+      <button type="button" class="acc-link" data-mtf-open="${escapeHtml(coin.pair)}|${escapeHtml(tf)}"><b>Multi-Timeframe Bias</b><span class="acc-sub">${escapeHtml(coin.base)}</span>${icon('chev', 17)}</button>
+      ${intelligence && !intelligence.insufficientData ? acc('intel', `Market Intelligence (${tf})`, escapeHtml(intelligence.signalQuality.grade), `      <div class="stat-sub" style="margin-bottom:8px;">Engine: ${escapeHtml(intelligence.engineType)}</div>
       <div class="grid-2">
         <div class="stat-box-soft"><div class="stat-label">Market Regime</div><div class="stat-val-sm">${escapeHtml(intelligence.regime)}</div></div>
         <div class="stat-box-soft"><div class="stat-label">Trend Strength</div><div class="stat-val-sm">${intelligence.trendStrength.score}/100 · ${escapeHtml(intelligence.trendStrength.label)}</div></div>
@@ -374,16 +250,8 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
         <div class="stat-box-soft"><div class="stat-label">Volume Anomaly</div><div class="stat-val-sm">${escapeHtml(intelligence.volumeAnomaly.label)} (${intelligence.volumeAnomaly.rvol ?? '—'}x)</div></div>
         <div class="stat-box-soft"><div class="stat-label">Breakout / Trap</div><div class="stat-val-sm">${escapeHtml(intelligence.breakout.type)}</div></div>
         <div class="stat-box-soft"><div class="stat-label">Liquidity State</div><div class="stat-val-sm">${escapeHtml(intelligence.liquidity.summary)}</div></div>
-      </div>
-    </section>
-    ` : ''}
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Price Alert (${escapeHtml(coin.base)}/USDT)</div>
-        <button type="button" class="tz-toggle-btn" data-route="scanner">⚡ Open Market Scanner</button>
-      </div>
-      <div class="alert-form">
+      </div>`) : ''}
+      ${acc('alerts', `Price Alert (${escapeHtml(coin.base)})`, alerts.length ? `${alerts.length} active` : '', `      <div class="alert-form">
         <select id="alert-dir" class="calc-input" style="width:auto;">
           <option value="above">Price Above ≥</option>
           <option value="below">Price Below ≤</option>
@@ -396,15 +264,8 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
           <span>🔔 <b>${escapeHtml(a.pair)}</b> ${a.dir === 'above' ? '≥' : '≤'} <b>${formatPrice(a.target)}</b></span>
           <button type="button" class="alert-del" data-del-alert="${escapeHtml(a.id)}">✕</button>
         </div>
-      `).join('')}
-    </section>
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">📲 Telegram Bot Alerts</div>
-        <span class="badge badge-blue">Auto-Notify</span>
-      </div>
-      <div class="stat-sub" style="margin-bottom:8px;">Price Alerts සහ Confirmed SMC Setups ඔබේ Telegram වෙත සෘජුවම ලබාගන්න.</div>
+      `).join('')}`)}
+      ${acc('telegram', 'Telegram alerts', '', `      <div class="stat-sub" style="margin-bottom:8px;">Price Alerts සහ Confirmed SMC Setups ඔබේ Telegram වෙත සෘජුවම ලබාගන්න.</div>
       <div id="tg-env-status" class="stat-sub" style="margin-bottom:8px;"></div>
       <div class="calc-grid">
         <div class="calc-field">
@@ -423,15 +284,8 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
       <div style="display:flex;gap:8px;margin-top:8px;">
         <button type="button" id="tg-save-btn" class="alert-btn" style="flex:1;">Save Telegram</button>
         <button type="button" id="tg-test-btn" class="tz-toggle-btn" style="flex:1;">Send Test Alert</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Technical Analysis Tools (21)</div>
-        <span class="badge badge-blue">${escapeHtml(coin.base)}/USDT</span>
-      </div>
-      <div class="methods-grid">
+      </div>`)}
+      ${acc('tools', 'Analysis tools', String(MENU_ITEMS.length - 1), `      <div class="methods-grid">
         ${MENU_ITEMS.slice(1).map(m => `
           <button class="method-btn" data-route="${escapeHtml(m.id)}">
             <div style="display:flex;align-items:center;gap:8px;min-width:0;">
@@ -444,15 +298,8 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
             <span style="color:var(--text-muted);font-size:13px;">›</span>
           </button>
         `).join('')}
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Top Crypto Technical Analysis Methods</div>
-        <span class="badge badge-gray">Tap to Open</span>
-      </div>
-      <div class="methods-table-wrap">
+      </div>`)}
+      ${acc('guide', 'Tool එකක් තෝරන හැටි', '', `      <div class="methods-table-wrap">
         <table class="methods-table">
           <thead>
             <tr>
@@ -471,16 +318,9 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
             `).join('')}
           </tbody>
         </table>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Top Crypto News</div>
-        <span class="badge ${newsState?.ok ? 'badge-green' : 'badge-red'}">${newsState?.ok ? `${escapeHtml(newsState.source || 'Live')} Feed` : (newsState?.loaded === false ? 'Loading' : 'Unavailable')}</span>
-      </div>
-      <div class="news-list">${newsHtml}</div>
-    </section>
+      </div>`)}
+      ${acc('news', 'Crypto news', newsState?.ok ? escapeHtml(newsState.source || 'Live') : (newsState?.loaded === false ? 'Loading' : 'Unavailable'), `<div class="news-list">${newsHtml}</div>`)}
+    </div>
 
     ${pageFooter(isLive, isStale)}
   `;
@@ -621,15 +461,15 @@ export function renderTrustBanner(trust, coin, tf, hasSignal) {
 }
 
 export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isStale, kzTz = 'SLST', trust = null, futures = null, btcCorr = null }) {
-  const mtfStyle = (b) => {
-    if (b === 'Bullish') return 'background:#dcfce7;color:#15803d;';
-    if (b === 'Bearish') return 'background:#fee2e2;color:#b91c1c;';
-    if (b === 'Unavailable') return 'background:#f3f4f6;color:#6b7280;';
-    return 'background:#fef3c7;color:#b45309;';
-  };
+  const st = data.setup, bias = data.bias;
+  const si = (d) => (d === 'Bullish' ? 'උඩට' : (d === 'Bearish' ? 'පහළට' : 'පැහැදිලි නැහැ'));
+  const why = st.status === 'NO TRADE' && !st.signalsDisabled && bias.hasConflict
+    ? (bias.htfBias === 'Conflicted' ? '1D සහ 4H එකිනෙකට විරුද්ධයි. බලාගෙන ඉන්න.' : `1D / 4H ${si(bias.htfBias)}, පොඩි timeframes ${si(bias.ltfConfirm)}. එකඟ නැහැ, බලාගෙන ඉන්න.`)
+    : (st.reason || '');
+  const tone = { 'ENTRY CONFIRMED': 'go', 'WAITING FOR ENTRY': 'wait', 'SETUP DETECTED': 'wait', INVALIDATED: 'bad' }[st.status] || 'none';
+  const tfTone = (d) => (d === 'Bullish' ? 'up' : (d === 'Bearish' ? 'down' : ''));
   const kzPos = Math.max(0, Math.min(99, (data.utcHours / 24) * 100));
   const klPct = (lv) => formatPct(((lv - data.price) / data.price) * 100);
-  const setupBadgeCls = data.setup.status === 'ENTRY CONFIRMED' ? 'badge-green' : (data.setup.status === 'WAITING FOR ENTRY' ? 'badge-blue' : (data.setup.status === 'SETUP DETECTED' ? 'badge-amber' : (data.setup.status === 'INVALIDATED' ? 'badge-red' : 'badge-gray')));
 
   return `
     ${renderAnalysisHeader('SMC / ICT', 'Closed candles only')}
@@ -653,107 +493,22 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
       </div>
     </section>
 
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">මේ චාර්ට් එක කියන්නේ</div>
-        <span class="badge badge-amber">${data.zoneBadge}</span>
-      </div>
-      <ul class="insight-list">
-        <li><span class="insight-ico down">↘</span><span>Bearish OB: ${data.bearishOB ? `${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)} (${data.bearishOB.status})` : 'No valid Bearish OB detected'}</span></li>
-        <li><span class="insight-ico up">↗</span><span>Bullish OB: ${data.bullishOB ? `${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)} (${data.bullishOB.status})` : 'No valid Bullish OB detected'}</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>FVG: ${data.fvg ? `${data.fvg.type} (${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}, ${data.fvg.status})` : 'No valid Fair Value Gap detected'}</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span>දැන් මිල range එකේ ${Math.round(data.pctInRange)}% මට්ටමේ පවතී (Structure: <b>${data.structureTrend}</b>)</span></li>
-      </ul>
+    <section class="setup setup-${tone}">
+      <div class="setup-head"><b>${escapeHtml(st.status)}</b>${st.direction && st.direction !== 'NONE' ? `<span class="dir dir-${st.direction === 'LONG' ? 'up' : 'down'}">${escapeHtml(st.direction)}</span>` : ''}</div>
+      <p>${escapeHtml(why)}</p>
+      ${st.entryMid != null ? `<div class="setup-lv">
+        <div><small>${st.entryType === 'MARKET' ? 'Entry (now)' : 'Entry (limit)'}</small><b>${formatPrice(st.entryPrice)}</b></div>
+        <div><small>Stop Loss</small><b class="down">${formatPrice(st.stopLoss)}</b></div>
+        <div><small>TP1 · 1:${st.rr1}</small><b class="up">${formatPrice(st.tp1)}</b></div>
+      </div>` : ''}
     </section>
 
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Multi-timeframe bias (1D · 4H · 1H · 15m · 5m)</div>
-        <span class="badge ${data.bias.hasConflict ? 'badge-red' : (data.bias.trendAligned ? 'badge-green' : 'badge-amber')}">${data.bias.hasConflict ? 'Conflict' : (data.bias.trendAligned ? 'Aligned' : 'Mixed')}</span>
-      </div>
-      <div class="info-note"><span class="info-ico">i</span><span>HTF Bias (1D/4H): <b>${data.bias.htfBias}</b> · LTF Confirm (1H/15m/5m): <b>${data.bias.ltfConfirm}</b>${data.bias.missingTimeframes?.length ? ` · Missing: <b>${data.bias.missingTimeframes.join(', ')}</b>` : ''}</span></div>
-      <div class="grid-5">
-        <div class="mtf-box" style="${mtfStyle(data.bias.d1)}"><div class="mtf-tf">1D</div><div class="mtf-val">${data.bias.d1}</div></div>
-        <div class="mtf-box" style="${mtfStyle(data.bias.h4)}"><div class="mtf-tf">4H</div><div class="mtf-val">${data.bias.h4}</div></div>
-        <div class="mtf-box" style="${mtfStyle(data.bias.h1)}"><div class="mtf-tf">1H</div><div class="mtf-val">${data.bias.h1}</div></div>
-        <div class="mtf-box" style="${mtfStyle(data.bias.m15)}"><div class="mtf-tf">15m</div><div class="mtf-val">${data.bias.m15}</div></div>
-        <div class="mtf-box" style="${mtfStyle(data.bias.m5)}"><div class="mtf-tf">5m</div><div class="mtf-val">${data.bias.m5}</div></div>
-      </div>
-    </section>
+    <div class="tf5">
+      ${[['1D', bias.d1], ['4H', bias.h4], ['1H', bias.h1], ['15m', bias.m15], ['5m', bias.m5]].map(([t, d]) => `<div class="${tfTone(d)}" title="${escapeHtml(d)}"><small>${t}</small><b aria-label="${escapeHtml(d)}">${d === 'Bullish' ? '▲' : (d === 'Bearish' ? '▼' : (d === 'Unavailable' ? '?' : '–'))}</b></div>`).join('')}
+    </div>
 
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Market structure (${tf})</div>
-      <div class="grid-2">
-        <div class="stat-box-soft"><div class="stat-label">Last BOS</div><div class="stat-val-sm">${data.lastBOS ? `${data.lastBOS.dir} · ${formatPrice(data.lastBOS.level)}` : 'None'}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">Last CHoCH</div><div class="stat-val-sm">${data.lastCHoCH ? `${data.lastCHoCH.dir} · ${formatPrice(data.lastCHoCH.level)}` : 'None'}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">Swing high</div><div class="stat-val-sm">${formatPrice(data.swingHigh)}</div></div>
-        <div class="stat-box-soft"><div class="stat-label">Swing low</div><div class="stat-val-sm">${formatPrice(data.swingLow)}</div></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Premium / discount</div>
-      <div class="pd-bar-wrap">
-        <div class="pd-seg-disc"><div class="pd-seg-ote"></div></div>
-        <div class="pd-seg-prem"></div>
-        <div class="pd-eq-line"></div>
-        <div class="pd-marker" style="left:${Math.max(4, Math.min(96, data.pctInRange))}%"></div>
-      </div>
-      <div class="pd-labels">
-        <span>${formatPrice(data.swingLow)}</span>
-        <span style="color:var(--green-dark);font-weight:700;">OTE</span>
-        <span>EQ (${formatPrice(data.eq)})</span>
-        <span>${formatPrice(data.swingHigh)}</span>
-      </div>
-      <div class="stat-sub">Buy OTE: <b>${formatPrice(data.oteLow)} – ${formatPrice(data.oteHigh)}</b> · Sell OTE: <b>${formatPrice(data.oteShortLow)} – ${formatPrice(data.oteShortHigh)}</b></div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Key levels</div>
-      <div class="kv-list">
-        <div class="kv-row"><span>PWH (prev week high)</span><span class="kv-mid">${formatPrice(data.keyLevels.pwh)} <span class="${data.keyLevels.pwh >= data.price ? 'down' : 'up'}">${klPct(data.keyLevels.pwh)}</span></span></div>
-        <div class="kv-row"><span>PDH (prev day high)</span><span class="kv-mid">${formatPrice(data.keyLevels.pdh)} <span class="${data.keyLevels.pdh >= data.price ? 'down' : 'up'}">${klPct(data.keyLevels.pdh)}</span></span></div>
-        <div class="kv-row"><span>PDL (prev day low)</span><span class="kv-mid">${formatPrice(data.keyLevels.pdl)} <span class="${data.keyLevels.pdl < data.price ? 'up' : 'down'}">${klPct(data.keyLevels.pdl)}</span></span></div>
-        <div class="kv-row"><span>PWL (prev week low)</span><span class="kv-mid">${formatPrice(data.keyLevels.pwl)} <span class="${data.keyLevels.pwl < data.price ? 'up' : 'down'}">${klPct(data.keyLevels.pwl)}</span></span></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title" style="margin-bottom:8px;">Zones and liquidity</div>
-      <div class="kv-list">
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-red">Bearish OB</span><span class="kv-mid">${data.bearishOB ? `${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bearishOB ? data.bearishOB.status : '—'}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-green">Bullish OB</span><span class="kv-mid">${data.bullishOB ? `${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bullishOB ? data.bullishOB.status : '—'}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-blue">${data.fvg ? data.fvg.type : 'FVG'}</span><span class="kv-mid">${data.fvg ? `${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}` : 'None'}</span></div><span class="kv-right">${data.fvg ? data.fvg.status : '—'}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">BSL / EQH</span><span class="kv-mid">${data.eqh ? formatPrice(data.eqh.level) : formatPrice(data.swingHigh)}</span></div><span class="kv-right">${data.bslSweep ? 'Swept' : 'Resting'}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">SSL / EQL</span><span class="kv-mid">${data.eql ? formatPrice(data.eql.level) : formatPrice(data.swingLow)}</span></div><span class="kv-right">${data.sslSweep ? 'Swept' : 'Resting'}</span></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Kill zones (${kzTz === 'SLST' ? 'SLST +05:30' : 'UTC'})</div>
-        <button type="button" class="tz-toggle-btn" data-action="toggle-kz-tz">Switch to ${kzTz === 'SLST' ? 'UTC' : 'SLST (+05:30)'}</button>
-      </div>
-      <div class="kz-bar">
-        <div class="kz-seg kz-asia" style="left:${killZoneList()[0][1] / 24 * 100}%"></div>
-        <div class="kz-seg kz-london" style="left:${killZoneList()[1][1] / 24 * 100}%"></div>
-        <div class="kz-seg kz-ny" style="left:${killZoneList()[2][1] / 24 * 100}%"></div>
-        <div class="kz-now" style="left:${kzPos}%"></div>
-      </div>
-      <div class="pd-labels">
-        <span>Asia (${kzLabel(killZoneList()[0][1], killZoneList()[0][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
-        <span>London (${kzLabel(killZoneList()[1][1], killZoneList()[1][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
-        <span>NY (${kzLabel(killZoneList()[2][1], killZoneList()[2][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
-      </div>
-      <div class="stat-sub">දැන්: <b>${data.activeKZ}</b></div>
-    </section>
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Trade Setup Engine ${data.setup.direction && data.setup.direction !== 'NONE' ? `(${data.setup.direction})` : ''}</div>
-        <span class="badge ${setupBadgeCls}">${escapeHtml(data.setup.status)}</span>
-      </div>
-      <div class="info-note"><span class="info-ico">i</span><span><b>${escapeHtml(data.setup.status)}:</b> ${escapeHtml(data.setup.reason || '')}</span></div>
+    <div class="acc-group">
+      ${acc('smc-setup', 'Trade setup', `${st.checks.filter(c => c.ok).length}/${st.checks.length} ✓`, `      <div class="info-note"><span class="info-ico">i</span><span>${escapeHtml(st.reason || '')}</span></div>
       ${renderTrustBanner(trust, coin, tf, data.setup.entryMid != null)}
       <div class="stat-sub" style="margin:4px 0 8px;">A setup is a rule-based idea, not a prediction. No setup has a guaranteed win rate.</div>
       ${data.setup.entryMid != null ? `
@@ -775,37 +530,65 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
       ` : '')}
       <ul class="checklist">
         ${data.setup.checks.map(c => `<li>${c.ok ? '<span class="chk-ok">✓</span>' : '<span class="chk-no"></span>'}<span>${escapeHtml(c.label)}</span></li>`).join('')}
-      </ul>
-    </section>
-    ${futures && futures.ok ? `
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Futures Sentiment (Binance Perpetual)</div>
-        <span class="badge ${futures.fundingRate > 0.0005 ? 'badge-red' : (futures.fundingRate < -0.0003 ? 'badge-green' : 'badge-blue')}">Funding ${futures.fundingRate != null ? `${(futures.fundingRate * 100).toFixed(4)}%` : '—'}</span>
+      </ul>`)}
+      ${acc('smc-chart', 'මේ chart එක කියන්නේ', escapeHtml(data.zoneBadge), `<div class="info-note"><span class="info-ico">i</span><span>HTF Bias (1D/4H): <b>${data.bias.htfBias}</b> · LTF Confirm (1H/15m/5m): <b>${data.bias.ltfConfirm}</b>${data.bias.missingTimeframes?.length ? ` · Missing: <b>${data.bias.missingTimeframes.join(', ')}</b>` : ''}</span></div>
+      <ul class="insight-list">
+        <li><span class="insight-ico down">↘</span><span>Bearish OB: ${data.bearishOB ? `${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)} (${data.bearishOB.status})` : 'No valid Bearish OB detected'}</span></li>
+        <li><span class="insight-ico up">↗</span><span>Bullish OB: ${data.bullishOB ? `${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)} (${data.bullishOB.status})` : 'No valid Bullish OB detected'}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>FVG: ${data.fvg ? `${data.fvg.type} (${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}, ${data.fvg.status})` : 'No valid Fair Value Gap detected'}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span>දැන් මිල range එකේ ${Math.round(data.pctInRange)}% මට්ටමේ පවතී (Structure: <b>${data.structureTrend}</b>)</span></li>
+      </ul>`)}
+      ${acc('smc-struct', 'Market structure', escapeHtml(data.latestStructureEvent ? `${data.latestStructureEvent.dir} ${data.latestStructureEvent.type}` : data.structureTrend), `      <div class="grid-2">
+        <div class="stat-box-soft"><div class="stat-label">Last BOS</div><div class="stat-val-sm">${data.lastBOS ? `${data.lastBOS.dir} · ${formatPrice(data.lastBOS.level)}` : 'None'}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Last CHoCH</div><div class="stat-val-sm">${data.lastCHoCH ? `${data.lastCHoCH.dir} · ${formatPrice(data.lastCHoCH.level)}` : 'None'}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Swing high</div><div class="stat-val-sm">${formatPrice(data.swingHigh)}</div></div>
+        <div class="stat-box-soft"><div class="stat-label">Swing low</div><div class="stat-val-sm">${formatPrice(data.swingLow)}</div></div>
+      </div>`)}
+      ${acc('smc-pd', 'Premium / discount', `${Math.round(data.pctInRange)}%`, `      <div class="pd-bar-wrap">
+        <div class="pd-seg-disc"><div class="pd-seg-ote"></div></div>
+        <div class="pd-seg-prem"></div>
+        <div class="pd-eq-line"></div>
+        <div class="pd-marker" style="left:${Math.max(4, Math.min(96, data.pctInRange))}%"></div>
       </div>
-      <div class="grid-2">
+      <div class="pd-labels">
+        <span>${formatPrice(data.swingLow)}</span>
+        <span style="color:var(--green-dark);font-weight:700;">OTE</span>
+        <span>EQ (${formatPrice(data.eq)})</span>
+        <span>${formatPrice(data.swingHigh)}</span>
+      </div>
+      <div class="stat-sub">Buy OTE: <b>${formatPrice(data.oteLow)} – ${formatPrice(data.oteHigh)}</b> · Sell OTE: <b>${formatPrice(data.oteShortLow)} – ${formatPrice(data.oteShortHigh)}</b></div>`)}
+      ${acc('smc-levels', 'Key levels', 'PDH · PDL · PWH · PWL', `      <div class="kv-list">
+        <div class="kv-row"><span>PWH (prev week high)</span><span class="kv-mid">${formatPrice(data.keyLevels.pwh)} <span class="${data.keyLevels.pwh >= data.price ? 'down' : 'up'}">${klPct(data.keyLevels.pwh)}</span></span></div>
+        <div class="kv-row"><span>PDH (prev day high)</span><span class="kv-mid">${formatPrice(data.keyLevels.pdh)} <span class="${data.keyLevels.pdh >= data.price ? 'down' : 'up'}">${klPct(data.keyLevels.pdh)}</span></span></div>
+        <div class="kv-row"><span>PDL (prev day low)</span><span class="kv-mid">${formatPrice(data.keyLevels.pdl)} <span class="${data.keyLevels.pdl < data.price ? 'up' : 'down'}">${klPct(data.keyLevels.pdl)}</span></span></div>
+        <div class="kv-row"><span>PWL (prev week low)</span><span class="kv-mid">${formatPrice(data.keyLevels.pwl)} <span class="${data.keyLevels.pwl < data.price ? 'up' : 'down'}">${klPct(data.keyLevels.pwl)}</span></span></div>
+      </div>`)}
+      ${acc('smc-zones', 'Zones and liquidity', 'OB · FVG · BSL · SSL', `      <div class="kv-list">
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-red">Bearish OB</span><span class="kv-mid">${data.bearishOB ? `${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bearishOB ? data.bearishOB.status : '—'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-green">Bullish OB</span><span class="kv-mid">${data.bullishOB ? `${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bullishOB ? data.bullishOB.status : '—'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-blue">${data.fvg ? data.fvg.type : 'FVG'}</span><span class="kv-mid">${data.fvg ? `${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}` : 'None'}</span></div><span class="kv-right">${data.fvg ? data.fvg.status : '—'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">BSL / EQH</span><span class="kv-mid">${data.eqh ? formatPrice(data.eqh.level) : formatPrice(data.swingHigh)}</span></div><span class="kv-right">${data.bslSweep ? 'Swept' : 'Resting'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">SSL / EQL</span><span class="kv-mid">${data.eql ? formatPrice(data.eql.level) : formatPrice(data.swingLow)}</span></div><span class="kv-right">${data.sslSweep ? 'Swept' : 'Resting'}</span></div>
+      </div>`)}
+      ${acc('smc-kz', 'Kill zones', data.kzActive ? 'Active' : '', `      <button type="button" class="tz-toggle-btn" data-action="toggle-kz-tz">Switch to ${kzTz === 'SLST' ? 'UTC' : 'SLST (+05:30)'}</button>
+      <div class="kz-bar">
+        <div class="kz-seg kz-asia" style="left:${killZoneList()[0][1] / 24 * 100}%"></div>
+        <div class="kz-seg kz-london" style="left:${killZoneList()[1][1] / 24 * 100}%"></div>
+        <div class="kz-seg kz-ny" style="left:${killZoneList()[2][1] / 24 * 100}%"></div>
+        <div class="kz-now" style="left:${kzPos}%"></div>
+      </div>
+      <div class="pd-labels">
+        <span>Asia (${kzLabel(killZoneList()[0][1], killZoneList()[0][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
+        <span>London (${kzLabel(killZoneList()[1][1], killZoneList()[1][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
+        <span>NY (${kzLabel(killZoneList()[2][1], killZoneList()[2][2], kzTz === 'SLST' ? 5.5 : 0)})</span>
+      </div>
+      <div class="stat-sub">දැන්: <b>${data.activeKZ}</b></div>`)}
+      ${futures && futures.ok ? acc('smc-fut', 'Futures sentiment', futures.fundingRate != null ? `Funding ${(futures.fundingRate * 100).toFixed(4)}%` : '', `      <div class="grid-2">
         <div class="stat-box-soft"><div class="stat-label">Open Interest</div><div class="stat-val-sm">${futures.openInterest != null ? formatCompactVol(futures.openInterest * (futures.markPrice || data.price)) : '—'}</div></div>
         <div class="stat-box-soft"><div class="stat-label">Long / Short Ratio</div><div class="stat-val-sm">${futures.longShortRatio != null ? futures.longShortRatio.toFixed(2) : '—'}</div><div class="stat-sub">${futures.longAccount != null ? `L ${Math.round(futures.longAccount * 100)}% / S ${Math.round(futures.shortAccount * 100)}%` : 'Global accounts'}</div></div>
-      </div>
-    </section>
-    ` : ''}
-
-    ${btcCorr && coin.pair !== 'BTCUSDT' ? `
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">BTC Correlation Filter</div>
-        <span class="badge ${btcCorr.btcTrend === 'Bullish' ? 'badge-green' : (btcCorr.btcTrend === 'Bearish' ? 'badge-red' : 'badge-amber')}">BTC ${btcCorr.btcTrend} (${btcCorr.btcChgPct >= 0 ? '+' : ''}${btcCorr.btcChgPct}%)</span>
-      </div>
-      <div class="info-note"><span class="info-ico">i</span><span>Correlation with BTC: <b>${btcCorr.corr} (${btcCorr.strength})</b>. ${Math.abs(btcCorr.corr) >= 0.65 && data.setup.direction && ((data.setup.direction === 'LONG' && btcCorr.btcTrend === 'Bearish') || (data.setup.direction === 'SHORT' && btcCorr.btcTrend === 'Bullish')) ? '⚠ <b>Warning:</b> Setup direction opposes BTC trend!' : 'BTC trend check complete.'}</span></div>
-    </section>
-    ` : ''}
-
-    <section class="card">
-      <div class="card-title-row">
-        <div class="card-title">Futures Position, Leverage &amp; Risk Calculator</div>
-        <span class="badge badge-blue">Pro Risk Mgmt</span>
-      </div>
-      <div class="calc-grid">
+      </div>`) : ''}
+      ${btcCorr && coin.pair !== 'BTCUSDT' ? acc('smc-btc', 'BTC correlation', escapeHtml(btcCorr.btcTrend), `      <div class="info-note"><span class="info-ico">i</span><span>Correlation with BTC: <b>${btcCorr.corr} (${btcCorr.strength})</b>. ${Math.abs(btcCorr.corr) >= 0.65 && data.setup.direction && ((data.setup.direction === 'LONG' && btcCorr.btcTrend === 'Bearish') || (data.setup.direction === 'SHORT' && btcCorr.btcTrend === 'Bullish')) ? '⚠ <b>Warning:</b> Setup direction opposes BTC trend!' : 'BTC trend check complete.'}</span></div>`) : ''}
+      ${acc('smc-risk', 'Risk calculator', 'Position size', `      <div class="calc-grid">
         <div class="calc-field">
           <label>Account Balance (USDT)</label>
           <input id="rc-balance" type="number" step="any" class="calc-input" value="1000" />
@@ -836,9 +619,8 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         <div class="stat-box-soft"><div class="stat-label">Position Size / Margin</div><div class="stat-val-sm" id="rc-pos-usd">—</div></div>
         <div class="stat-box-soft"><div class="stat-label">Coin Quantity</div><div class="stat-val-sm" id="rc-qty">—</div></div>
         <div class="stat-box-soft"><div class="stat-label">Est. Liquidation / SL%</div><div class="stat-val-sm" id="rc-sl-pct">—</div></div>
-      </div>
-    </section>
-
+      </div>`)}
+    </div>
 
     ${pageFooter(isLive, isStale)}
   `;
@@ -1378,7 +1160,7 @@ export function renderScannerPage({ tf, scannerState, isLive, isStale }) {
   const rows = scannerState.rows || [];
   return `
     ${renderAnalysisHeader('Market Scanner', 'LIVE')}
-    ${renderDataStatusBanner(isLive, isStale)}
+    ${rows.length || scannerState.loading ? '' : renderDataStatusBanner(isLive, isStale)}
     ${renderTimeframes(tf, false)}
 
     <section class="card">

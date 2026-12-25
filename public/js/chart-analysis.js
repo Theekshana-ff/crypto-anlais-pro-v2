@@ -1,5 +1,6 @@
 // TradingView-style Manual Chart Analysis Engine (CryptoAnlais Pro)
 // Full live candlestick chart + right price axis + countdown timer + bottom time axis + 97 working drawing tools.
+import { coinBarHtml } from './ui.js';
 import { formatPrice, formatPct, escapeHtml } from './coins.js';
 import { TF_MS, connectLiveKlineStream } from './api.js';
 
@@ -204,9 +205,7 @@ const HDR_ICONS = {
 
 // Render HTML shell for the Chart Analysis page
 export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
-  const chgCls = coin.change >= 0 ? 'up' : 'down';
   const HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>`;
-  const SEARCH_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`;
 
   return `
     <div class="ca-shell${caFs ? ' ca-fs' : ''}" id="ca-shell">
@@ -227,19 +226,7 @@ export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
         </div>
       </header>
 
-      <div class="search-wrap" data-search-container="1">
-        <div class="coin-bar-card">
-          <div class="coin-bar-left">
-            ${SEARCH_SVG}
-            <input type="text" class="coin-bar-input" data-coin-search="1" value="${escapeHtml(coin.base)}/USDT" placeholder="Search coin (BTC, ETH, SOL, PEPE...)" autocomplete="off" spellcheck="false" />
-          </div>
-          <div class="coin-bar-right">
-            <span class="live-price-val" data-live-price="1">${formatPrice(coin.price)}</span>
-            <span class="live-pct-val ${chgCls}" data-live-pct="1">${formatPct(coin.change)}</span>
-          </div>
-        </div>
-        <div class="search-dropdown hidden" data-search-dropdown="1"></div>
-      </div>
+      ${coinBarHtml(coin)}
 
       <div class="ca-tf-bar" role="tablist" aria-label="Chart timeframes">
         ${CA_TIMEFRAMES.map(t => `<button type="button" class="ca-tf-btn ${t === tf ? 'active' : ''}" data-ca-tf="${t}">${t}</button>`).join('')}
