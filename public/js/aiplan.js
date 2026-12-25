@@ -25,7 +25,7 @@ export function replayVerdict(s) {
   const closed = s.tp1Pct + s.slPct;
   if (closed < 50) return { cls: '', text: 'Replay වලින් වැඩි හරියක TP1 හරි SL හරි වැදුණේ නැහැ. මේ කාලයට targets දුර වැඩියි.' };
   const gap = s.tp1Pct / closed * 100 - s.needPct;
-  if (gap < -5) return { cls: 'down', text: 'Fees එක්ක බැලුවම replay වල පාඩුයි. මේ trade එක අතහරින එක හොඳයි.' };
+  if (gap < -5) return { cls: 'down', skip: true, text: 'Fees එක්ක බැලුවම replay වල පාඩුයි. මේ trade එක අතහරින එක හොඳයි.' };
   if (gap <= 5) return { cls: '', text: 'කාසියක් උඩ දානවා වගේ: ලාභයත් පාඩුවත් ළඟින් ළඟ. වාසියක් පේන්නේ නැහැ.' };
   return { cls: 'up', text: 'Replay වල TP1 පැත්තට ටිකක් බරයි. ඒත් මේක ලාභ සහතිකයක් නෙවෙයි.' };
 }
@@ -42,6 +42,7 @@ export function planText(pair, tfs, r) {
     if (p.tp2 != null) lines.push(`TP2: ${fmtPrice(p.tp2)}`);
     if (p.tp3 != null) lines.push(`TP3: ${fmtPrice(p.tp3)}`);
     if (typeof p.netRR === 'number') lines.push(`R:R after fees: 1:${p.netRR.toFixed(1)}`);
+    if ((replayVerdict(r.replay) || {}).skip) lines.push('⛔ Do not take this trade: it loses in the replays after fees.');
     if (r.replay && r.replay.filled) lines.push(`10,000 replays: TP1 first ${r.replay.tp1Pct}% · SL first ${r.replay.slPct}% · neither ${r.replay.openPct}%`);
     if (p.invalidation) lines.push(`Cancels: ${p.invalidation}`);
   } else {

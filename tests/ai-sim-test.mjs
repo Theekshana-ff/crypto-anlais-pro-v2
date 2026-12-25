@@ -35,6 +35,8 @@ ok(replayPlan(k.slice(0, 50), at(1, 'market', 100, 1, 1), o) === null && replayP
 ok(replayVerdict(null) === null && replayVerdict({ filled: 0, fillPct: 0 }).cls === 'down', 'verdict: never filled');
 const v = (a, b, n) => replayVerdict({ filled: 9000, fillPct: 90, tp1Pct: a, slPct: b, openPct: 100 - a - b, needPct: n }).cls;
 ok(v(20, 75, 40) === 'down' && v(40, 55, 42) === '' && v(60, 35, 42) === 'up' && v(20, 10, 40) === '', 'verdict follows the needed share');
+const badPlan = { plan: { action: 'LONG', direction: 'long', entry: 1, sl: 0.9, tp1: 1.2 }, replay: { filled: 8550, fillPct: 85.5, tp1Pct: 25, slPct: 75, openPct: 0, needPct: 31.1 } };
+ok(replayVerdict(badPlan.replay).skip && /Do not take/.test(planText('BTCUSDT', [], badPlan)) && !replayVerdict({ filled: 1, fillPct: 1 }).skip && !replayVerdict(L).skip, 'only a plan that loses in the replays is marked: do not take');
 ok(/10,000 replays: TP1 first/.test(planText('BTCUSDT', [], { plan: { action: 'LONG', direction: 'long', entry: 1, sl: 0.9, tp1: 1.2 }, replay: L })), 'copied plan carries the odds');
 
 const seen = [];

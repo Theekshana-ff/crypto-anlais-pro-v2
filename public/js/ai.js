@@ -220,6 +220,8 @@ function planHtml(ai, price) {
   const cls = p.action === 'LONG' ? 'badge-green' : p.action === 'SHORT' ? 'badge-red' : 'badge-amber';
   const head = `<div class="ai-plan-head"><span class="badge ${cls}">${escapeHtml(p.action)}</span>` +
     (p.grade && p.grade !== '-' ? ` <span class="badge badge-gray">Grade ${escapeHtml(p.grade)}</span> <span class="badge badge-gray">confidence: ${escapeHtml(p.confidence)}</span>` : '') + '</div>';
+  const bad = p.action !== 'WAIT' && (replayVerdict(r.replay) || {}).skip
+    ? `<div class="ai-skip" role="alert"><b>⛔ මේ trade එක ගන්න එපා</b><span>10,000 replay එකේ fees එක්ක පාඩුයි: TP1 ${r.replay.tp1Pct}%, SL ${r.replay.slPct}%.</span></div>` : '';
   let table = '';
   if (p.action !== 'WAIT' && p.entry != null) {
     table = `<div class="ai-levels">${levelRow('Direction', (p.direction === 'long' ? 'Long ↑' : 'Short ↓') + (p.orderType ? ' · ' + orderLabel(p.orderType) : ''))}` +
@@ -243,7 +245,7 @@ function planHtml(ai, price) {
   const acts = '<div class="ai-plan-ctl"><button type="button" class="tz-toggle-btn" data-ai-act="plan-copy">Copy plan</button></div>';
   const q = r.quality || {};
   const chips = `<div class="ai-chips">${[['futures', 'Futures'], ['liveFlow', 'Live prints'], ['orderBook', 'Order book']].map(([k, l]) => `<span class="badge ${q[k] ? 'badge-green' : 'badge-amber'}">${l} ${q[k] ? '✓' : '✗'}</span>`).join(' ')}${p.validForMin ? ` <span class="badge badge-gray">valid ~${p.validForMin >= 60 ? Math.round(p.validForMin / 60) + ' h' : p.validForMin + ' min'}</span>` : ''}${p.event ? ` <span class="badge badge-red">${escapeHtml(p.event.name)} ${p.event.minutes >= 0 ? 'in ' + p.event.minutes + ' min' : Math.abs(p.event.minutes) + ' min ago'}</span>` : ''}</div>`;
-  return `${controls}${head}${chips}${p.action !== 'WAIT' ? statusLineHtml(r, price) : ''}${p.summary ? `<p class="ai-why">${escapeHtml(p.summary)}</p>` : ''}${table}${rejected}${replayHtml(r)}` +
+  return `${controls}${bad}${head}${chips}${p.action !== 'WAIT' ? statusLineHtml(r, price) : ''}${p.summary ? `<p class="ai-why">${escapeHtml(p.summary)}</p>` : ''}${table}${rejected}${replayHtml(r)}` +
     (p.invalidation ? `<p class="ai-why"><b>Cancels the plan:</b> ${escapeHtml(p.invalidation)}</p>` : '') +
     `${verifyHtml(p)}${factors}${risks}${basis}${warn}${dataHtml(r)}${meta}${acts}`;
 }

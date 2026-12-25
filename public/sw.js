@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.72.0';
+const CACHE_NAME = 'cryptoanlais-v2.72.1';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

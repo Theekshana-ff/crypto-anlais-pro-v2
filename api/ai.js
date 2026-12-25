@@ -47,7 +47,7 @@ function codeOk(req) {
 function buildSystem(lang) {
   const langRule = lang === 'en'
     ? 'Reply in English.'
-    : 'Reply in Sinhala (සිංහල). Keep coin names, indicator names and numbers in English.';
+    : 'Reply in Sinhala (සිංහල). Keep coin names, indicator names and numbers in English. Use only Sinhala and English letters: never a word in Hindi (Devanagari) or any other script.';
   return 'You are the AI analyst inside CryptoAnlais Pro, a crypto technical-analysis web app. ' +
     'Use only the numbers and facts inside the provided data. Never invent prices, levels or news; never change an Entry, SL or TP that is given; if something is missing, say so. ' +
     'Explain and point out risks. Do not promise outcomes and do not give financial advice. ' +

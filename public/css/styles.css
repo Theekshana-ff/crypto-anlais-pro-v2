@@ -628,11 +628,13 @@ body.dark .mtf-na { background: #334155; color: #94a3b8; }
 .ai-plan-head { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; }
 .ai-why { font-size: 13px; line-height: 1.5; margin: 0 0 8px; color: var(--text); }
 .ai-levels { border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; margin: 8px 0; }
-.ai-lv { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 14px; border-top: 1px solid var(--border-soft); }
+.ai-lv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: 14px; border-top: 1px solid var(--border-soft); }
 .ai-lv:first-child { border-top: none; }
 .ai-replay { margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
-.ai-replay .ai-lv { gap: 10px; }
-.ai-replay .ai-lv b { text-align: right; }
+.ai-lv b { text-align: right; }
+.ai-skip { margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: #b91c1c; color: #fff; }
+.ai-skip b { display: block; font-size: 19px; line-height: 1.4; }
+.ai-skip span { font-size: 14px; }
 .ai-odds { display: flex; height: 10px; margin: 10px 0; border-radius: 5px; overflow: hidden; background: var(--border); }
 .ai-odds i { display: block; }
 .ai-odds .w { background: #16a34a; }

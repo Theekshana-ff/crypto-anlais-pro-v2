@@ -1,4 +1,9 @@
-# CryptoAnlais Pro v2.72.0
+# CryptoAnlais Pro v2.72.1
+
+## v2.72.1: a losing AI plan says so at the top
+
+- When the 10,000 replays lose after fees, a red "do not take this trade" box stands above LONG / SHORT, and the copied plan says it too.
+- Plan history: date and result no longer touch. Sinhala answers are told to use only Sinhala and English letters.
 
 ## v2.72.0: every AI trade plan is replayed 10,000 times
 
