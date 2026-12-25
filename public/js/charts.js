@@ -295,7 +295,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       ctx.fillRect(pad.left, bTop, plotW, bBot - bTop);
       ctx.fillStyle = '#b91c1c';
       ctx.font = '600 10px Inter, sans-serif';
-      ctx.fillText(`Bearish OB · ${data.bearishOB.status}`, pad.left + 5, bTop - 4);
+      ctx.fillText(`Bearish OB · ${data.bearishOB.status}`, pad.left + 5, bTop + 10);
     }
     if (data.bullishOB) {
       const gTop = yFor(data.bullishOB.high);
@@ -304,7 +304,7 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
       ctx.fillRect(pad.left, gTop, plotW, gBot - gTop);
       ctx.fillStyle = '#15803d';
       ctx.font = '600 10px Inter, sans-serif';
-      ctx.fillText(`Bullish OB · ${data.bullishOB.status}`, pad.left + plotW * 0.32, gBot + 11);
+      ctx.fillText(`Bullish OB · ${data.bullishOB.status}`, pad.left + 5, gTop + 10);
     }
   }
 

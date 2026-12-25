@@ -365,6 +365,7 @@ function parseHashRoute() {
 function navigate(routeId, opts = {}) {
   if (!MENU_ITEMS.some(m => m.id === routeId)) routeId = 'home';
   state.route = routeId;
+  paintNav(navEl, routeId);
   state.layersOpen = false;
   state.mtfRecordNext = routeId === 'mtf' || !!opts.record;
   const target = routeId === 'mtf' ? mtfHash() : `#${routeId}`;
