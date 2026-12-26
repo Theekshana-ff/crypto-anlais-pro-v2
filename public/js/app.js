@@ -1784,7 +1784,7 @@ window.addEventListener('resize', () => {
   if (document.activeElement?.matches('[data-coin-search="1"]')) return;
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if (state.candles.length && !['theory-orderflow', 'chart-analysis'].includes(state.route)) renderCurrentView();      // those two redraw themselves
+    if (state.candles.length && !['theory-orderflow', 'chart-analysis', 'learn'].includes(state.route)) renderCurrentView();      // the first two redraw themselves, a lesson needs no redraw
   }, 150);
 });
 
@@ -1808,7 +1808,7 @@ async function init() {
   await loadAndRender();
   const tickerRes = await loadAllTickers();
   if (tickerRes.ok) checkOtherCoinAlerts();
-  if (tickerRes.ok && !userIsTyping()) {
+  if (tickerRes.ok && !userIsTyping() && state.route !== 'learn') {      // a lesson has no prices: a repaint would only wipe the answer
     if (state.route === 'theory-orderflow') paintChange(getCoinByPair(state.pair).change || 0); else renderCurrentView();
   }
   setInterval(async () => {

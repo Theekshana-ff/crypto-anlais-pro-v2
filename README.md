@@ -1,4 +1,8 @@
-# CryptoAnlais Pro v2.83.0
+# CryptoAnlais Pro v2.83.1
+
+## v2.83.1
+
+- Lessons: turning the phone (or prices arriving) no longer wipes the answer and the slider values.
 
 ## v2.83.0: lessons for beginners
 
