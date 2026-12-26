@@ -1,4 +1,24 @@
-# CryptoAnlais Pro v2.80.0
+# CryptoAnlais Pro v2.81.0
+
+## v2.81.0: five method pages
+
+New under Analysis Methods, each with its own chart: Market Strength, Coin Ranking, Fear & Greed + BTC, Supertrend, Harmonic Patterns (`public/js/methods5.js` holds the readings, `public/js/m5pages.js` the pages). They give no Entry of their own. The Order Flow card and the Telegram message have one more line: is the whole market on the trade's side?
+
+Each method was tried on the best breakout trades (3 of 3 steps with the star; 20 coins, 2023 to Nov 2026, after 0.15% costs):
+
+| Kept only when | Trades | Win | Average |
+|---|---|---|---|
+| no extra method | 605 | 57.7% | +0.134R |
+| market on the same side (more than half of the 20 coins and BTC across EMA 200) | 566 | 58.8% | +0.157R |
+| coin in the stronger / weaker half over 14 days | 457 | 57.1% | +0.125R |
+| Fear & Greed on the trade's side | 225 | 57.8% | +0.135R |
+| BTC lagging altcoins for longs, leading for shorts | 412 | 55.3% | +0.090R |
+| Supertrend (10, 3) on the trade's side | 603 | 57.7% | +0.134R |
+
+Only the market line helped, by removing 39 trades (41.0%, -0.21R). Fifteen variants were tried and 39 trades are few, so it is a warning and not a filter. On all 3,456 breakouts it made no difference (+0.027R against +0.025R). Harmonic patterns appeared 106 times in four years (53.8%, +0.06R at 1R): too few to judge.
+
+Fear & Greed: the page uses the index of alternative.me through `api/fng.js` (no key). The test used the [Maketo Fear & Greed Index](https://maketo.com/fear-greed) (CC BY 4.0), whose older values were worked out afterwards.
+
 
 ## v2.80.0: three steps on the Order Flow entry
 

@@ -2,6 +2,7 @@ import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escap
 import { within, loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS } from './api.js';
 import { CA_TIMEFRAMES, renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
+import { M5, mountM5, shellHtml } from './m5pages.js';
 import { renderOrderFlowShell, mountOrderFlow, destroyOrderFlow, OF_TFS } from './orderflow.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
@@ -227,7 +228,7 @@ function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (userIsTyping()) return;
-    if (state.route === 'results' || state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
+    if ((M5[state.route] && !M5[state.route].coin) || state.route === 'results' || state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
     loadAndRender(true);
   });
 }
@@ -748,6 +749,7 @@ async function loadPage() {
     if (Date.now() - book.at > 600000) loadBook(); else renderCurrentView();
     return;
   }
+  if (M5[state.route] && !M5[state.route].coin) { renderCurrentView(); return; }      // these load the whole market themselves
   if (state.route === 'scanner') {
     if (!scan.loading && Date.now() - scan.at > 120000) scanSetups();
     if (state.scannerState.tf !== state.tf || (!state.scannerState.rows.length && !state.scannerState.loading)) {
@@ -761,7 +763,7 @@ async function loadPage() {
   const coin = getCoinByPair(state.pair);
   const activeTf = state.route === 'chart-analysis' ? state.caTf : (state.route === 'theory-orderflow' ? state.ofTf : state.tf);
   const reqPair = state.pair;
-  const klineRes = await fetchCandles(state.pair, activeTf, ['backtest', 'ma', 'chart-analysis'].includes(state.route) ? 1000 : (['home', 'ai', 'theory-dow'].includes(state.route) ? 600 : 250));      // EMA200 needs a long run-up to match other charts
+  const klineRes = await fetchCandles(state.pair, activeTf, ['backtest', 'ma', 'chart-analysis'].includes(state.route) ? 1000 : (['home', 'ai', 'theory-dow', 'harmonic'].includes(state.route) ? 600 : 250));      // EMA200 needs a long run-up to match other charts
   if (seq !== loadSeq || reqPair !== state.pair) return;
   state.candles = state.route === 'chart-analysis' ? klineRes.candles.slice(-300) : klineRes.candles;
   state.warmup = state.route === 'chart-analysis' ? klineRes.candles.slice(0, -300) : [];
@@ -914,7 +916,7 @@ function buildChartImageBlob(srcCanvas, title) {
 // every page except Order Flow (own live card) and the scanner gets the same tested trade card
 function renderCurrentView() {
   renderRoute();
-  if (state.route === 'theory-orderflow' || state.route === 'scanner' || state.route === 'results' || (state.route === 'mtf' && appEl.querySelector('[data-tp-card]')?.dataset.tpCard === state.pair)) return;
+  if ((M5[state.route] && !M5[state.route].coin) || state.route === 'theory-orderflow' || state.route === 'scanner' || state.route === 'results' || (state.route === 'mtf' && appEl.querySelector('[data-tp-card]')?.dataset.tpCard === state.pair)) return;
   mountPlan(appEl, state.pair, () => state.redrawTheory?.());
 }
 
@@ -942,6 +944,16 @@ function renderRoute() {
       loadAndRender();
     }));
     mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, showToast, onOpenAnalysis: openSavedAnalysis });
+    return;
+  }
+
+  if (M5[state.route]) {
+    appEl.innerHTML = shellHtml(state.route, { coin, tf: state.tf, ...meta });
+    bindViewEvents();
+    mountM5(appEl, state.route, {
+      candles, tf: state.tf, isLive: state.isLive,
+      onPick: (pair, tf) => { if (tf && tf !== state.tf) { state.tf = tf; lsSet('ca_tf', tf); } state.pair = pair; if (!M5[state.route].coin) navigate('supertrend'); selectCoin(pair); }
+    });
     return;
   }
 

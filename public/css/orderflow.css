@@ -58,3 +58,4 @@ body.of-full{overflow:hidden}
 
 .ofx-steps{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}.ofx-steps li{background:#8881;border-left:3px solid #8886;border-radius:8px;padding:7px 10px}.ofx-steps li.ok{border-color:#22a35a}.ofx-steps b{display:block;font-size:13px}.ofx-steps span{font-size:12.5px;opacity:.85}
 .ofx-grade{border-radius:8px;padding:8px 10px;margin:8px 0}.ofx-grade b,.ofx-grade small{display:block}.ofx-grade.best{background:#22a35a2e}.ofx-grade.weak{background:#f5b6422e}
+.ofx-steps li.warn{border-color:#f5b642}

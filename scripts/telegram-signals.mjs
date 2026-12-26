@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { advance, netR, replay, strongAt, tooLate } from '../public/js/of-trade.js';
 import { ALL_TEST, COINS, testOf } from '../public/js/tested.js';
 import { stepsAt, STEPS_TEST } from '../public/js/of-setup.js';
+import { lastClosed, marketOf, strengthAt } from '../public/js/methods5.js';
 import { chartPng } from './signal-chart.mjs';
 import { aiText, newAi, price, runAi } from './ai-check.mjs';
 
@@ -28,11 +29,14 @@ export const usable = (k, now) => Array.isArray(k) && k.length >= 60 && now >= k
 // the three steps of the Order Flow page; no line when the buy / sell volume is missing
 const stepsLine = s => s.steps == null ? '' : s.steps === 3 && s.strong ? `\n🏆 හොඳම setup එක: පියවර 3/3 + ⭐ (win ${STEPS_TEST.best[1]}%)` : `\n⚠ පියවර ${s.steps}/3. දුර්වලයි, අතහරින්න (win ${STEPS_TEST.rest[1]}%)`;
 
+const marketLine = s => !s.market ? '' : s.market.side === s.d ? `\n✅ Market එකත් මේ පැත්තට (coins ${s.market.of}න් ${s.market.n}ක් EMA200 උඩින්)`
+  : `\n⚠ Market එක මේ පැත්තට නැහැ (coins ${s.market.of}න් ${s.market.n}ක් EMA200 උඩින්), පරිස්සම් වෙන්න`;
+
 export function entryText(coin, s, now, src, sameSide) {
   const test = testOf(coin), [, win, avg] = test[s.strong ? 'yes' : 'no'], old = `පරණ test: win ${win}%, +${avg.toFixed(2)}R`;
   const lossPct = Math.abs(s.sl / s.entry - 1) + FEE;
   return `${s.strong ? '⭐ STRONG ' : ''}${side(s.d)} ${coin}/USDT · 4H
-${s.strong ? `Volume 2x ට වැඩියි + 4H trend එකත් මේ පැත්තට (${old})` : `⭐ නැහැ: volume හරි trend හරි මදි (${old})`}${stepsLine(s)}
+${s.strong ? `Volume 2x ට වැඩියි + 4H trend එකත් මේ පැත්තට (${old})` : `⭐ නැහැ: volume හරි trend හරි මදි (${old})`}${stepsLine(s)}${marketLine(s)}
 
 Entry: ${price(s.entry)} (දැන් ${price(now)})
 Stop Loss: ${price(s.sl)} (${pct(s.sl, s.entry)})
@@ -56,7 +60,7 @@ ${record(state)}`;
 
 // One coin: closes the announced trade when it is over, announces a new one while it can still be entered.
 // The state changes only after send() succeeded, so a failed message is tried again on the next run.
-export async function step(state, coin, k, src, now, send) {
+export async function step(state, coin, k, src, now, send, market = null) {
   if (!usable(k, now)) return false;
   const cur = state.open[coin];
   if (cur) {
@@ -73,6 +77,8 @@ export async function step(state, coin, k, src, now, send) {
   }
   const o = replay(k, MS).open, s = o && { ...o, strong: strongAt(k, o) }, read = o && stepsAt(k.filter(x => x.t < o.t), o.d), last = k.at(-1);
   if (read) s.steps = read.count;
+  const whole = s && market && strengthAt(market, s.t - MS);
+  if (whole) s.market = { side: whole.side, n: whole.n, of: whole.of };
   if (!s || tooLate(s, last, MS) || state.seen[coin] >= s.t) return true;
   const same = Object.values(state.open).filter(o => o.d === s.d).length;
   await send(entryText(coin, s, last.c, src, same), { coin, k, s });
@@ -99,10 +105,10 @@ async function json(url, opt = {}) {
 let bybit = true;      // refused in some countries: after one refusal the rest of the run uses Binance
 async function candles(coin) {
   if (bybit) try {
-    const list = (await json(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${coin}USDT&interval=240&limit=300`)).result.list;
+    const list = (await json(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${coin}USDT&interval=240&limit=500`)).result.list;
     if (list.length >= 60) return { src: 'Bybit', k: [...list].reverse().map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] })) };
   } catch (_) { bybit = false; }
-  const list = await json(`https://data-api.binance.vision/api/v3/klines?symbol=${coin}USDT&interval=4h&limit=300`);
+  const list = await json(`https://data-api.binance.vision/api/v3/klines?symbol=${coin}USDT&interval=4h&limit=500`);
   return { src: 'Binance', k: list.map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], b: +x[9] })) };
 }
 
@@ -133,10 +139,13 @@ async function main() {
   try { state = { ...state, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) {}
 
   const data = await Promise.all(COINS.map(c => candles(c).catch(e => ({ err: e.message }))));
+  // 500 candles only for the EMA 200 of the whole market; every signal is still read on the last 300
+  const market = marketOf(Object.fromEntries(COINS.map((c, i) => [c, data[i].k?.filter(x => x.t <= lastClosed(Date.now()))])));
+  for (const d of data) if (d.k) d.k = d.k.slice(-300);
   let ok = 0, failed = false;
   for (const [i, c] of COINS.entries()) {
     try {
-      const good = !data[i].err && await step(state, c, data[i].k, data[i].src, Date.now(), send);
+      const good = !data[i].err && await step(state, c, data[i].k, data[i].src, Date.now(), send, market);
       if (good) ok++;
       console.log(c, good ? data[i].src : `no usable data ${data[i].err || ''}`, state.open[c] ? 'open' : '-');
     } catch (e) { failed = true; console.log(c, e.message); }

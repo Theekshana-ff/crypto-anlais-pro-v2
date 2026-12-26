@@ -3,6 +3,7 @@ import { formatPrice } from './coins.js';
 import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
 import { detect, planSetup, TRADE_TF } from './of-detect.js';
 import { createBook, replay, netR, readiness, riskOf, strongAt, tooLate } from './of-trade.js';
+import { loadMarket, MARKET_TEST, strengthAt } from './methods5.js';
 import { loadTaker, stepsAt, STEPS_TEST } from './of-setup.js';
 import { createChart, dp, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
@@ -110,6 +111,18 @@ export function mountOrderFlow({ pair, tf }) {
     if (taker && read.key !== key) read = { key, st: ready ? stepsAt(k, s?.d) : null, strong: !!s && strongAt(S.k, s) };
     return taker ? read : null;
   };
+  // Is the whole market on the trade's side? A warning, not a filter: only 39 of the best trades were against it.
+  let market = null, marketAt = 0;
+  function marketHtml(s) {
+    const t = (s ? s.t : S.k.at(-1).t) - ms;
+    if ((!market || market.t < t) && Date.now() - marketAt > 60e3) { marketAt = Date.now(); loadMarket().then(r => { if (r) market = r; }).catch(() => {}); }
+    const x = market && strengthAt(market.m, t);
+    if (!x) return '';
+    const n = `coins ${x.of}න් ${x.n}ක් EMA200 උඩින්, BTC ${x.btc > 0 ? 'උඩින්' : 'යටින්'}`, best = s && read.st?.count === 3 && read.strong;
+    if (!s) return `<li><b>🌍 Market එක</b><span>${x.side > 0 ? 'LONG පැත්තට' : x.side < 0 ? 'SHORT පැත්තට' : 'පැහැදිලි නැහැ'}: ${n}</span></li>`;
+    const same = x.side === s.d, r = MARKET_TEST[same ? 'same' : 'other'];
+    return `<li class="${same ? 'ok' : 'warn'}"><b>${same ? '✅ Market එකත් මේ පැත්තට' : '⚠ Market එක මේ පැත්තට නැහැ, පරිස්සම් වෙන්න'}</b><span>${n}${best ? ` · පරණ test: win ${r[1]}% (trades ${r[0]})` : ''}</span></li>`;
+  }
   function stepsHtml(s) {
     if (!S.canTrade) return '';
     const got = steps(s), x = got?.st;
@@ -123,6 +136,7 @@ export function mountOrderFlow({ pair, tf }) {
       ${row(x.context, 1, 'දිශාව', x.market ? `Market එක range එකෙන් ${x.market > 0 ? 'උඩට' : 'පහළට'} ගිහින්${s && !x.context ? ', trade එක අනිත් පැත්තට' : ''}` : x.balance ? 'Market එක තාම range එකක් ඇතුළේ (balance)' : 'පැහැදිලි දිශාවක් නැහැ')}
       ${row(x.location, 2, 'Key level', `මිල ${where} · VAH ${fp_(x.vah)} · POC ${fp_(x.poc)} · VAL ${fp_(x.val)}`)}
       ${row(x.confirm, 3, 'Delta', `${s ? 'Signal' : 'අන්තිම'} candle එකේ delta ${d}${x.side ? (x.confirm ? ` (${way} යන අය ඉදිරියෙන්)` : ` (${way} යන අය මදි)`) : ''}`)}
+      ${marketHtml(s)}
       </ol><p><small>${s ? 'Signal එක ආපු වෙලාවේ තත්වය' : 'අන්තිමට වැහුණු 4H candle එකේ තත්වය. මේ පියවර 3 විතරක් entry එකක් නෙවෙයි, breakout එකත් ඕන'} · ${taker.src}</small></p>`;
   }
   function tradeCard() {
