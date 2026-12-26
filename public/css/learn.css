@@ -1,0 +1,18 @@
+/* Lessons for beginners */
+.ln { display: grid; gap: 12px; } .ln p { margin: 0; font-size: 15px; line-height: 1.7; } .ln button { font: inherit; color: var(--text); cursor: pointer; }
+.ln-top, .ln-les, .ln-quiz { display: grid; gap: 12px; }
+.ln-big { display: flex; align-items: baseline; gap: 10px; } .ln-big b { font-size: 26px; font-variant-numeric: tabular-nums; } .ln-big span { color: var(--text-sec); }
+.ln-bar { height: 8px; border-radius: 8px; background: var(--panel); overflow: hidden; } .ln-bar i { display: block; height: 100%; border-radius: 8px; background: var(--green); }
+.ln .ln-btn { min-height: 46px; padding: 10px 16px; border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-weight: 700; }
+.ln-list { padding-block: 4px; } .ln-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: 15px; } .ln-list button:last-child { border-bottom: 0; }
+.ln-list i { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); color: var(--text-sec); font: 700 13px/1 inherit; font-style: normal; } .ln-list i.ok { background: #15803d; color: #fff; }
+.ln-no { display: flex; justify-content: space-between; align-items: center; color: var(--text-muted); font-size: 13px; } .ln-no button { border: 0; background: none; color: var(--blue); padding: 8px 8px 8px 0; min-height: 40px; font-weight: 600; }
+.ln-les h2 { font-size: 20px; line-height: 1.35; } .ln-quiz h3 { font-size: 16px; line-height: 1.5; }
+.ln-pic { background: var(--panel); border-radius: 12px; padding: 10px; } .ln-pic svg { display: block; width: 100%; max-width: 480px; height: auto; margin: 0 auto; font-family: inherit; }
+.ln .ln-key { background: var(--blue-soft); border-radius: 12px; padding: 10px 12px; }
+.ln-lab { display: grid; gap: 14px; background: var(--panel); border-radius: 12px; padding: 14px; } .ln-lab [data-ln-out] { display: grid; gap: 8px; } .ln-lab .ln-sl { display: block; } .ln-sl span { display: flex; justify-content: space-between; font-size: 14px; } .ln-sl input { width: 100%; height: 32px; accent-color: #2563eb; }
+.ln-out { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .ln-out small { display: block; color: var(--text-sec); font-size: 12px; } .ln-out b { font-size: 16px; }
+.ln-links { display: flex; flex-wrap: wrap; gap: 8px; } .ln-links button { min-height: 42px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 10px; background: none; font-weight: 600; }
+.ln-quiz button { min-height: 48px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); text-align: left; line-height: 1.5; } .ln-quiz button:disabled { opacity: 1; cursor: default; }
+.ln-quiz button.good { background: var(--up-bg); border-color: var(--up-t); } .ln-quiz button.bad { background: var(--down-bg); border-color: var(--down-t); }
+.ln-nav { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; } .ln-nav button:first-child { border: 1px solid var(--border); border-radius: 12px; background: var(--card); } .ln-nav button:disabled { opacity: .4; }

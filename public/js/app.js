@@ -3,6 +3,7 @@ import { within, loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePrice
 import { CA_TIMEFRAMES, renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
 import { M5, mountM5, shellHtml } from './m5pages.js';
+import { mountLearn } from './learn.js';
 import { renderOrderFlowShell, mountOrderFlow, destroyOrderFlow, OF_TFS } from './orderflow.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
@@ -233,7 +234,7 @@ function checkOtherCoinAlerts() {
 const userIsTyping = () => !!document.activeElement?.matches('input, textarea, select');
 
 // Pages that keep themselves up to date (or hold the reader's work): the timers below must not rebuild them.
-const selfRefreshing = () => !!(M5[state.route] && !M5[state.route].coin) || ['results', 'scanner', 'backtest', 'chart-analysis', 'ai', 'theory-orderflow'].includes(state.route);
+const selfRefreshing = () => !!(M5[state.route] && !M5[state.route].coin) || ['learn', 'results', 'scanner', 'backtest', 'chart-analysis', 'ai', 'theory-orderflow'].includes(state.route);
 function paintChange(change) {
   document.querySelectorAll('[data-live-pct="1"]').forEach(el => {
     el.textContent = `${formatPct(change)}${el.dataset.suffix || ''}`;
@@ -759,6 +760,7 @@ async function loadPage() {
     renderCurrentView();
     return;
   }
+  if (state.route === 'learn') { renderCurrentView(); return; }      // plain reading: no live data
   if (state.route === 'results') {
     if (Date.now() - book.at > 600000) loadBook(); else renderCurrentView();
     return;
@@ -931,7 +933,7 @@ function buildChartImageBlob(srcCanvas, title) {
 // every page except Order Flow (own live card) and the scanner gets the same tested trade card
 function renderCurrentView() {
   renderRoute();
-  if ((M5[state.route] && !M5[state.route].coin) || state.route === 'theory-orderflow' || state.route === 'scanner' || state.route === 'results' || (state.route === 'mtf' && appEl.querySelector('[data-tp-card]')?.dataset.tpCard === state.pair)) return;
+  if ((M5[state.route] && !M5[state.route].coin) || state.route === 'learn' || state.route === 'theory-orderflow' || state.route === 'scanner' || state.route === 'results' || (state.route === 'mtf' && appEl.querySelector('[data-tp-card]')?.dataset.tpCard === state.pair)) return;
   mountPlan(appEl, state.pair, () => state.redrawTheory?.());
 }
 
@@ -1095,6 +1097,10 @@ function renderRoute() {
     return;
   }
 
+  if (state.route === 'learn') {
+    mountLearn(appEl, () => pageHeaderHtml('පාඩම්', 'LIVE'), bindViewEvents);
+    return;
+  }
   if (state.route === 'results') {
     appEl.innerHTML = renderResultsPage(pageHeaderHtml('Signal Results', 'LIVE'));
     bindViewEvents();

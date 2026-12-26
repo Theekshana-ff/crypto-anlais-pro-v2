@@ -61,6 +61,7 @@ function formatCandlesAgoSi(candlesAgo, tf) {
 
 export const MENU_ITEMS = [
   { id: 'home', num: '⌂', title: 'Home', short: 'Home Dashboard', cat: 'Overview' },
+  { id: 'learn', num: '📚', title: 'පාඩම්', short: 'පාඩම් (අලුත් අයට, සරල සිංහලෙන්)', cat: 'Learn' },
   { id: 'mtf', num: '🧭', title: 'Multi-Timeframe Bias', short: 'Multi-Timeframe Bias (custom timeframes)', cat: 'Multi-Timeframe' },
   { id: 'chart-analysis', num: '📈', title: 'Chart Analysis', short: 'TradingView-style Live Chart & Drawing Tools', cat: 'Charting' },
   { id: 'zones', num: '1', title: 'Crypto Zones', short: 'Support & Resistance + Supply/Demand', cat: 'Price Action' },
@@ -262,6 +263,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
     </section>
 
     <div class="acc-group">
+      <button type="button" class="acc-link" data-route="learn"><b>📚 අලුත්ද? මෙතනින් පටන් ගන්න</b><span class="acc-sub">පාඩම් 12</span>${icon('chev', 17)}</button>
       <button type="button" class="acc-link" data-mtf-open="${escapeHtml(coin.pair)}|${escapeHtml(tf)}"><b>Multi-Timeframe Bias</b><span class="acc-sub">${escapeHtml(coin.base)}</span>${icon('chev', 17)}</button>
       ${intelligence && !intelligence.insufficientData ? acc('intel', `Market Intelligence (${tf})`, escapeHtml(intelligence.signalQuality.grade), `      <div class="stat-sub" style="margin-bottom:8px;">Engine: ${escapeHtml(intelligence.engineType)}</div>
       <div class="grid-2">

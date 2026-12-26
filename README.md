@@ -1,4 +1,9 @@
-# CryptoAnlais Pro v2.82.2
+# CryptoAnlais Pro v2.83.0
+
+## v2.83.0: lessons for beginners
+
+- New page `#learn`: twelve short lessons in simple Sinhala (candles, timeframes, trend, support / resistance, volume and EMA, long / short, Entry / SL / TP, R:R, risk, leverage, common mistakes, how to read the 4H signal). Each has a picture or sliders to try, and one question.
+- Finished lessons are kept on the device. Works without live data. Opened from the menu and from Home.
 
 ## v2.82.2: every file read again, faults fixed
 
