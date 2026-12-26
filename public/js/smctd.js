@@ -87,14 +87,15 @@ export function fvgs(c, d, atr, win = 140) {
 }
 
 // liquidity pools: equal highs / lows + previous day high / low
-function liquidity(c, atr, tol = .25) {
+export function liquidity(c, atr, tol = .25) {
   const { H, L } = swings(c, 2), n = c.length, out = [];
   const eq = (S, t) => { for (let a = 0; a < S.length; a++) for (let b = a + 1; b < S.length; b++) {
     if (Math.abs(S[a].p - S[b].p) <= atr * tol) { const p = Math.max(S[a].p, S[b].p) * (t === 'EQH' ? 1 : 0) + Math.min(S[a].p, S[b].p) * (t === 'EQL' ? 1 : 0);
       if (!c.slice(S[b].i + 1).some(y => t === 'EQH' ? y.high > p : y.low < p)) out.push({ p, t, i: S[a].i }); } } };
   eq(H.slice(-12), 'EQH'); eq(L.slice(-12), 'EQL');
-  const last = c[n - 1].time, d0 = Math.floor(last / DAY) * DAY, prev = c.filter(x => x.time >= d0 - DAY && x.time < d0);
-  if (prev.length) {
+  // candles carry their OPEN time, so "today" is taken from the last close (last + step); the previous day counts only when it is fully loaded
+  const step = n > 1 ? c[n - 1].time - c[n - 2].time : 0, d0 = Math.floor((c[n - 1].time + step) / DAY) * DAY, prev = c.filter(x => x.time >= d0 - DAY && x.time < d0);
+  if (prev.length && c[0].time <= d0 - DAY) {
     const ph = Math.max(...prev.map(x => x.high)), pl = Math.min(...prev.map(x => x.low));
     if (!c.filter(x => x.time >= d0).some(y => y.high > ph)) out.push({ p: ph, t: 'PDH', i: n - 1 });
     if (!c.filter(x => x.time >= d0).some(y => y.low < pl)) out.push({ p: pl, t: 'PDL', i: n - 1 });

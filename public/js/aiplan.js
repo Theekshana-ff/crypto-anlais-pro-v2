@@ -73,7 +73,7 @@ export function planStatus(plan, price, { ageMin = 0, validForMin = null } = {})
   const t = plan.orderType || 'market';
   if (t === 'limit') {
     if (pr > 0.5) return { id: 'away', cls: 'down', text: `Price එක Entry එකෙන් ${pr.toFixed(1)}R ඈතට ගියා. Limit එක fill වෙන්නේ නෑ — chase කරන්න එපා.`, pr };
-    if (pr > 0) return { id: 'wait', cls: '', text: `Limit Entry එකට බලාපොරොත්තුවෙන් (price ${(pr).toFixed(2)}R ඉහළින්).`, pr };
+    if (pr > 0) return { id: 'wait', cls: '', text: `Limit Entry එකට බලාපොරොත්තුවෙන් (price තව ${(pr).toFixed(2)}R දුරින්).`, pr };
     return { id: 'zone', cls: 'up', text: 'Price Entry level එක ළඟ / පසු කළා. SL එකට ඉහළින් (long) / පහළින් (short) තියෙන තාක් plan එක වලංගුයි.', pr };
   }
   if (t === 'stop') {
@@ -82,7 +82,7 @@ export function planStatus(plan, price, { ageMin = 0, validForMin = null } = {})
     return { id: 'away', cls: 'down', text: `Trigger වී ${pr.toFixed(1)}R ඈතට ගියා — chase කරන්න එපා.`, pr };
   }
   if (pr > 0.5) return { id: 'away', cls: 'down', text: `Price එක Entry එකෙන් ${pr.toFixed(1)}R ඈතට ගියා — late, chase කරන්න එපා.`, pr };
-  if (pr < -0.25) return { id: 'wait', cls: '', text: `Price එක Entry එකට වඩා ${(-pr).toFixed(2)}R පහතයි — නැවත පරීක්ෂා කරන්න.`, pr };
+  if (pr < -0.25) return { id: 'wait', cls: '', text: `Price එක Entry එකෙන් SL පැත්තට ${(-pr).toFixed(2)}R ගිහින් — නැවත පරීක්ෂා කරන්න.`, pr };
   return { id: 'zone', cls: 'up', text: 'Price Entry එක ළඟයි.', pr };
 }
 

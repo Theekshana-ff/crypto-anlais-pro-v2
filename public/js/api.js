@@ -259,6 +259,12 @@ function generateSimulatedCandles(pair, tf, count = 250) {
   }));
 }
 
+// which exchange the candles really came from (the server falls back to Bybit / OKX when Binance does not answer)
+export function sourceName(ds) {
+  const s = String(ds || '');
+  return s.startsWith('bybit') ? 'Bybit' : (s.startsWith('okx') ? 'OKX' : 'Binance');
+}
+
 // Fetch CLOSED candles (drops the currently forming last live candle for Closed Candle Rule)
 export function fetchCandles(pair, tf = '4H', limit = 250, opts = null) {
   const key = `${String(pair || '').toUpperCase()}|${tf}|${limit}`;

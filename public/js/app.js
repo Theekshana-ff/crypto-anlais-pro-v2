@@ -1,5 +1,5 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
-import { within, loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS } from './api.js';
+import { within, loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS, sourceName } from './api.js';
 import { CA_TIMEFRAMES, renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
 import { M5, mountM5, shellHtml } from './m5pages.js';
@@ -37,7 +37,7 @@ import {
   SITE_NAME, MENU_ITEMS, formatHeaderDateTime,
   renderHomePage, renderZonesPage, renderSMCPage, renderPatternsPage,
   renderMAPage, renderIchimokuPage, renderRSIPage, renderMACDPage,
-  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage, renderMTFPage, renderAIFrame
+  renderBollingerPage, renderVPVRPage, renderFibPage, renderScannerPage, renderBacktestPage, renderMTFPage, renderAIFrame, setFootSource
 } from './pages.js';
 
 // Storage can throw (blocked cookies, some private modes). Never let that blank the app.
@@ -785,6 +785,7 @@ async function loadPage() {
   state.isLive = klineRes.isLive;
   state.isStale = !!klineRes.isStale;
   state.dataSource = klineRes.dataSource || 'unknown';
+  setFootSource(sourceName(state.dataSource));
   state.dataQuality = klineRes.dataQuality || { isLive: state.isLive, isStale: state.isStale, valid: state.isLive && !state.isStale };
   if (klineRes.livePrice > 0) coin.price = klineRes.livePrice;
 
@@ -957,7 +958,7 @@ function renderRoute() {
       lsSet('ca_ca_tf', nextTf);
       loadAndRender();
     }));
-    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, showToast, onOpenAnalysis: openSavedAnalysis });
+    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, source: sourceName(state.dataSource), showToast, onOpenAnalysis: openSavedAnalysis });
     return;
   }
 

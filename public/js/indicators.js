@@ -1625,13 +1625,20 @@ export function computeBTCCorrelation(altCandles, btcCandles, lookback = 40) {
   if (!Array.isArray(altCandles) || !Array.isArray(btcCandles) || altCandles.length < 20 || btcCandles.length < 20) {
     return null;
   }
-  const n = Math.min(lookback, altCandles.length - 1, btcCandles.length - 1);
+  // pair candles by open time: the two lists can end on different candles when one was fetched just before a close
+  let A = altCandles, B = btcCandles;
+  if (A.every(c => Number.isFinite(c.time)) && B.every(c => Number.isFinite(c.time))) {
+    const byTime = new Map(B.map(c => [c.time, c]));
+    A = A.filter(c => byTime.has(c.time));
+    B = A.map(c => byTime.get(c.time));
+  }
+  const n = Math.min(lookback, A.length - 1, B.length - 1);
   const aRet = [], bRet = [];
   for (let i = 0; i < n; i++) {
-    const a1 = altCandles[altCandles.length - 1 - i].close;
-    const a0 = altCandles[altCandles.length - 2 - i].close;
-    const b1 = btcCandles[btcCandles.length - 1 - i].close;
-    const b0 = btcCandles[btcCandles.length - 2 - i].close;
+    const a1 = A[A.length - 1 - i].close;
+    const a0 = A[A.length - 2 - i].close;
+    const b1 = B[B.length - 1 - i].close;
+    const b0 = B[B.length - 2 - i].close;
     if (a0 > 0 && b0 > 0) {
       aRet.push((a1 - a0) / a0);
       bRet.push((b1 - b0) / b0);

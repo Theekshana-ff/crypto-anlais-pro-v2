@@ -50,6 +50,7 @@ const METHODS_GUIDE_ROWS = [
 
 function formatCandlesAgoSi(candlesAgo, tf) {
   const hrsPer = tf === '5m' ? (5/60) : tf === '15m' ? 0.25 : tf === '1H' ? 1 : tf === '4H' ? 4 : 24;
+  if (candlesAgo * hrsPer < 1) return `විනාඩි ${Math.max(1, Math.round(candlesAgo * hrsPer * 60))}කට පෙර (${tf} candles ${candlesAgo}ක්)`;
   const totalHrs = Math.max(1, Math.round(candlesAgo * hrsPer));
   if (totalHrs >= 24) {
     const days = Math.max(1, Math.round(totalHrs / 24));
@@ -138,8 +139,10 @@ function timeAgo(unixSec) {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+let footSource = 'Binance';
+export function setFootSource(name) { footSource = name || 'Binance'; }
 function pageFooter(isLive, isStale = false, base = null) {
-  const srcText = !isLive ? 'Simulated fallback data (offline)' : (isStale ? 'Live Binance data (stale)' : 'Live Binance data');
+  const srcText = !isLive ? 'Simulated fallback data (offline)' : `Live ${footSource} data${isStale ? ' (stale)' : ''}`;
   // the levels come from closed candles, the price on top is live: say which price the % are measured from
   const from = base > 0 ? `<div class="page-footer-note">% ගණන් අන්තිමට වැහුණු candle එකේ මිලෙන් (${formatPrice(base)})</div>` : '';
   return `${from}<div class="page-footer-note">${srcText} · Educational analysis only — financial advice නොවෙයි</div>`;
@@ -153,8 +156,9 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
     ? watchlist.map(p => coinCatalog.find(c => c.pair === p) || { pair: p, base: p.replace(/USDT$/, ''), price: 0, change: 0 })
     : getTopCoins(topMode, 12);
   const topIsLive = hasLiveTickers();
-  const high24 = coin.high24h || Math.max(...candles.slice(-24).map(c => c.high));
-  const low24 = coin.low24h || Math.min(...candles.slice(-24).map(c => c.low));
+  const day = candles.slice(-Math.max(1, Math.round(1440 / tfMinutesOf(tf))));   // last 24 hours, whatever the timeframe
+  const high24 = coin.high24h || Math.max(...day.map(c => c.high));
+  const low24 = coin.low24h || Math.min(...day.map(c => c.low));
 
   let newsHtml = '';
   if (newsState && newsState.ok && Array.isArray(newsState.items) && newsState.items.length > 0) {

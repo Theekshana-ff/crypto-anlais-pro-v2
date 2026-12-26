@@ -48,3 +48,36 @@ const { perpNames } = await import('../public/js/of-detect.js'), { binanceName }
 assert.deepEqual(perpNames('SHIBUSDT').map((x) => x[0]), ['SHIBUSDT', '1000SHIBUSDT', 'SHIB1000USDT']);
 assert.deepEqual(['SHIB1000USDT', '1000PEPEUSDT', 'BTCUSDT'].map(binanceName), ['1000SHIBUSDT', '1000PEPEUSDT', 'BTCUSDT']);
 console.log('SCAN FIX TESTS PASSED');
+
+// v2.82.2: faults found by reading every file
+{
+  const { liquidity } = await import('../public/js/smctd.js');
+  const DAY = 86400000, H = 3600000, t0 = Date.UTC(2026, 0, 5);
+  const mk = (n, step, start, hi) => Array.from({ length: n }, (_, i) => { const time = start + i * step, h = hi(time); return { time, open: h - 1, close: h - 1, high: h, low: h - 2, volume: 1 }; });
+  // every day is lower than the one before, so its high is never taken
+  const hi = (t) => 200 - Math.floor((t - t0) / DAY) * 5;
+  const pdh = (c) => liquidity(c, 1).find(x => x.t === 'PDH')?.p;
+  assert.equal(pdh(mk(10, DAY, t0, hi)), 155, '1D: previous day = the last closed daily candle');
+  assert.equal(pdh(mk(72, H, t0, hi)), 190, '1H, first candle after midnight: yesterday, not the day before');
+  assert.equal(pdh(mk(70, H, t0, hi)), 195, '1H, during the day: yesterday');
+  assert.equal(pdh(mk(30, H, t0 + 12 * H, hi)), undefined, 'previous day only partly loaded: no PDH');
+
+  const { computeBTCCorrelation } = await import('../public/js/indicators.js');
+  let x = 100, r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647 - .5;
+  const btc = Array.from({ length: 80 }, (_, i) => ({ time: i * H, close: (x *= 1 + rnd() * .02) }));
+  const alt = btc.map(c => ({ time: c.time, close: c.close * 2 }));
+  assert.equal(computeBTCCorrelation(alt, btc).corr, 1);
+  assert.equal(computeBTCCorrelation(alt.slice(0, -1), btc).corr, 1, 'one list ends a candle earlier');
+  assert.equal(computeBTCCorrelation(alt.filter((_, i) => i !== 60), btc).corr > .95, true, 'gap in one list');
+
+  const { createRequire: cr } = await import('node:module');
+  const mkt = cr(import.meta.url)('../lib/ai-market.js');
+  assert.equal(mkt.sessionLevels([], Date.UTC(2026, 6, 15, 6, 30)).killzone, 'London killzone', 'summer: 06:30 UTC');
+  assert.equal(mkt.sessionLevels([], Date.UTC(2026, 0, 15, 6, 30)).killzone, null, 'winter: starts 07:00 UTC');
+  assert.equal(mkt.sessionLevels([], Date.UTC(2026, 6, 15, 14, 30)).killzone, null);
+  assert.equal(mkt.sessionLevels([], Date.UTC(2026, 0, 15, 14, 30)).killzone, 'New York killzone');
+
+  const { sourceName } = await import('../public/js/api.js');
+  assert.deepEqual(['binance-direct', 'bybit-perp-proxy', 'okx-proxy', undefined].map(sourceName), ['Binance', 'Bybit', 'OKX', 'Binance']);
+  console.log('v2.82.2 fixes ok');
+}

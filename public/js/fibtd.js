@@ -88,7 +88,7 @@ export function fibTD(data, tfs, live) {
   const tol = aM * .3, tolR = .02;
   const touched = L.slice(-8).some(y => y.low <= band.hi + tol && y.high >= band.lo - tol);
   const inBand = retr >= .382 - tolR && retr <= .786 + tolR;
-  step(inBand || touched, 'Price Fib 38.2–78.6% area එකේ', `retrace ${pct(Math.max(0, retr))}${retr > .5 && retr < .618 ? ' · golden zone' : ''}${retr < .382 - tolR ? ' · තව pullback වෙලා නැහැ' : retr > .786 + tolR ? ' · 78.6% ට ගොඩක් පහළින්' : ''}`);
+  step(inBand || touched, 'Price Fib 38.2–78.6% area එකේ', `retrace ${pct(Math.max(0, retr))}${retr > .5 && retr < .618 ? ' · golden zone' : ''}${retr < .382 - tolR ? ' · තව pullback වෙලා නැහැ' : retr > .786 + tolR ? ' · 78.6% පහු කරලා' : ''}`);
   if (retr > 1) { res.status = 'NO TRADE'; res.reason = 'Fib 100% level එක කැඩුණා, swing එක invalid.'; return res; }
 
   // 4. lower-TF Fib confluence
@@ -121,10 +121,10 @@ export function fibTD(data, tfs, live) {
     const r = risk, tp1 = leg.b.p, tp2 = ext[1.272], tp3 = ext[1.618];
     const rr1 = (tp1 - e) * d / r, rr2 = (tp2 - e) * d / r, rr3 = (tp3 - e) * d / r;
     const valid = rr2 >= FIB_RR && (tp1 - e) * d > 0 && (tp2 - tp1) * d > 0;
-    plan = { d, limit, e, sl, tp1, tp2, tp3, rr1, rr2, rr3, valid, tp1t: 'ඉහළ swing ' + (d > 0 ? 'high' : 'low') + ' (0%)', tp2t: 'Fib extension 127.2%', tp3t: 'Fib extension 161.8%' };
+    plan = { d, limit, e, sl, tp1, tp2, tp3, rr1, rr2, rr3, valid, tp1t: 'පෙර swing ' + (d > 0 ? 'high' : 'low') + ' (0%)', tp2t: 'Fib extension 127.2%', tp3t: 'Fib extension 161.8%' };
   }
   res.plan = plan;
-  step(plan && plan.valid, `R:R අවම 1:${FIB_RR} (TP 127.2% දක්වා)`, plan ? `SL ${f(plan.sl)} (78.6% ට පිටින්) · 1:${plan.rr2.toFixed(1)}` : 'entry එක SL එකට වඩා පහළින්, plan නැහැ');
+  step(plan && plan.valid, `R:R අවම 1:${FIB_RR} (TP 127.2% දක්වා)`, plan ? `SL ${f(plan.sl)} (78.6% ට පිටින්) · 1:${plan.rr2.toFixed(1)}` : 'entry එක SL එක පහු කරලා, plan නැහැ');
 
   const bad = steps.find(s => !s.ok);
   res.ok = !bad;

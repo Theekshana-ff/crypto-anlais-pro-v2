@@ -395,7 +395,7 @@ function syncIndexFromStorage() {
   return idx;
 }
 
-export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup = [], showToast, onOpenAnalysis }) {
+export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup = [], source = 'Binance', showToast, onOpenAnalysis }) {
   runCleanup();
   const canvas = document.getElementById('ca-canvas');
   const stage = document.getElementById('ca-stage');
@@ -636,7 +636,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
     if (!c) return;
     const chg = c.open > 0 ? ((c.close - c.open) / c.open) * 100 : 0;
     const cls = c.close >= c.open ? 'up' : 'down';
-    ohlcEl.innerHTML = `<span><b>${escapeHtml(pair.replace(/USDT$/, '/USDT'))}</b> · ${escapeHtml(tf)} · BINANCE</span><span>O <b class="${cls}">${formatPrice(c.open)}</b> H <b class="${cls}">${formatPrice(c.high)}</b> L <b class="${cls}">${formatPrice(c.low)}</b> C <b class="${cls}">${formatPrice(c.close)}</b> <span class="${cls}">(${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</span></span>`;
+    ohlcEl.innerHTML = `<span><b>${escapeHtml(pair.replace(/USDT$/, '/USDT'))}</b> · ${escapeHtml(tf)} · ${escapeHtml(source.toUpperCase())}</span><span>O <b class="${cls}">${formatPrice(c.open)}</b> H <b class="${cls}">${formatPrice(c.high)}</b> L <b class="${cls}">${formatPrice(c.low)}</b> C <b class="${cls}">${formatPrice(c.close)}</b> <span class="${cls}">(${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</span></span>`;
   };
 
   // ---- Drawing Geometry & Rendering ----
@@ -732,7 +732,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
         const pct = p0.price ? (dp / p0.price) * 100 : 0;
         const bars = Math.round(p1.barIdx - p0.barIdx);
         const deg = (-Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180 / Math.PI).toFixed(1);
-        const txt = t === 'trend_angle' ? `${deg}°` : `${dp >= 0 ? '+' : ''}${formatPrice(Math.abs(dp))} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${bars} bars`;
+        const txt = t === 'trend_angle' ? `${deg}°` : `${dp >= 0 ? '+' : '-'}${formatPrice(Math.abs(dp))} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${bars} bars`;
         drawLabelPill(ctx, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2 - 14, txt, 'rgba(15,23,42,0.9)', col, 'center');
       }
     } else if (t === 'ray' || t === 'extended_line') {
@@ -1039,7 +1039,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       ctx.strokeStyle = boxCol; ctx.strokeRect(rx, ry, rw, rh);
       const label = t === 'date_range'
         ? `${bars} bars`
-        : `${dp >= 0 ? '+' : ''}${formatPrice(Math.abs(dp))} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${bars} bars`;
+        : `${dp >= 0 ? '+' : '-'}${formatPrice(Math.abs(dp))} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${bars} bars`;
       drawLabelPill(ctx, rx + rw / 2, ry - 12, label, boxCol, '#ffffff', 'center');
     } else if (t === 'rectangle' || t === 'rotated_rect') {
       const rx = Math.min(p0.x, p1.x), ry = Math.min(p0.y, p1.y);
@@ -1702,7 +1702,12 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       else st.draft = null;
       return;
     }
-    if (st.dragMode === 'handle' || st.dragMode === 'move') saveDrawings(true);
+    if ((st.dragMode === 'handle' || st.dragMode === 'move') && st.dragInfo) {
+      const { drawing, origPts } = st.dragInfo;
+      const moved = drawing.pts.some((p, i) => p.barIdx !== origPts[i].barIdx || p.price !== origPts[i].price);
+      if (moved) saveDrawings(true);
+      else st.undoStack.pop();   // only selected, nothing changed: Undo must not need an extra press
+    }
     st.dragMode = null;
     st.dragInfo = null;
   };
@@ -1909,7 +1914,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
     c.textAlign = 'left';
     c.fillStyle = '#f8fafc';
     c.font = `800 ${Math.round(16 * sc)}px Inter, sans-serif`;
-    c.fillText(`${pair.replace(/USDT$/, '/USDT')} · ${tf} · Binance`, Math.round(12 * sc), Math.round(headH / 2));
+    c.fillText(`${pair.replace(/USDT$/, '/USDT')} · ${tf} · ${source}`, Math.round(12 * sc), Math.round(headH / 2));
     const last = candles[candles.length - 1];
     if (last) {
       const chg = last.open > 0 ? ((last.close - last.open) / last.open) * 100 : 0;

@@ -68,7 +68,7 @@ export const crowdText = (price, oi) => (Math.abs(oi) < 0.01 || Math.abs(price) 
 export function fundingPage(W, { pair, k, f }) {
   const c = candleChart(W, 210, k), base = pair.replace(/USDT$/, ''), n = k.length;
   if (!f) return { chart: block(svg(W, 210, c.g, `${base} 4H candles`), i => ohlc(k[i]), n), after: card('Futures data නැහැ', 'gray', base, [['හේතුව', 'මේ coin එකේ futures data අපේ sources වල නැහැ']]) };
-  const slot = t => Math.floor((t - k[0].t) / (4 * H)), put = (rows, sum) => { const v = Array(n).fill(null); for (const [t, x] of rows) { const i = slot(t); if (i >= 0 && i < n) v[i] = sum && v[i] != null ? x + v[i] : x; } return v; };
+  const slot = t => Math.floor((t - k[0].t) / (4 * H)), put = (rows, sum) => { const v = Array(n).fill(null); for (const [t, x] of rows || []) { const i = slot(t); if (i >= 0 && i < n) v[i] = sum && v[i] != null ? x + v[i] : x; } return v; };
   const fr = put(f.fund), oi = put(f.oi), ls = put(f.ls), have = a => a.filter(v => v != null);
   let html = svg(W, 210, c.g, `${base} 4H candles`);
   if (have(fr).length > 2) {

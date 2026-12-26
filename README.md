@@ -1,4 +1,14 @@
-# CryptoAnlais Pro v2.82.1
+# CryptoAnlais Pro v2.82.2
+
+## v2.82.2: every file read again, faults fixed
+
+- SMC Top-Down: previous day high / low (PDH / PDL) was one day old on 1D candles and for the first candle after 00:00 UTC. It is also left out when that day is not fully loaded.
+- BTC correlation: candles are paired by time. When one list ended one candle earlier than the other, the number was wrong.
+- AI analysis: London / New York kill zones move 1 hour during US daylight saving, the same as on the pages.
+- Chart Analysis: a falling measure or info line shows the minus sign, Undo needs no extra press after only selecting a drawing, and the chart names the exchange its candles came from (Bybit / OKX when Binance does not answer). Page footers too.
+- Home: 24h high / low without a live ticker used the last 24 candles on every timeframe, now the last 24 hours.
+- "How long ago" on 5m and 15m shows minutes instead of "1 hour".
+- Wording that was the wrong way round for shorts (Fibonacci plan, AI plan status).
 
 ## v2.82.1: faults found in a full scan
 
