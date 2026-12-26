@@ -48,4 +48,10 @@ await run(add(so, c0 + 13.8, g.open.BTC.tp + 1, c0 + 13.7, c0 + 14), g); assert.
 const { stats, open: o1, seen } = b, old = { ...newState(), stats, open: o1, seen }; old.open = { BTC: { d: 1, entry: s.entry, sl: s.sl, tp: s.tp, rr: 1, t: s.t } };
 await run(win, old); assert.equal(old.stats.n, 2); assert.equal(old.strong.n + old.weak.n, 0, 'older trades only in the total');
 assert.match(statusText(newState(), 20, true), /20\/20/);
+
+// the picture: levels and star of the trade, no NaN, bare chart without a trade; the caption fits Telegram's limit
+const { chartSvg } = await import('../scripts/signal-chart.mjs');
+let pic; await step(newState(), 'BTC', so, 'Bybit', now(so), async (t, c) => { pic = c; assert(t.length <= 1024); });
+const svg = chartSvg(pic.coin, pic.k, pic.s); assert.match(svg, />LONG</); for (const w of ['TP', 'Entry', 'SL', 'Signal candle, volume']) assert(svg.includes(w), w);
+assert(!/NaN|undefined|Infinity/.test(svg + chartSvg('BTC', flat, null) + chartSvg('BTC', open, { ...s, t: 1 }))); assert.match(svg, /<path transform/);
 console.log('telegram-signals-test: OK');

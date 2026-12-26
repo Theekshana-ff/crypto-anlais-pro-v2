@@ -1,4 +1,9 @@
-# CryptoAnlais Pro v2.75.0
+# CryptoAnlais Pro v2.76.0
+
+## v2.76.0: the chart in Telegram
+
+- A new Entry message comes with a picture: 72 4H candles, volume, the Entry / SL / TP lines, the 8-day level that was broken and the signal candle. Same trade as the card on the Order Flow page.
+- `scripts/signal-chart.mjs` draws it with the Chrome that GitHub's runners already have. If that fails, the same text is sent without a picture. "Run workflow" sends the status with a BTC chart, to check that pictures work.
 
 ## v2.75.0: signals on 20 coins
 

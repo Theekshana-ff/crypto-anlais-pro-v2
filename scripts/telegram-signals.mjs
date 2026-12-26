@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { advance, netR, replay, strongAt, tooLate } from '../public/js/of-trade.js';
 import { ALL_TEST, COINS, testOf } from '../public/js/tested.js';
+import { chartPng } from './signal-chart.mjs';
 import { aiText, newAi, price, runAi } from './ai-check.mjs';
 
 const MS = 4 * 3600e3, FEE = 0.0011;
@@ -69,7 +70,7 @@ export async function step(state, coin, k, src, now, send) {
   const o = replay(k, MS).open, s = o && { ...o, strong: strongAt(k, o) }, last = k.at(-1);
   if (!s || tooLate(s, last, MS) || state.seen[coin] >= s.t) return true;
   const same = Object.values(state.open).filter(o => o.d === s.d).length;
-  await send(entryText(coin, s, last.c, src, same));
+  await send(entryText(coin, s, last.c, src, same), { coin, k, s });
   state.open[coin] = s; state.seen[coin] = s.t;
   return true;
 }
@@ -108,13 +109,20 @@ async function main() {
     process.exitCode = manual ? 1 : 0;      // no failure e-mail every 15 minutes before the setup is done
     return;
   }
-  const send = async text => {
+  const call = async (method, opt) => {
     let j;
-    try {
-      const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text }), signal: AbortSignal.timeout(10000) });
-      j = await r.json();
-    } catch (_) { throw new Error('Telegram unreachable'); }
+    try { j = await (await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', signal: AbortSignal.timeout(15000), ...opt })).json(); } catch (_) { throw new Error('Telegram unreachable'); }
     if (!j.ok) throw new Error(`Telegram refused the message (${j.error_code})`);
+  };
+  // chart: { coin, k, s } adds the picture. Without one, or when Telegram does not take it, the same text goes out alone.
+  const send = async (text, chart) => {
+    const png = chart && text.length <= 1024 ? await chartPng(chart.coin, chart.k, chart.s) : null;      // 1024 = Telegram's caption limit
+    if (png) try {
+      const body = new FormData();
+      body.append('chat_id', chat); body.append('caption', text); body.append('photo', new Blob([png], { type: 'image/png' }), 'chart.png');
+      return await call('sendPhoto', { body });
+    } catch (e) { console.log('picture not sent:', e.message); }
+    await call('sendMessage', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text }) });
   };
   let state = newState();
   try { state = { ...state, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) {}
@@ -133,7 +141,7 @@ async function main() {
   // Monday 02:00 UTC = 07:30 in Sri Lanka. It also shows that the service is still alive.
   const d = new Date(), week = d.toISOString().slice(0, 10);
   const weekly = d.getUTCDay() === 1 && d.getUTCHours() >= 2 && state.week !== week;
-  if (manual || weekly) try { await send(statusText(state, ok, manual)); if (weekly) state.week = week; } catch (e) { failed = true; console.log(e.message); }
+  if (manual || weekly) try { await send(statusText(state, ok, manual), manual && data[0].k ? { coin: COINS[0], k: data[0].k, s: state.open[COINS[0]] || null } : undefined); if (weekly) state.week = week; } catch (e) { failed = true; console.log(e.message); }
   fs.writeFileSync(file, JSON.stringify(state));
   if (failed || !ok) process.exitCode = 1;
 }
