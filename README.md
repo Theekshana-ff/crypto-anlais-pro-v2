@@ -1,4 +1,16 @@
-# CryptoAnlais Pro v2.77.0
+# CryptoAnlais Pro v2.78.0
+
+## v2.78.0: detections checked
+
+Checked on 1410 moments of real 4H candles (10 coins), each against a separate rule; `tests/detection-test.mjs` keeps checking them.
+
+- SMC / ICT: order blocks and FVGs start at their own candle, BOS / CHoCH lines run from the broken swing to the candle that broke it, green up and red down (they were drawn at fixed places). Filled gaps and broken blocks are no longer drawn. A level that price already closed through does not count as a liquidity sweep (42% of the old ones), also on the Multi-Timeframe page.
+- Elliott: waves are numbered only when the count keeps the basic rules. 97% of the old counts broke one. Otherwise the page says there is no clear count and gives no direction.
+- Wyckoff: the range is taken from the candles before the last 12, so a Spring / UTAD is no longer measured against itself, and the newest event decides.
+- MSNR: a zone that price closed through flips; RBS / SBR is written only on a real flip.
+- Patterns: double top, evening star, hanging man and inverted hammer added; hammer and shooting star need the right move before them; double tops / bottoms need a real swing (1.5 ATR) between the two and a move into them.
+- Zones: a zone not yet broken comes first and starts at its own candle.
+- Own plans of the changed pages, 10 coins, 2023 to 2026: Wyckoff -0.10R, Elliott -0.05R (1150 trades instead of 13,498), MSNR -0.06R. Still losing: correct labels are for reading the chart, not a signal. The tested 4H rule and Telegram are unchanged.
 
 ## v2.77.0: chart accuracy
 

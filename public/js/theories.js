@@ -181,25 +181,28 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
   }
 
   if (methodId === 'theory-wyckoff') {
-    const rangeSlice = vis.slice(-45, -2);
+    // The range is what was there BEFORE the last 12 candles; those 12 are then read against it.
+    // (With them inside, a Spring was measured against its own low.)
+    const rangeSlice = vis.slice(-57, -12);
     const creek = Math.max(...rangeSlice.map(c => c.high));
     const ice = Math.min(...rangeSlice.map(c => c.low));
     const rangeH = creek - ice;
     let spring = null, utad = null, sos = null, sow = null;
     for (let i = vis.length - 12; i < vis.length; i++) {
       const c = vis[i];
-      if (c.low < ice * 1.001 && c.close > ice) spring = { idx: i, price: c.low, label: 'Spring' };
-      if (c.high > creek * 0.999 && c.close < creek) utad = { idx: i, price: c.high, label: 'UTAD' };
+      if (c.low < ice && c.close > ice) spring = { idx: i, price: c.low, label: 'Spring' };
+      if (c.high > creek && c.close < creek) utad = { idx: i, price: c.high, label: 'UTAD' };
       if (c.close > creek && c.close > c.open) sos = { idx: i, price: c.high, label: 'SOS' };
       if (c.close < ice && c.close < c.open) sow = { idx: i, price: c.low, label: 'SOW' };
     }
 
     let phase = 'Trading Range (Phase B)', dir = 'WAIT', bias = 'Neutral', conf = 52;
-    if (spring || sos) {
-      phase = sos ? 'Markup (Phase D · SOS)' : 'Accumulation (Phase C · Spring)';
+    const lastEvt = [spring, utad, sos, sow].filter(Boolean).sort((a, b) => b.idx - a.idx)[0];   // the newest event decides
+    if (lastEvt && (lastEvt === spring || lastEvt === sos)) {
+      phase = lastEvt === sos ? 'Markup (Phase D · SOS)' : 'Accumulation (Phase C · Spring)';
       dir = 'LONG'; bias = 'Bullish'; conf = spring && sos ? 86 : 74;
-    } else if (utad || sow) {
-      phase = sow ? 'Markdown (Phase D · SOW)' : 'Distribution (Phase C · UTAD)';
+    } else if (lastEvt) {
+      phase = lastEvt === sow ? 'Markdown (Phase D · SOW)' : 'Distribution (Phase C · UTAD)';
       dir = 'SHORT'; bias = 'Bearish'; conf = utad && sow ? 86 : 74;
     } else if (price < ice + rangeH * 0.35) {
       phase = 'Accumulation Zone (Low Range)'; dir = 'LONG'; bias = 'Bullish'; conf = 62;
@@ -219,7 +222,7 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
         { label: 'Wyckoff Phase', val: phase, cls: dir === 'LONG' ? 'up' : (dir === 'SHORT' ? 'down' : '') },
         { label: 'Creek (Resistance)', val: formatPrice(creek), cls: 'down' },
         { label: 'Ice (Support)', val: formatPrice(ice), cls: 'up' },
-        { label: 'Key Event', val: (spring || utad || sos || sow)?.label || 'Consolidating' }
+        { label: 'Key Event', val: lastEvt?.label || 'Consolidating' }
       ],
       checks: [
         { label: 'Clear Trading Range (Ice & Creek) identified', ok: rangeH > atr * 1.2 },
@@ -246,26 +249,32 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
         }
       }
     }
-    const wavePts = zig.slice(-6);
-    const isImpulseUp = wavePts.length >= 2 && wavePts[wavePts.length - 1].price > wavePts[0].price;
-    const labels = wavePts.length >= 6 ? ['0', '1', '2', '3', '4', '5'] : ['0', 'A', 'B', 'C', 'D', 'E'].slice(0, wavePts.length);
-    const waves = wavePts.map((p, idx) => ({ ...p, label: labels[idx] }));
+    // A count is shown only when it keeps the basic rules: wave 2 does not pass the start of wave 1, wave 3 goes beyond
+    // wave 1 and is not the shortest, wave 4 stays out of wave 1, wave 5 goes beyond wave 3.
+    const countOk = (pts, u) => {
+      const v = pts.map(x => x.price * u);
+      if (!(v[1] > v[0] && v[2] > v[0] && v[3] > v[1] && v[4] > v[1])) return false;
+      return v.length < 6 || (v[5] > v[3] && !(v[3] - v[2] < v[1] - v[0] && v[3] - v[2] < v[5] - v[4]));
+    };
+    let wavePts = zig.slice(-6), counted = 0;
+    for (const len of [6, 5]) {
+      const pts = zig.slice(-len);
+      if (pts.length < len) continue;
+      const u = pts[1].price > pts[0].price ? 1 : -1;
+      // still valid with the last close: wave 4 may not have fallen into wave 1 since
+      if (countOk(pts, u) && (len === 6 || price * u > pts[1].price * u)) { wavePts = pts; counted = u; break; }
+    }
+    const waves = wavePts.map((p, idx) => ({ ...p, label: counted ? String(idx) : '' }));
     const lastW = waves[waves.length - 1];
     const prevW = waves[waves.length - 2];
 
-    let dir = 'WAIT', bias = 'Neutral', conf = 55, waveState = 'Forming Wave';
-    if (waves.length >= 5) {
-      if (isImpulseUp) {
-        dir = lastW.label === '5' ? 'SHORT' : 'LONG';
-        bias = dir === 'LONG' ? 'Bullish' : 'Bearish';
-        waveState = lastW.label === '5' ? 'Wave 5 Peak → ABC Correction' : 'Bullish Impulse (Wave 3/5)';
-        conf = 72;
-      } else {
-        dir = lastW.label === '5' ? 'LONG' : 'SHORT';
-        bias = dir === 'LONG' ? 'Bullish' : 'Bearish';
-        waveState = lastW.label === '5' ? 'Wave 5 Bottom → ABC Bounce' : 'Bearish Impulse (Wave 3/5)';
-        conf = 72;
-      }
+    let dir = 'WAIT', bias = 'Neutral', conf = 40, waveState = 'No clear wave count';
+    if (counted) {
+      const done = lastW.label === '5';
+      dir = (counted > 0) !== done ? 'LONG' : 'SHORT';
+      bias = dir === 'LONG' ? 'Bullish' : 'Bearish';
+      waveState = done ? (counted > 0 ? 'Wave 5 Peak → ABC Correction' : 'Wave 5 Bottom → ABC Bounce') : `${counted > 0 ? 'Bullish' : 'Bearish'} Impulse (Wave 5 next)`;
+      conf = 72;
     }
     const sl = prevW ? (dir === 'LONG' ? Math.min(prevW.price, price - atr * 1.4) : Math.max(prevW.price, price + atr * 1.4)) : null;
     const plan = buildForecastPlan(dir, price, atr, price, sl, null, null, isLive);
@@ -275,13 +284,13 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
       summary: `${waveState}. ${waves.length} wave pivots detected on closed candles.`,
       metrics: [
         { label: 'Wave Structure', val: waveState, cls: dir === 'LONG' ? 'up' : (dir === 'SHORT' ? 'down' : '') },
-        { label: 'Active Wave', val: lastW ? `Wave ${lastW.label}` : '—' },
+        { label: 'Last Wave', val: counted ? `Wave ${lastW.label}` : '—' },
         { label: 'Last Pivot', val: lastW ? formatPrice(lastW.price) : '—' },
         { label: 'Invalidation', val: plan.sl ? formatPrice(plan.sl) : '—', cls: 'down' }
       ],
       checks: [
         { label: 'Alternating ZigZag wave pivots detected', ok: waves.length >= 4 },
-        { label: 'Wave 3/5 impulse or ABC correction mapped', ok: waves.length >= 5 },
+        { label: 'Impulse count keeps the Elliott rules', ok: !!counted },
         { label: 'Fibonacci risk-reward target valid', ok: plan.signal !== 'WAIT' }
       ],
       plan,
@@ -340,13 +349,13 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
       summary: `Structure: ${smc.structureTrend} · ${smc.zoneBadge}. ${smc.lastBOS ? `Last BOS: ${smc.lastBOS.dir}` : 'No recent BOS'}.`,
       metrics: [
         { label: 'Structure Trend', val: smc.structureTrend, cls: bias === 'Bullish' ? 'up' : (bias === 'Bearish' ? 'down' : '') },
-        { label: 'Last BOS / CHoCH', val: smc.lastBOS ? `BOS ${smc.lastBOS.dir}` : (smc.lastCHoCH ? `CHoCH ${smc.lastCHoCH.dir}` : 'None') },
-        { label: 'Active OB', val: dir === 'LONG' && smc.bullishOB ? formatPrice(smc.bullishOB.high) : (smc.bearishOB ? formatPrice(smc.bearishOB.low) : 'None') },
+        { label: 'Last BOS / CHoCH', val: smc.latestStructureEvent ? `${smc.latestStructureEvent.type} ${smc.latestStructureEvent.dir}` : 'None' },
+        { label: 'Active OB', val: dir === 'LONG' ? (smc.bullishOB?.valid ? formatPrice(smc.bullishOB.high) : 'None') : (smc.bearishOB?.valid ? formatPrice(smc.bearishOB.low) : 'None') },
         { label: 'Liquidity Sweep', val: smc.sslSweep ? 'SSL Swept' : (smc.bslSweep ? 'BSL Swept' : 'Resting') }
       ],
       checks: [
         { label: 'BOS / CHoCH Market Structure confirmed', ok: !!(smc.lastBOS || smc.lastCHoCH) },
-        { label: 'Valid Order Block or FVG detected', ok: !!(smc.bullishOB || smc.bearishOB || smc.fvg) },
+        { label: 'Valid Order Block or FVG detected', ok: !!(smc.bullishOB?.valid || smc.bearishOB?.valid || smc.fvg?.valid) },
         { label: 'Liquidity sweep (SSL / BSL) detected', ok: !!(smc.sslSweep || smc.bslSweep) }
       ],
       plan,
@@ -398,7 +407,8 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
     for (let i = 5; i < vis.length; i++) {
       const c = vis[i], prev5 = vis[i - 5].close;
       const pct5 = ((c.close - prev5) / prev5) * 100;
-      const rv = volAvg > 0 ? c.volume / volAvg : 1;
+      const prevV = vis.slice(Math.max(0, i - 25), i), avgV = prevV.reduce((t, x) => t + x.volume, 0) / prevV.length;
+      const rv = avgV > 0 ? c.volume / avgV : 1;
       if (pct5 >= 3.5 && rv >= 1.6) events.push({ idx: i, price: c.high, label: 'FOMO', type: 'euphoria' });
       else if (pct5 <= -3.5 && rv >= 1.6) events.push({ idx: i, price: c.low, label: 'Panic', type: 'panic' });
     }
@@ -520,21 +530,23 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
 
   if (methodId === 'theory-msnr') {
     // Malaysian Support & Resistance: Fresh Body-to-Wick SNR, RBS/SBR Flip, Engulfing Confirmation
-    const resZones = highs.slice(-4).map(h => {
-      const c = vis[h.index];
-      const bodyTop = Math.max(c.open, c.close);
-      const tested = vis.slice(h.index + 2).some(x => x.high >= bodyTop);
-      return { low: bodyTop, high: c.high, idx: h.index, fresh: !tested, kind: 'RES' };
-    });
-    const supZones = lows.slice(-4).map(l => {
-      const c = vis[l.index];
-      const bodyBot = Math.min(c.open, c.close);
-      const tested = vis.slice(l.index + 2).some(x => x.low <= bodyBot);
-      return { low: c.low, high: bodyBot, idx: l.index, fresh: !tested, kind: 'SUP' };
-    });
-
-    const nearSup = supZones.filter(z => z.high <= price * 1.015).sort((a, b) => b.high - a.high)[0] || supZones[supZones.length - 1];
-    const nearRes = resZones.filter(z => z.low >= price * 0.985).sort((a, b) => a.low - b.low)[0] || resZones[resZones.length - 1];
+    // A zone that price CLOSED through is no longer that zone: it flips (resistance -> support = RBS, support -> resistance = SBR)
+    // until a close goes back through it.
+    const zonesOf = (pv, isHigh) => {
+      const c = vis[pv.index];
+      const z = isHigh ? { low: Math.max(c.open, c.close), high: c.high } : { low: c.low, high: Math.min(c.open, c.close) };
+      const rest = vis.slice(pv.index + 2);
+      const brk = rest.findIndex(x => (isHigh ? x.close > z.high : x.close < z.low));
+      const sup = isHigh === (brk >= 0);                                   // broken high = support, unbroken low = support
+      const seen = brk >= 0 ? rest.slice(brk + 1) : rest;
+      if (brk >= 0 && seen.some(x => (sup ? x.close < z.low : x.close > z.high))) return null;
+      const fresh = !seen.some(x => (sup ? x.low <= z.high : x.high >= z.low));
+      return { ...z, idx: pv.index, fresh, flip: brk >= 0, kind: sup ? 'SUP' : 'RES' };
+    };
+    const allZones = [...highs.slice(-6).map(p => zonesOf(p, true)), ...lows.slice(-6).map(p => zonesOf(p, false))].filter(Boolean);
+    const nearSup = allZones.filter(z => z.kind === 'SUP' && z.low <= price).sort((a, b) => b.high - a.high)[0];
+    const nearRes = allZones.filter(z => z.kind === 'RES' && z.high >= price).sort((a, b) => a.low - b.low)[0];
+    const zoneName = (z) => (z ? `${z.fresh ? 'Fresh' : 'Tested'} ${z.kind === 'SUP' ? 'Support' : 'Resistance'}${z.flip ? (z.kind === 'SUP' ? ' (RBS)' : ' (SBR)') : ''}` : 'No SNR zone');
 
     // Check Engulfing on last 3 bars
     let engulf = null;
@@ -550,10 +562,10 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
     let dir = 'WAIT', bias = 'Neutral', conf = 58, flipTxt = 'Fresh SNR';
     if (engulf ? engulf.dir === 'Bullish' : distSup < distRes) {
       dir = 'LONG'; bias = 'Bullish'; conf = engulf?.dir === 'Bullish' ? 84 : 68;
-      flipTxt = nearSup?.fresh ? 'Fresh Support (RBS)' : 'Tested Support';
+      flipTxt = zoneName(nearSup);
     } else if (engulf ? engulf.dir === 'Bearish' : distRes < distSup) {
       dir = 'SHORT'; bias = 'Bearish'; conf = engulf?.dir === 'Bearish' ? 84 : 68;
-      flipTxt = nearRes?.fresh ? 'Fresh Resistance (SBR)' : 'Tested Resistance';
+      flipTxt = zoneName(nearRes);
     }
 
     const sl = dir === 'LONG' ? (nearSup ? nearSup.low - atr * 0.35 : price - atr * 1.5) : (nearRes ? nearRes.high + atr * 0.35 : price + atr * 1.5);
@@ -575,7 +587,7 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
         { label: 'Engulfing candle confirmation', ok: !!engulf }
       ],
       plan,
-      overlay: { kind: 'msnr', sup: nearSup, res: nearRes, engulf }
+      overlay: { kind: 'msnr', sup: nearSup && { ...nearSup, name: zoneName(nearSup) }, res: nearRes && { ...nearRes, name: zoneName(nearRes) }, engulf }
     };
   }
 
@@ -739,25 +751,21 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
     tag('VAL', pad.left + 4, yL + 7, '#2563eb');
   } else if (ov.kind === 'smc' && ov.smc) {
     const s = ov.smc;
-    if (s.bullishOB) {
-      const y1 = clampY(yFor(s.bullishOB.high)), y2 = clampY(yFor(s.bullishOB.low));
-      ctx.fillStyle = 'rgba(22,163,74,0.16)'; ctx.fillRect(pad.left, y1, plotW, Math.max(8, y2 - y1));
-      tag('Bull OB', pad.left + 4, y1 + 8, '#16a34a');
-    }
-    if (s.bearishOB) {
-      const y1 = clampY(yFor(s.bearishOB.high)), y2 = clampY(yFor(s.bearishOB.low));
-      ctx.fillStyle = 'rgba(220,38,38,0.16)'; ctx.fillRect(pad.left, y1, plotW, Math.max(8, y2 - y1));
-      tag('Bear OB', pad.left + 4, y1 + 8, '#dc2626');
-    }
-    if (s.fvg) {
-      const y1 = clampY(yFor(s.fvg.high)), y2 = clampY(yFor(s.fvg.low));
-      ctx.fillStyle = 'rgba(59,130,246,0.22)'; ctx.fillRect(pad.left + plotW * 0.5, y1, plotW * 0.5, Math.max(6, y2 - y1));
-      tag('FVG', right - 4, y1 + 8, '#2563eb', '#fff', 'right');
-    }
-    if (s.lastBOS) {
-      const y = clampY(yFor(s.lastBOS.level));
-      dashLine(pad.left + plotW * 0.35, y, right, y, s.lastBOS.dir === 'Bullish' ? '#16a34a' : '#dc2626', [5, 3], 1.4);
-      tag(`BOS ${s.lastBOS.dir}`, pad.left + plotW * 0.45, y - 8, s.lastBOS.dir === 'Bullish' ? '#16a34a' : '#dc2626');
+    // SMC indexes count from the last 80 closed candles, which is what this chart shows
+    const shift = vis.length - Math.min(80, vis.length);
+    const box = (z, fill, name, col) => {
+      const y1 = clampY(yFor(z.high)), y2 = clampY(yFor(z.low)), x = Math.max(pad.left, xFor(z.index + shift) - cw / 2);
+      ctx.fillStyle = fill; ctx.fillRect(x, y1, right - x, Math.max(8, y2 - y1));
+      tag(name, Math.min(x, right - 52), y1 + 8, col);
+    };
+    if (s.bullishOB?.valid) box(s.bullishOB, 'rgba(22,163,74,0.16)', 'Bull OB', '#16a34a');
+    if (s.bearishOB?.valid) box(s.bearishOB, 'rgba(220,38,38,0.16)', 'Bear OB', '#dc2626');
+    if (s.fvg?.valid) box(s.fvg, 'rgba(59,130,246,0.22)', 'FVG', '#2563eb');
+    for (const ev of [s.lastCHoCH, s.lastBOS]) {
+      if (!ev) continue;
+      const y = clampY(yFor(ev.level)), x1 = xFor(ev.from + shift), x2 = xFor(ev.index + shift), col = ev.dir === 'Bullish' ? '#16a34a' : '#dc2626';
+      dashLine(x1, y, x2, y, col, [5, 3], 1.4);
+      tag(`${ev.type} ${ev.dir}`, Math.max(pad.left + 40, (x1 + x2) / 2), ev.dir === 'Bullish' ? y - 9 : y + 9, col, '#fff', 'center');
     }
   } else if (ov.kind === 'meanrev') {
     const u2 = ov.sma.map((m, i) => m != null && ov.sd[i] != null ? m + ov.sd[i] * 2 : null);
@@ -779,13 +787,13 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
   } else if (ov.kind === 'msnr') {
     if (ov.res) {
       const y1 = clampY(yFor(ov.res.high)), y2 = clampY(yFor(ov.res.low));
-      ctx.fillStyle = 'rgba(220,38,38,0.18)'; ctx.fillRect(pad.left, y1, plotW, Math.max(6, y2 - y1));
-      tag(ov.res.fresh ? 'Fresh SBR / Res' : 'Resistance SNR', pad.left + 4, y1 + 8, '#dc2626');
+      ctx.fillStyle = 'rgba(220,38,38,0.18)'; const zx = Math.max(pad.left, xFor(ov.res.idx) - cw / 2); ctx.fillRect(zx, y1, right - zx, Math.max(6, y2 - y1));
+      tag(ov.res.name, pad.left + 4, y1 + 8, '#dc2626');
     }
     if (ov.sup) {
       const y1 = clampY(yFor(ov.sup.high)), y2 = clampY(yFor(ov.sup.low));
-      ctx.fillStyle = 'rgba(22,163,74,0.18)'; ctx.fillRect(pad.left, y1, plotW, Math.max(6, y2 - y1));
-      tag(ov.sup.fresh ? 'Fresh RBS / Sup' : 'Support SNR', pad.left + 4, y1 + 8, '#16a34a');
+      ctx.fillStyle = 'rgba(22,163,74,0.18)'; const zx = Math.max(pad.left, xFor(ov.sup.idx) - cw / 2); ctx.fillRect(zx, y1, right - zx, Math.max(6, y2 - y1));
+      tag(ov.sup.name, pad.left + 4, y1 + 8, '#16a34a');
     }
   } else if (ov.kind === 'dow' && ov.ema50) {
     lineSeries(ov.ema50, '#2563eb', 1.6);
@@ -855,6 +863,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
     ov.waves.forEach((wv, i) => { const x = xFor(wv.index), y = yFor(wv.price); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
     ctx.stroke(); ctx.restore();
     for (const wv of ov.waves) {
+      if (!wv.label) continue;
       const x = xFor(wv.index), y = yFor(wv.price);
       tag(wv.label, x, wv.t === 'H' ? y - 11 : y + 11, '#d97706', '#fff', 'center');
     }

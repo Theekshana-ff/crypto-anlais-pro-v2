@@ -55,7 +55,7 @@ function analyze(c,dir){
  if(zone){fvg=[1,2,3].some(k=>{const a=c[zone.i+k-1],b=c[zone.i+k+1];return b&&(d>0?b.low>a.high:b.high<a.low)});
   const inz=y=>y.low<=zone.hi&&y.high>=zone.lo;touch=c.slice(-10).some(inz);
   let visits=0,was=true;for(const y of c.slice(zone.i+4)){const z=inz(y);if(z&&!was)visits++;was=z}fresh=visits<=1}
- const piv=d>0?L:H;let sweep=null;for(let i=n-30;i<n;i++){const p=piv.filter(q=>q.i<i-3).pop();if(p&&(d>0?c[i].low<p.p&&c[i].close>p.p:c[i].high>p.p&&c[i].close<p.p))sweep={i,p:d>0?c[i].low:c[i].high}}
+ const piv=d>0?L:H;let sweep=null;for(let i=n-30;i<n;i++){const p=piv.filter(q=>q.i<i-3).pop();if(p&&!c.slice(p.i+1,i).some(y=>(y.close-p.p)*d<0)&&(d>0?c[i].low<p.p&&c[i].close>p.p:c[i].high>p.p&&c[i].close<p.p))sweep={i,p:d>0?c[i].low:c[i].high}}
  const opp=d>0?H:L;let bos=null;const q=opp[opp.length-1];if(q){const j=c.findIndex((y,i)=>i>q.i&&(y.close-q.p)*d>0);if(j>=n-10)bos={i:j,p:q.p,type:st===d?'BOS':'CHoCH'}}
  const a=c[n-2],body=Math.abs(last.close-last.open),wick=d>0?Math.min(last.open,last.close)-last.low:last.high-Math.max(last.open,last.close);
  const engulf=(last.close-last.open)*d>0&&(a.close-a.open)*d<0&&body>Math.abs(a.close-a.open),pin=wick>body*2;

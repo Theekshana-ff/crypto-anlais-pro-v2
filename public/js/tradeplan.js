@@ -11,9 +11,9 @@ import { acc, icon } from './ui.js';
 const MS = 4 * 3600e3, TTL = 20e3;
 // Same test for each theory page's own 4H plan: trades, wins %, average R after 0.15% costs. All of them lost.
 export const METHOD_TEST = {
-  'theory-dow': [9202, 35.5, -0.095], 'theory-wyckoff': [8793, 30.2, -0.095], 'theory-elliott': [13380, 38.8, -0.062],
+  'theory-dow': [9202, 35.5, -0.095], 'theory-wyckoff': [6083, 29.8, -0.096], 'theory-elliott': [1150, 38.7, -0.054],
   'theory-amt': [11918, 38.4, -0.039], 'theory-smc': [13647, 39.7, -0.032], 'theory-meanrev': [10264, 36.9, -0.102],
-  'theory-reflexivity': [2714, 39.8, -0.024], 'theory-emh': [4237, 39.3, -0.034], 'theory-mpt': [8343, 38.1, -0.066], 'theory-msnr': [12804, 37.6, -0.077]
+  'theory-reflexivity': [2714, 39.8, -0.024], 'theory-emh': [4237, 39.3, -0.034], 'theory-mpt': [8343, 38.1, -0.066], 'theory-msnr': [13115, 39.1, -0.060]
 };
 
 const get = (k, d) => { try { const v = parseFloat(localStorage.getItem(k)); return v > 0 ? v : d; } catch (_) { return d; } };

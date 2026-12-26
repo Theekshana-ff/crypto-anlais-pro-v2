@@ -159,7 +159,7 @@ export function smcTopDown(data, tfs, live) {
   let sweep = null;
   for (let i = Math.max(enter - 3, base + 3); i < L.length; i++) {
     const p = piv.filter(q => q.i + 2 <= i - 1 && q.i < i).pop();
-    if (!p) continue;
+    if (!p || L.slice(p.i + 1, i).some(y => (y.close - p.p) * d < 0)) continue;   // already closed through: broken, not swept
     const hit = d > 0 ? L[i].low < p.p && L[i].close > p.p : L[i].high > p.p && L[i].close < p.p;
     if (hit) sweep = { i, level: p.p, p: d > 0 ? L[i].low : L[i].high, from: p.i };
   }

@@ -184,16 +184,18 @@ export function analyzeZones(candles) {
   const price = last.close;
   const { highs, lows } = findPivots(recent, 3, 2);
 
-  let supplyPivot = [...highs].reverse().find(p => p.price >= price * 1.002)
-    || highs.reduce((a, b) => (b.price > a.price ? b : a), { index: Math.max(0, recent.length - 20), price: Math.max(...recent.map(c => c.high)) });
+  let supplyPivot = [...highs].reverse().find(p => p.price >= price * 1.002 && !recent.slice(p.index + 1).some(c => c.close > p.price))
+    || [...highs].reverse().find(p => p.price >= price * 1.002)
+    || recent.reduce((a, c, index) => (c.high > a.price ? { index, price: c.high } : a), { index: 0, price: -Infinity });   // none above price: the highest candle itself
   const supHigh = supplyPivot.price;
   const supLowCand = Math.min(recent[supplyPivot.index]?.open || supHigh * 0.992, recent[supplyPivot.index]?.close || supHigh * 0.992);
   const supActualLow = supLowCand < supHigh ? Math.max(supLowCand, supHigh * 0.985) : supHigh * 0.991;
   const supTouches = recent.slice(supplyPivot.index + 2).filter(c => c.high >= supActualLow && c.high <= supHigh * 1.005).length;
   const supStatus = recent.slice(supplyPivot.index + 1).some(c => c.close > supHigh) ? 'Broken' : (supTouches > 0 ? 'Tested' : 'Fresh');
 
-  let demandPivot = [...lows].reverse().find(p => p.price <= price * 0.998)
-    || lows.reduce((a, b) => (b.price < a.price ? b : a), { index: Math.max(0, recent.length - 10), price: Math.min(...recent.map(c => c.low)) });
+  let demandPivot = [...lows].reverse().find(p => p.price <= price * 0.998 && !recent.slice(p.index + 1).some(c => c.close < p.price))
+    || [...lows].reverse().find(p => p.price <= price * 0.998)
+    || recent.reduce((a, c, index) => (c.low < a.price ? { index, price: c.low } : a), { index: 0, price: Infinity });
   const demLow = demandPivot.price;
   const demHighCand = Math.max(recent[demandPivot.index]?.open || demLow * 1.008, recent[demandPivot.index]?.close || demLow * 1.008);
   const demActualHigh = demHighCand > demLow ? Math.min(demHighCand, demLow * 1.015) : demLow * 1.009;
@@ -216,6 +218,7 @@ export function analyzeZones(candles) {
     supply: { low: supActualLow, high: supHigh, status: supStatus, index: supplyPivot.index },
     demand: { low: demLow, high: demActualHigh, status: demStatus, index: demandPivot.index },
     brokenSupport: olderSupport,
+    recentStart: candles.length - recent.length,   // zone indexes count from this candle
     distRes,
     distSup,
     rangePos,
@@ -387,17 +390,17 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
     const c = recent[i];
     if (activeHigh && c.close > activeHigh.price) {
       if (structureTrend === 'Bearish') {
-        lastCHoCH = { type: 'CHoCH', dir: 'Bullish', level: activeHigh.price, index: i };
+        lastCHoCH = { type: 'CHoCH', dir: 'Bullish', level: activeHigh.price, from: activeHigh.index, index: i };
       } else {
-        lastBOS = { type: 'BOS', dir: 'Bullish', level: activeHigh.price, index: i };
+        lastBOS = { type: 'BOS', dir: 'Bullish', level: activeHigh.price, from: activeHigh.index, index: i };
       }
       structureTrend = 'Bullish';
       activeHigh = null;
     } else if (activeLow && c.close < activeLow.price) {
       if (structureTrend === 'Bullish') {
-        lastCHoCH = { type: 'CHoCH', dir: 'Bearish', level: activeLow.price, index: i };
+        lastCHoCH = { type: 'CHoCH', dir: 'Bearish', level: activeLow.price, from: activeLow.index, index: i };
       } else {
-        lastBOS = { type: 'BOS', dir: 'Bearish', level: activeLow.price, index: i };
+        lastBOS = { type: 'BOS', dir: 'Bearish', level: activeLow.price, from: activeLow.index, index: i };
       }
       structureTrend = 'Bearish';
       activeLow = null;
@@ -477,6 +480,7 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
         status: fullMit ? 'Mitigated' : (partMit ? 'Partially Mitigated' : 'Open'),
         valid: !fullMit
       };
+      if (fullMit) { fvg = null; continue; }   // a filled gap is gone: look for the newest one that is still open
       break;
     }
     if (c1.low > c3.high) {
@@ -493,6 +497,7 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
         status: fullMit ? 'Mitigated' : (partMit ? 'Partially Mitigated' : 'Open'),
         valid: !fullMit
       };
+      if (fullMit) { fvg = null; continue; }   // a filled gap is gone: look for the newest one that is still open
       break;
     }
   }
@@ -521,8 +526,10 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
   const findSweep = (pivots, isHigh) => {
     let best = null;
     for (const p of pivots.slice(-4)) {
-      for (let i = Math.max(p.index + 1, recent.length - SWEEP_WINDOW); i < recent.length; i++) {
+      for (let i = p.index + 1; i < recent.length; i++) {
         const c = recent[i];
+        if (isHigh ? c.close > p.price : c.close < p.price) break;   // closed beyond: the level is broken, no liquidity left to sweep
+        if (i < recent.length - SWEEP_WINDOW) continue;
         const swept = isHigh ? (c.high > p.price && c.close < p.price) : (c.low < p.price && c.close > p.price);
         if (!swept) continue;
         if (!best || i > best.index) {
@@ -940,22 +947,21 @@ export function analyzePatterns(candles) {
     const isGreen = c.close >= c.open;
     const prevRed = p.close < p.open;
     const prevGreen = p.close > p.open;
+    // The same shape means the opposite after the opposite move, so the 5 candles before it decide the name.
+    const before = p.close - recent[Math.max(0, i - 6)].close;
+    const p2Body = Math.abs(p2.close - p2.open);
+    const star = p2Body > 0 && Math.abs(p.close - p.open) < p2Body * 0.4 && p2Body / Math.max(p2.high - p2.low, 1e-12) > 0.5;
+    const mid2 = (p2.open + p2.close) / 2;
+    const add = (name, bias) => detected.push({ kind: 'Candle', name, bias, status: 'Confirmed', index: i });
 
-    if (isGreen && prevRed && c.close > p.open && c.open <= p.close && body > Math.abs(p.close - p.open)) {
-      detected.push({ kind: 'Candle', name: 'Bullish engulfing', bias: 'Bullish', status: 'Confirmed', index: i });
-    } else if (!isGreen && prevGreen && c.close < p.open && c.open >= p.close && body > Math.abs(p.close - p.open)) {
-      detected.push({ kind: 'Candle', name: 'Bearish engulfing', bias: 'Bearish', status: 'Confirmed', index: i });
-    } else if (lowerWick >= body * 2 && upperWick <= body * 0.6 && body / total < 0.38) {
-      detected.push({ kind: 'Candle', name: 'Hammer', bias: 'Bullish', status: 'Confirmed', index: i });
-    } else if (upperWick >= body * 2 && lowerWick <= body * 0.6 && body / total < 0.38) {
-      detected.push({ kind: 'Candle', name: 'Shooting star', bias: 'Bearish', status: 'Confirmed', index: i });
-    } else if (body / total < 0.1) {
-      detected.push({ kind: 'Candle', name: 'Doji', bias: 'Neutral', status: 'Confirmed', index: i });
-    } else if (body / total > 0.82) {
-      detected.push({ kind: 'Candle', name: 'Marubozu', bias: isGreen ? 'Bullish' : 'Bearish', status: 'Confirmed', index: i });
-    } else if (p2.close < p2.open && Math.abs(p.close - p.open) < Math.abs(p2.close - p2.open) * 0.4 && isGreen && c.close > (p2.open + p2.close) / 2) {
-      detected.push({ kind: 'Candle', name: 'Morning star', bias: 'Bullish', status: 'Confirmed', index: i });
-    }
+    if (star && p2.close < p2.open && isGreen && body > 0 && c.close > mid2) add('Morning star', 'Bullish');
+    else if (star && p2.close > p2.open && !isGreen && c.close < mid2) add('Evening star', 'Bearish');
+    else if (isGreen && prevRed && c.close > p.open && c.open <= p.close && body > Math.abs(p.close - p.open)) add('Bullish engulfing', 'Bullish');
+    else if (!isGreen && prevGreen && c.close < p.open && c.open >= p.close && body > Math.abs(p.close - p.open)) add('Bearish engulfing', 'Bearish');
+    else if (body / total < 0.1) add('Doji', 'Neutral');
+    else if (before !== 0 && lowerWick >= body * 2 && upperWick <= body * 0.6 && body / total < 0.38) before < 0 ? add('Hammer', 'Bullish') : add('Hanging man', 'Bearish');
+    else if (before !== 0 && upperWick >= body * 2 && lowerWick <= body * 0.6 && body / total < 0.38) before > 0 ? add('Shooting star', 'Bearish') : add('Inverted hammer', 'Bullish');
+    else if (body / total > 0.9) add('Marubozu', isGreen ? 'Bullish' : 'Bearish');
   }
 
   const uniqueCandle = [];
@@ -964,42 +970,44 @@ export function analyzePatterns(candles) {
     if (!seen.has(d.name)) { seen.add(d.name); uniqueCandle.push(d); }
   }
 
-  const { lows } = findPivots(recent, 2, 2);
-  let chartPattern = {
-    name: 'Double bottom',
-    bias: 'Bullish',
-    status: 'Forming',
-    baseLevel: Math.min(...recent.map(c => c.low)),
-    neckline: Math.max(...recent.slice(-20).map(c => c.high)),
-    target: 0,
-    p1Idx: Math.floor(recent.length * 0.35),
-    p2Idx: Math.floor(recent.length * 0.72)
+  // Double bottom / double top: two swings at about the same level, at least 5 candles apart, with a real swing (1.5 ATR)
+  // between them and a move of at least that size leading into the first one. Nothing beyond the level in between.
+  const patAtr = calcATR(candles, 14).at(-1) || last.close * 0.01;
+  const piv = findPivots(recent, 2, 2);
+  const start = candles.length - recent.length;
+  const findDouble = (d) => {                       // d = 1: bottom, -1: top (prices are mirrored)
+    const pts = d > 0 ? piv.lows : piv.highs;
+    const ext = (arr, far) => (far === (d > 0) ? Math.max(...arr.map(c => c.high)) : Math.min(...arr.map(c => c.low)));
+    for (let b = pts.length - 1; b >= Math.max(1, pts.length - 2); b--) {
+      for (let a = b - 1; a >= 0; a--) {
+        const p1 = pts[a], p2 = pts[b];
+        const neck = ext(recent.slice(p1.index, p2.index + 1), true);
+        const base = d > 0 ? Math.min(p1.price, p2.price) : Math.max(p1.price, p2.price);
+        const height = (neck - base) * d;
+        if (p2.index - p1.index < 5 || height < patAtr * 1.5 || Math.abs(p1.price - p2.price) > height * 0.25) continue;
+        if (recent.slice(p1.index + 1, p2.index).some(c => ((d > 0 ? c.low : c.high) - base) * d < 0)) continue;
+        const lead = candles.slice(Math.max(0, start + p1.index - 15), start + p1.index + 1);
+        if ((ext(lead, true) - base) * d < height) continue;
+        const after = recent.slice(p2.index + 1);
+        const failed = after.some(c => (c.close - base) * d < 0);
+        const confirmed = !failed && (last.close - neck) * d > 0;
+        return {
+          name: d > 0 ? 'Double bottom' : 'Double top', dir: d,
+          bias: failed ? 'Neutral' : (d > 0 ? 'Bullish' : 'Bearish'),
+          status: failed ? 'Failed' : (confirmed ? 'Confirmed' : 'Forming'),
+          baseLevel: base, neckline: neck, target: neck + height * d, p1Idx: p1.index, p2Idx: p2.index
+        };
+      }
+    }
+    return null;
   };
-
-  if (lows.length >= 2) {
-    const l2 = lows[lows.length - 1];
-    const l1 = lows[lows.length - 2];
-    const midHigh = Math.max(...recent.slice(l1.index, l2.index + 1).map(c => c.high));
-    const base = Math.min(l1.price, l2.price);
-    const height = midHigh - base;
-    // Two lows are a double bottom only when they sit at about the same level; any other pair of swing lows is not one.
-    const equal = height > 0 && Math.abs(l1.price - l2.price) <= height * 0.25;
-    const failed = recent.slice(l2.index + 1).some(c => c.close < base);
-    const confirmed = !failed && last.close > midHigh;
-    chartPattern = {
-      name: equal ? 'Double bottom' : 'No clear chart pattern',
-      bias: equal && !failed ? 'Bullish' : 'Neutral',
-      status: !equal ? 'None' : (failed ? 'Failed' : (confirmed ? 'Confirmed' : 'Forming')),
-      baseLevel: base,
-      neckline: midHigh,
-      target: midHigh + (midHigh - base),
-      p1Idx: l1.index,
-      p2Idx: l2.index
-    };
-  } else {
-    chartPattern.name = 'No clear chart pattern'; chartPattern.bias = 'Neutral'; chartPattern.status = 'None';
-    chartPattern.target = chartPattern.neckline + (chartPattern.neckline - chartPattern.baseLevel);
-  }
+  const found = [findDouble(1), findDouble(-1)].filter(Boolean)
+    .sort((a, b) => (a.status === 'Failed') - (b.status === 'Failed') || b.p2Idx - a.p2Idx);
+  const winLow = Math.min(...recent.map(c => c.low)), winHigh = Math.max(...recent.slice(-20).map(c => c.high));
+  const chartPattern = found[0] || {
+    name: 'No clear chart pattern', dir: 0, bias: 'Neutral', status: 'None',
+    baseLevel: winLow, neckline: winHigh, target: winHigh + (winHigh - winLow), p1Idx: 0, p2Idx: 0
+  };
 
   const primaryCandle = uniqueCandle[0] || { kind: 'Candle', name: 'No clear candle pattern', bias: 'Neutral', status: 'None', index: recent.length - 1 };
 
@@ -1015,7 +1023,7 @@ export function analyzePatterns(candles) {
     chartPattern,
     detectedList,
     recentStart: candles.length - recent.length,   // pattern indexes count from this candle
-    badge: { Confirmed: 'Bullish · confirmed', Forming: 'Forming · wait for close', Failed: 'Failed' }[chartPattern.status] || 'No chart pattern'
+    badge: { Confirmed: `${chartPattern.bias} · confirmed`, Forming: 'Forming · wait for close', Failed: 'Failed' }[chartPattern.status] || 'No chart pattern'
   };
 }
 

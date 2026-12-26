@@ -13,7 +13,8 @@ export function extras(a){const c=a.c,n=c.length,d=a.d,lv=[];
  let sd=null;for(let i=n-3;i>n-150&&i>0;i--){const b=c[i],m=c[i+1];if(Math.abs(b.close-b.open)>a.atr*.5||(m.close-m.open)*d<a.atr*1.2)continue;
   if(c.slice(i+2).some(y=>d>0?y.close<b.low:y.close>b.high))continue;const hit=c.slice(i+3).filter(y=>y.low<=b.high&&y.high>=b.low).length;sd={i,lo:b.low,hi:b.high,fresh:hit<=3};break}
  const pats=[],P=d>0?a.L:a.H,[p1,p2,p3]=P.slice(-3);const near=(x,y)=>Math.abs(x.p-y.p)<a.atr*.6;
- if(p3&&near(p2,p3))pats.push(d>0?'Double bottom':'Double top');
+ const deep=(x,y)=>y.i-x.i>=5&&Math.max(...c.slice(x.i,y.i+1).map(v=>d>0?v.high-x.p:x.p-v.low))>=a.atr*1.5;   // a real swing between the two
+ if(p3&&near(p2,p3)&&deep(p2,p3))pats.push(d>0?'Double bottom':'Double top');
  if(p3&&near(p1,p3)&&(p1.p-p2.p)*d>a.atr*.6&&(p3.p-p2.p)*d>a.atr*.6)pats.push(d>0?'Inverse H&S':'H&S');
  const pole=(c[n-13].close-c[n-25].close)*d,r=c.slice(-12),h=Math.max(...r.map(x=>x.high))-Math.min(...r.map(x=>x.low)),drift=(a.last-c[n-13].close)*d;
  if(pole>a.atr*4&&h<pole*.5&&drift<=0)pats.push(d>0?'Bull flag':'Bear flag');

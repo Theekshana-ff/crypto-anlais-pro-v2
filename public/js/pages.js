@@ -639,6 +639,8 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
 const CANDLE_GUIDE = [
   { name: 'Hammer', tag: 'Bullish', cls: 'green', desc: 'පහළට ගිහින් ආපහු ඉහළට ඇදුණා. පතුලක පෙනෙනවා', svg: `<svg width="60" height="50" viewBox="0 0 60 50"><line x1="30" y1="8" x2="30" y2="44" stroke="#16a34a" stroke-width="2"/><rect x="24" y="10" width="12" height="9" fill="#16a34a" rx="1"/></svg>` },
   { name: 'Shooting star', tag: 'Bearish', cls: 'red', desc: 'ඉහළට ගිහින් ආපහු පහළට ඇදුණා. මුදුනක පෙනෙනවා', svg: `<svg width="60" height="50" viewBox="0 0 60 50"><line x1="30" y1="6" x2="30" y2="42" stroke="#dc2626" stroke-width="2"/><rect x="24" y="31" width="12" height="9" fill="#dc2626" rx="1"/></svg>` },
+  { name: 'Hanging man', tag: 'Bearish', cls: 'red', desc: 'Hammer හැඩයම, හැබැයි ඉහළ ගියාට පස්සේ මුදුනක', svg: `<svg width="60" height="50" viewBox="0 0 60 50"><line x1="30" y1="8" x2="30" y2="44" stroke="#16a34a" stroke-width="2"/><rect x="24" y="10" width="12" height="9" fill="#16a34a" rx="1"/></svg>` },
+  { name: 'Inverted hammer', tag: 'Bullish', cls: 'green', desc: 'Shooting star හැඩයම, හැබැයි පහළ ගියාට පස්සේ පතුලක', svg: `<svg width="60" height="50" viewBox="0 0 60 50"><line x1="30" y1="6" x2="30" y2="42" stroke="#dc2626" stroke-width="2"/><rect x="24" y="31" width="12" height="9" fill="#dc2626" rx="1"/></svg>` },
   { name: 'Doji', tag: 'Neutral', cls: 'gray', desc: 'ගැනුම්කරුවන් සහ විකුණුම්කරුවන් සමානයි. ඊළඟ candle බලන්න', svg: `<svg width="60" height="50" viewBox="0 0 60 50"><line x1="30" y1="8" x2="30" y2="42" stroke="#6b7280" stroke-width="1.8"/><line x1="21" y1="25" x2="39" y2="25" stroke="#374151" stroke-width="2.2"/></svg>` },
   { name: 'Bullish engulfing', tag: 'Bullish', cls: 'green', desc: 'ලොකු කොළ candle එකක් කලින් රතු එක සම්පූර්ණයෙන් වහනවා', svg: `<svg width="70" height="50" viewBox="0 0 70 50"><line x1="25" y1="16" x2="25" y2="34" stroke="#dc2626" stroke-width="1.6"/><rect x="20" y="19" width="10" height="12" fill="#dc2626"/><line x1="43" y1="9" x2="43" y2="41" stroke="#16a34a" stroke-width="1.8"/><rect x="36" y="13" width="14" height="24" fill="#16a34a"/></svg>` },
   { name: 'Bearish engulfing', tag: 'Bearish', cls: 'red', desc: 'ලොකු රතු candle එකක් කලින් කොළ එක සම්පූර්ණයෙන් වහනවා', svg: `<svg width="70" height="50" viewBox="0 0 70 50"><line x1="25" y1="16" x2="25" y2="34" stroke="#16a34a" stroke-width="1.6"/><rect x="20" y="19" width="10" height="12" fill="#16a34a"/><line x1="43" y1="9" x2="43" y2="41" stroke="#dc2626" stroke-width="1.8"/><rect x="36" y="13" width="14" height="24" fill="#dc2626"/></svg>` },
@@ -666,7 +668,7 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive,
     ${renderCoinSearchBar(coin)}
     ${renderTimeframes(tf, true)}
     ${renderLayerPills([
-      { key: 'bottoms', label: 'Bottoms', color: 'green' },
+      { key: 'bottoms', label: 'Tops / bottoms', color: 'green' },
       { key: 'candlePat', label: 'Candle pattern', color: 'blue' },
       { key: 'neckline', label: 'Neckline', color: 'gold' }
     ], layers, !layersOpen)}
@@ -675,7 +677,7 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive,
       ${pageChartControls()}
       <div class="chart-canvas-wrap"><div class="ohlc-bar" id="ohlc-bar"></div><canvas id="main-chart" class="chart-canvas"></canvas></div>
       <div class="chart-legend">
-        <span class="legend-item"><span class="legend-circle" style="border-color:#16a34a"></span> Bottoms</span>
+        <span class="legend-item"><span class="legend-circle" style="border-color:#16a34a"></span> Tops / bottoms</span>
         <span class="legend-item"><span class="legend-swatch" style="border:1.5px dashed #2563eb;background:transparent"></span> Candle pattern</span>
         <span class="legend-item"><span class="legend-line" style="background:#f59e0b"></span> Neckline</span>
       </div>
@@ -687,9 +689,9 @@ export function renderPatternsPage({ coin, tf, data, layers, layersOpen, isLive,
         <span class="badge badge-${cp.status === 'Confirmed' ? 'green' : 'amber'}">${data.badge}</span>
       </div>
       <ul class="insight-list">
-        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span><b>${cp.name}:</b> ${cp.status === 'None' ? 'දැනට පැහැදිලි double bottom එකක් නැහැ.' : (cp.status === 'Failed' ? `මිල ${formatPrice(cp.baseLevel)} ට යටින් close වුණා, pattern එක අසාර්ථකයි.` : `මිල ${formatPrice(cp.baseLevel)} ළඟින් ආධාරකය අල්ලා හැරුණා.`)}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span><b>${cp.name}:</b> ${cp.status === 'None' ? 'දැනට පැහැදිලි double top / double bottom එකක් නැහැ.' : (cp.status === 'Failed' ? `මිල ${formatPrice(cp.baseLevel)} ට ${cp.dir < 0 ? 'උඩින්' : 'යටින්'} close වුණා, pattern එක අසාර්ථකයි.` : `මිල ${formatPrice(cp.baseLevel)} ළඟදී දෙපාරක් හැරුණා.`)}</span></li>
         <li><span class="insight-ico up">↗</span><span><b>${data.primaryCandle.name}:</b> ${data.primaryCandle.status === 'None' ? 'අවසන් candles වල පැහැදිලි reversal pattern එකක් නැත' : 'Closed candle මගින් confirm විය'}</span></li>
-        ${cp.status === 'None' || cp.status === 'Failed' ? '' : `<li><span class="insight-ico" style="color:var(--amber)">◯</span><span>Neckline ${formatPrice(cp.neckline)} ට උඩින් candle එකක් close වුණොත් විතරයි pattern එක confirm</span></li>
+        ${cp.status === 'None' || cp.status === 'Failed' ? '' : `<li><span class="insight-ico" style="color:var(--amber)">◯</span><span>Neckline ${formatPrice(cp.neckline)} ට ${cp.dir < 0 ? 'යටින්' : 'උඩින්'} candle එකක් close වුණොත් විතරයි pattern එක confirm</span></li>
         <li><span class="insight-ico" style="color:var(--blue)">▢</span><span>Confirm වුණොත් target <b>${formatPrice(cp.target)}</b></span></li>`}
       </ul>
     </section>
