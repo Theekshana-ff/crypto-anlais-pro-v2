@@ -1,4 +1,11 @@
-# CryptoAnlais Pro v2.74.1
+# CryptoAnlais Pro v2.75.0
+
+## v2.75.0: signals on 20 coins
+
+- Telegram, the 4H scanner and the Signal Results page now follow 20 coins instead of 10. New: ZEC, NEAR, UNI, BCH, FIL, AAVE, DOT, CRV, INJ, ZIL, chosen by trading volume and history before their results were seen. The check still runs every 15 minutes.
+- Test of the unchanged rule on the new ten, 2023 to Nov 2026, 0.15% cost: 2200 trades, 52.1% win, +0.02R each; with ⭐ 1011 trades, 53.3%, +0.05R; without ⭐ 1189 trades, 51.1%, 0.00R. Weaker than the first ten and not clearly above zero, so cards and messages show each coin group's own numbers.
+- Expect about 3 signals a day instead of 1.7, still none on about one day in three.
+- The scanner looks at 30 coins (20 tested, the rest by volume).
 
 ## v2.74.1: AI test plans in Telegram
 

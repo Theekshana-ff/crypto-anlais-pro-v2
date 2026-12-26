@@ -1,7 +1,7 @@
-// Results page: the 4H rule replayed on the last ~4 months of live candles for the ten tested coins. Same code as the card and Telegram.
+// Results page: the 4H rule replayed on the last ~4 months of live candles for the twenty tested coins. Same code as the card and Telegram.
 import { escapeHtml, coinLogoHtml, formatPrice } from './coins.js';
 import { history } from './of-trade.js';
-import { TESTED, STRONG_TEST } from './tradeplan.js';
+import { ADDED, COINS, TESTED, testOf, STRONG_TEST } from './tested.js';
 
 const MS = 4 * 3600e3;
 export const STAR_SINCE = Date.UTC(2026, 11, 25, 12);      // the ⭐ went live here: only trades after this are a fair test of it
@@ -21,7 +21,7 @@ async function candles(coin) {
 export async function loadResults(onUpdate) {
   if (book.loading) return;
   book.loading = true; onUpdate?.();
-  const got = await Promise.all(TESTED.map(async coin => {
+  const got = await Promise.all(COINS.map(async coin => {
     try {
       const k = await candles(coin);
       if (Date.now() - k.at(-1).t >= MS + 120e3) return null;      // old candles: rather no answer
@@ -65,17 +65,18 @@ export function curve(groups, from, to) {
 
 export function resultsHtml(b = book, now = Date.now()) {
   if (!b.rows.length && !b.at) return `<p class="stat-sub">${b.error ? 'Live data ගන්න බැරි වුණා. ↻ ඔබලා ආයෙ බලන්න.' : 'Signals ගණනය කරනවා…'}</p>`;
-  const st = tally(b.rows.filter(s => s.strong)), no = tally(b.rows.filter(s => !s.strong)), fresh = tally(b.rows.filter(s => s.strong && s.t >= STAR_SINCE));
+  const st = tally(b.rows.filter(s => s.strong)), no = tally(b.rows.filter(s => !s.strong)), fresh = tally(b.rows.filter(s => s.strong && s.t >= STAR_SINCE && TESTED.includes(s.coin)));
   const list = [...b.rows].sort((x, y) => y.t - x.t).slice(0, 40), open = b.rows.filter(s => !s.r).length;
   const what = s => (!s.r ? '<b>යනවා</b>' : `<b class="${s.net > 0 ? 'up' : 'down'}">${{ win: '✅', loss: '❌', time: '⏱' }[s.r]} ${r2(s.net)}</b>`);
-  return `<p class="stat-sub">${day(b.from)} සිට අද වෙනකල් · coins ${b.coins}/${TESTED.length} · fees අඩු කරලා · දැන් යන trades ${open}${b.coins < TESTED.length ? ' · ⚠ සමහර coins වල data ආවේ නැහැ' : ''}</p>
+  return `<p class="stat-sub">${day(b.from)} සිට අද වෙනකල් · coins ${b.coins}/${COINS.length} · fees අඩු කරලා · දැන් යන trades ${open}${b.coins < COINS.length ? ' · ⚠ සමහර coins වල data ආවේ නැහැ' : ''}</p>
     <div class="grid-2 rs-tiles">${tile('⭐ Strong', st)}${tile('⭐ නැති', no)}</div>
     <h3 class="sc-h">එකතු ලාභ / පාඩු (R)</h3>
     ${curve([{ name: '⭐ Strong', cls: 'rs-a', x: st }, { name: '⭐ නැති', cls: 'rs-b', x: no }], b.from, now)}
     <p class="stat-sub">1R = එක trade එකකට risk කරන මුදල. Risk $1 නම් +5R = $5 ලාභයි.</p>
-    <div class="tp-weak"><b>⭐ එකේ ඇත්ත පරීක්ෂණය: ${fresh.n}/100</b><br>${fresh.n ? `Win ${Math.round(fresh.win / fresh.n * 100)}% · ${r2(fresh.net)}. ` : ''}${day(STAR_SINCE)} දාට පස්සේ ආපු ⭐ trades විතරයි මෙතන ගණන් වෙන්නේ. උඩ තියෙන පරණ trades වලින් කොටසක් rule එක තෝරන්නත් පාවිච්චි කළා, ඒ නිසා ඒවා ටිකක් හොඳට පේන්න පුළුවන්. අවුරුදු 4ක test එකේ ⭐ win ${STRONG_TEST.yes[1]}%.</div>
+    <div class="tp-weak"><b>⭐ එකේ ඇත්ත පරීක්ෂණය: ${fresh.n}/100</b><br>${fresh.n ? `Win ${Math.round(fresh.win / fresh.n * 100)}% · ${r2(fresh.net)}. ` : ''}${day(STAR_SINCE)} දාට පස්සේ ආපු ⭐ trades විතරයි මෙතන ගණන් වෙන්නේ (මුල් coins 10). උඩ තියෙන පරණ trades වලින් කොටසක් rule එක තෝරන්නත් පාවිච්චි කළා, ඒ නිසා ඒවා ටිකක් හොඳට පේන්න පුළුවන්. අවුරුදු 4ක test එකේ ⭐ win ${STRONG_TEST.yes[1]}%.</div>
     <h3 class="sc-h">අන්තිම trades ${list.length}</h3>
     <div class="rs-scroll"><table class="scanner-table rs-table"><thead><tr><th>Coin</th><th>දවස</th><th>Entry</th><th>ප්‍රතිඵලය</th></tr></thead><tbody>${list.map(s => `<tr><td><span class="rs-coin">${coinLogoHtml(s.coin)}<span><b>${escapeHtml(s.coin)}</b>${s.strong ? ' ⭐' : ''}<br><small class="${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</small></span></span></td><td>${day(s.t)}</td><td>${formatPrice(s.entry)}</td><td>${what(s)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="stat-sub">${ADDED.join(', ')} අලුතෙන් එකතු කළ coins. පරණ test එකේ ඒවා දුර්වලයි: ⭐ win ${testOf(ADDED[0]).yes[1]}%, +${testOf(ADDED[0]).yes[2].toFixed(2)}R.</p>
     <p class="stat-sub">මේ page එක හැම පාරම live candles වලින් අලුතින් ගණනය කරනවා. Telegram එකේ ගණන් ටිකක් වෙනස් වෙන්න පුළුවන්: ඒක පටන් ගත්තේ පස්සේ, පරක්කු වුණු signals යවන්නෙත් නැහැ.</p>`;
 }
 

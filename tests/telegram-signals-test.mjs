@@ -1,8 +1,10 @@
 // 24h Telegram signals: one message per trade, nothing late, retry after a failed send, no secrets in the text
 import assert from 'assert';
-const { COINS, newState, step, statusText, usable } = await import('../scripts/telegram-signals.mjs');
-const { planState, TESTED } = await import('../public/js/tradeplan.js');
-assert.deepEqual(COINS, TESTED, 'only the coins of the test');
+const { entryText, newState, step, statusText, usable } = await import('../scripts/telegram-signals.mjs');
+const { planState } = await import('../public/js/tradeplan.js');
+const { ADDED, COINS, TESTED, testOf } = await import('../public/js/tested.js');
+assert.equal(new Set(COINS).size, 20); assert(COINS.every(testOf)); assert.equal(testOf('PEPE'), null);
+{ const s = { d: 1, entry: 10, sl: 9, tp: 11, strong: true }; assert.match(entryText('BTC', s, 10, 'x', 0), /win 56\.6%, \+0\.10R/); assert.match(entryText(ADDED[0], s, 10, 'x', 0), /win 53\.3%, \+0\.05R/); assert.match(entryText('ZIL', { ...s, strong: false }, 10, 'x', 0), /win 51\.1%, \+0\.00R/); }
 
 const MS = 4 * 3600e3, t0 = 1000 * MS;
 const flat = Array.from({ length: 80 }, (_, i) => ({ t: t0 + i * MS, o: 100, h: 101, l: 99, c: 100, v: 10 }));
@@ -45,5 +47,5 @@ let g = newState(); sent = []; await run(so, g); assert.match(sent[0], /^⭐ STR
 await run(add(so, c0 + 13.8, g.open.BTC.tp + 1, c0 + 13.7, c0 + 14), g); assert.match(sent[1], /TP වැදුණා ⭐/); assert.match(sent[1], /⭐ Strong 1: ✅ 1/); assert.equal(g.weak.n, 0); assert.equal(g.stats.n, 1);
 const { stats, open: o1, seen } = b, old = { ...newState(), stats, open: o1, seen }; old.open = { BTC: { d: 1, entry: s.entry, sl: s.sl, tp: s.tp, rr: 1, t: s.t } };
 await run(win, old); assert.equal(old.stats.n, 2); assert.equal(old.strong.n + old.weak.n, 0, 'older trades only in the total');
-assert.match(statusText(newState(), 10, true), /10\/10/);
+assert.match(statusText(newState(), 20, true), /20\/20/);
 console.log('telegram-signals-test: OK');

@@ -1,14 +1,14 @@
 // 24h Telegram signals. Run every 15 minutes by .github/workflows/telegram-signals.yml, no browser needed.
-// Same rule and code as the trade card on the site (4H breakout, closed candles), only for the ten coins that were tested.
+// Same rule and code as the trade card on the site (4H breakout, closed candles), only for the twenty coins that were tested.
 // The logs of a public repository are public: never print the token, the chat id or a request URL.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { advance, netR, replay, strongAt, tooLate } from '../public/js/of-trade.js';
+import { ALL_TEST, COINS, testOf } from '../public/js/tested.js';
 import { aiText, newAi, price, runAi } from './ai-check.mjs';
 
 const MS = 4 * 3600e3, FEE = 0.0011;
-export const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'DOGE', 'ADA', 'LINK', 'AVAX', 'LTC'];
-const NOTE = 'මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ (පරණ test: win 54%, +0.05R). මුලින් paper trade කරන්න.';
+const note = t => `මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ (පරණ test: win ${t.win}%, +${t.r.toFixed(2)}R). මුලින් paper trade කරන්න.`;
 
 const pct = (p, e) => `${p >= e ? '+' : ''}${((p / e - 1) * 100).toFixed(2)}%`;
 const r2 = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}R`;
@@ -24,9 +24,10 @@ export const newState = () => ({ open: {}, seen: {}, stats: zero(), strong: zero
 export const usable = (k, now) => Array.isArray(k) && k.length >= 60 && now >= k.at(-1).t && now - k.at(-1).t < MS;
 
 export function entryText(coin, s, now, src, sameSide) {
+  const test = testOf(coin), [, win, avg] = test[s.strong ? 'yes' : 'no'], old = `පරණ test: win ${win}%, +${avg.toFixed(2)}R`;
   const lossPct = Math.abs(s.sl / s.entry - 1) + FEE;
   return `${s.strong ? '⭐ STRONG ' : ''}${side(s.d)} ${coin}/USDT · 4H
-${s.strong ? 'Volume 2x ට වැඩියි + 4H trend එකත් මේ පැත්තට (පරණ test: win 56.6%, +0.10R)' : '⭐ නැහැ: volume හරි trend හරි මදි (පරණ test: win 52.4%, +0.01R)'}
+${s.strong ? `Volume 2x ට වැඩියි + 4H trend එකත් මේ පැත්තට (${old})` : `⭐ නැහැ: volume හරි trend හරි මදි (${old})`}
 
 Entry: ${price(s.entry)} (දැන් ${price(now)})
 Stop Loss: ${price(s.sl)} (${pct(s.sl, s.entry)})
@@ -36,7 +37,7 @@ R:R 1:1 · fees එක්ක TP ${r2(netR(s, s.tp))} / SL ${r2(netR(s, s.sl))}
 Balance $100 නම් ගන්න ප්‍රමාණය ≈ $${(0.25 / lossPct).toFixed(2)} (පාඩුව $0.25)
 Enter වෙන්න පුළුවන් ${price(s.entry - Math.abs(s.entry - s.sl) * 0.25)} – ${price(s.entry + Math.abs(s.entry - s.sl) * 0.25)} අතර විතරයි. ඊට එහා ගියොත් අතාරින්න.
 ${sameSide ? `⚠ එකම පැත්තට තව signals ${sameSide}ක් දැන් යනවා. Coins එකට යන නිසා risk එක ලොකු වෙනවා.\n` : ''}
-${NOTE}
+${note(test)}
 Data: ${src}. Site එකේ card එකත් බලන්න.`;
 }
 
@@ -81,7 +82,7 @@ Coins ${ok}/${COINS.length} data හරි · 4H
 ${open.length ? 'දැන් යන signals:\n' + open.join('\n') : 'දැන් signals නැහැ. Setup එකක් ආවම message එකක් එනවා.'}
 
 ${record(state)}
-${aiText(state.ai) ? `\n${aiText(state.ai)}\n` : ''}${NOTE}`;
+${aiText(state.ai) ? `\n${aiText(state.ai)}\n` : ''}${note(ALL_TEST)}`;
 }
 
 async function json(url, opt = {}) {

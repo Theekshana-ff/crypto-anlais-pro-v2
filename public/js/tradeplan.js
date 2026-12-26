@@ -5,13 +5,10 @@ import { coinCatalog, coinLogoHtml, escapeHtml, formatPrice, getTopCoins } from 
 import { TRADE_TF } from './of-detect.js';
 import { netR, replay, riskOf, savedOpen, strongAt, tooLate } from './of-trade.js';
 import { sizing } from './of-adv.js';
+import { COINS, testOf } from './tested.js';
 import { acc, icon } from './ui.js';
 
 const MS = 4 * 3600e3, TTL = 20e3;
-// Coins of the 2023 - Nov 2026 test. Other coins follow the same rule but were never measured.
-export const TESTED = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'DOGE', 'ADA', 'LINK', 'AVAX', 'LTC'];
-// The same test split by the ⭐ label, as the site shows it (one trade per coin at a time): trades, wins %, average R after costs.
-export const STRONG_TEST = { yes: [1144, 56.6, 0.10], no: [1159, 52.4, 0.01] };
 // Same test for each theory page's own 4H plan: trades, wins %, average R after 0.15% costs. All of them lost.
 export const METHOD_TEST = {
   'theory-dow': [9202, 35.5, -0.095], 'theory-wyckoff': [8793, 30.2, -0.095], 'theory-elliott': [13380, 38.8, -0.062],
@@ -86,9 +83,9 @@ export function sizeHtml(plan, base) {
 }
 
 export function planCardHtml(st, pair) {
-  const base = pair.replace(/USDT$/, '');
+  const base = pair.replace(/USDT$/, ''), test = testOf(base);
   const head = (badge, text, right = '') => `<div class="tp-head">${badge}<span>${text}</span><small>${right}</small></div>`;
-  const foot = `<p class="tp-foot">${TESTED.includes(base) ? 'පරණ data test (2023–2026, coins 10): trades 2297, win 54%, trade එකකට +0.05R.' : `${escapeHtml(base)} මේ rule එකෙන් test කරලා නැහැ. Test කළේ BTC, ETH වගේ coins 10ක් විතරයි.`} ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ. Trade එකකට 0.25% කට වඩා risk කරන්න එපා.</p>`;
+  const foot = `<p class="tp-foot">${test ? `පරණ data test (2023–2026, ${escapeHtml(base)} වගේ coins 10): trades ${test.n}, win ${test.win}%, trade එකකට +${test.r.toFixed(2)}R.` : `${escapeHtml(base)} මේ rule එකෙන් test කරලා නැහැ. Test කළේ coins ${COINS.length}ක් විතරයි.`} ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ. Trade එකකට 0.25% කට වඩා risk කරන්න එපා.</p>`;
   if (!st) return head('<b class="dir dir-none">…</b>', '4H setup එක බලනවා');
   if (st.state === 'nodata') return head('<b class="dir dir-none">NO DATA</b>', 'Live data නැහැ. Trade ගන්න එපා.');
   if (st.state === 'wait') {
@@ -97,7 +94,7 @@ export function planCardHtml(st, pair) {
       <p>4H candle එකක් මේ මිලෙන් එහා <b>close</b> වෙලා volume එක 1.5x ට වැඩි වුණොත් Entry, SL, TP මෙතන එනවා.</p>${st.last ? `<p>කලින් trade: ${st.last.d > 0 ? 'LONG' : 'SHORT'} · ${{ win: '✅ TP', loss: '❌ SL', time: '⏱ කාලය ඉවරයි' }[st.last.r]} · ${st.last.net.toFixed(2)}R</p>` : ''}${foot}`;
   }
   const s = st.plan, now = (st.price - s.entry) * s.d / riskOf(s), late = st.state === 'late';
-  const t = STRONG_TEST[s.strong ? 'yes' : 'no'], hist = TESTED.includes(base) ? ` පරණ test එකේ මේ වගේ trades ${t[0]}: win ${t[1]}%, +${t[2].toFixed(2)}R.` : '';
+  const t = test?.[s.strong ? 'yes' : 'no'], hist = t ? ` පරණ test එකේ මේ වගේ trades ${t[0]}: win ${t[1]}%, +${t[2].toFixed(2)}R.` : '';
   const star = s.strong ? `<p class="tp-star"><b>⭐ STRONG</b> Volume 2x ට වැඩියි, 4H trend එකත් මේ පැත්තට.${hist}</p>` : `<p class="tp-weak">⭐ නැහැ: volume එක හරි trend එක හරි මදි.${hist}</p>`;
   return `${head(`<b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b>`, late ? '<b class="tp-late">දැන් enter වෙන්න එපා, පරක්කුයි</b>' : '<b class="tp-go">Entry එක ළඟ</b>', `${escapeHtml(base)} · 4H`)}
     ${star}
@@ -151,7 +148,7 @@ export const sortScan = rows => [...rows].sort((a, b) => rank[a.state] - rank[b.
 
 let seq = 0;
 export async function runSetupScan(onUpdate) {
-  const id = ++seq, t0 = Date.now(), list = [...new Set([...TESTED.map(b => b + 'USDT'), ...getTopCoins('volume', 24).map(c => c.pair)])].slice(0, 24), found = [];
+  const id = ++seq, t0 = Date.now(), list = [...new Set([...COINS.map(b => b + 'USDT'), ...getTopCoins('volume', 30).map(c => c.pair)])].slice(0, 30), found = [];
   scan.loading = true; scan.done = 0; scan.total = list.length; onUpdate?.();
   await Promise.all([0, 1, 2, 3].map(async () => { while (list.length && id === seq) { 
     try { const st = await within(getPlan(list.shift()), 12000); if (st.state !== 'nodata') found.push(st); } catch (_) {}
@@ -171,7 +168,7 @@ export function setupScanHtml() {
     const base = r.pair.replace(/USDT$/, ''), s = r.plan, up = r.hi != null && Math.abs(r.hi / r.price - 1) < Math.abs(r.lo / r.price - 1);
     const name = coinCatalog.find(c => c.pair === r.pair)?.name || base;
     return `<button type="button" class="sc-row" data-setup-pick="${escapeHtml(r.pair)}">
-      <span class="sc-top">${coinLogoHtml(base)}<span class="coin-row-name"><b>${escapeHtml(base)}</b><small>${TESTED.includes(base) ? escapeHtml(name) : 'test කරලා නැහැ'}</small></span>
+      <span class="sc-top">${coinLogoHtml(base)}<span class="coin-row-name"><b>${escapeHtml(base)}</b><small>${testOf(base) ? escapeHtml(name) : 'test කරලා නැහැ'}</small></span>
       ${s ? `${s.strong ? '<b class="sc-star" title="Strong">⭐</b>' : ''}<b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b>` : `<span class="coin-row-price"><b>${formatPrice(r.price)}</b><small>${up ? `<span class="up">LONG &gt; ${formatPrice(r.hi)} (${pct(r.hi, r.price)})</span>` : `<span class="down">SHORT &lt; ${formatPrice(r.lo)} (${pct(r.lo, r.price)})</span>`}</small></span>`}${icon('chev', 17)}</span>
       ${s ? `<span class="tp-lv"><span><small>Entry</small><b>${formatPrice(s.entry)}</b></span><span><small>Stop Loss</small><b class="down">${formatPrice(s.sl)}</b></span><span><small>Take Profit</small><b class="up">${formatPrice(s.tp)}</b></span></span>` : ''}
     </button>`;
@@ -181,7 +178,7 @@ export function setupScanHtml() {
     <div class="card-title-row"><div class="card-title">4H Entry setups</div><button type="button" class="tz-toggle-btn" data-route="results" style="margin-left:auto">📊 ප්‍රතිඵල</button><button type="button" class="tz-toggle-btn" data-action="run-setup-scan" ${loading ? 'disabled' : ''}>${loading ? 'Scan වෙනවා…' : '↻ Scan'}</button></div>
     ${!rows.length ? `<p class="stat-sub"${loading ? ' data-scan-done' : ''}>${loading ? `Coins ${done}/${total} බලනවා…` : 'Live data ගන්න බැරි වුණා. ↻ Scan ආයෙ ඔබන්න.'}</p>` : `
       ${loading ? `<p class="stat-sub" data-scan-done>Coins ${done}/${total} බලනවා…</p>` : ''}<p class="stat-sub">Coins ${rows.length}ක් බැලුවා · ${new Date(seen).toLocaleTimeString('en-GB')}</p>
-      <h3 class="sc-h">දැන් enter වෙන්න පුළුවන් (${open.length})</h3>${open.length ? '<p class="stat-sub">⭐ = volume 2x ට වැඩියි + 4H trend එකත් ඒ පැත්තට. පරණ test: ⭐ win 56.6%, ⭐ නැති ඒවා 52.4%.</p>' : ''}
+      <h3 class="sc-h">දැන් enter වෙන්න පුළුවන් (${open.length})</h3>${open.length ? '<p class="stat-sub">⭐ = volume 2x ට වැඩියි + 4H trend එකත් ඒ පැත්තට. පරණ test: ⭐ win 53–57%, ⭐ නැති ඒවා 51–52%.</p>' : ''}
       ${open.length ? open.map(row).join('') + (open.length > 1 ? '<p class="stat-sub">Coins ගොඩක් එකට උඩ පහළ යනවා. එකම පැත්තට trades කිහිපයක් ගන්න එක, එක ලොකු risk එකක් ගන්නවා වගේ.</p>' : '') : '<p class="stat-sub">දැන් කිසිම coin එකක setup එකක් නැහැ. බලාගෙන ඉන්න.</p>'}
       <h3 class="sc-h">Breakout එකට ළඟම coins</h3>${wait.slice(0, 8).map(row).join('') || '<p class="stat-sub">නැහැ</p>'}
       ${late.length ? acc('scan-late', 'දැන් යන trades (පරක්කුයි)', String(late.length), late.map(row).join('')) : ''}`}
