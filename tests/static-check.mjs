@@ -86,6 +86,7 @@ for (const f of files) {
   for (const m of s.matchAll(/(?:function\*?|class)\s+([A-Za-z_$][\w$]*)/g)) declared.add(m[1]);
   for (const m of s.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g)) declared.add(m[1]);
   for (const m of s.matchAll(/\b(?:const|let|var)\s*[\{\[]([\s\S]*?)[\}\]]\s*=(?!=)/g)) m[1].split(',').forEach((x) => { const left = x.split('=')[0]; const n = left.split(':').pop().trim().replace(/^\.\.\./, ''); if (/^[A-Za-z_$][\w$]*$/.test(n)) declared.add(n); });
+  for (const m of s.matchAll(/,\s*([A-Za-z_$][\w$]*)\s*=\s*(?=(?:async\s*)?(?:\([^()]*\)|[\w$]+)\s*=>)/g)) declared.add(m[1]);      // const a = 1, f = x => ...
   for (const m of s.matchAll(/import\s*\{([^}]+)\}/g)) m[1].split(',').forEach((x) => { const p = x.trim().split(/\s+as\s+/); declared.add((p[1] || p[0]).trim()); });
   for (const m of s.matchAll(/\(([^()]*)\)\s*=>/g)) m[1].split(',').forEach((x) => declared.add(x.split('=')[0].replace(/[{}\[\]\.\s]/g, '')));
   for (const m of s.matchAll(/\b([A-Za-z_$][\w$]*)\s*=>/g)) declared.add(m[1]);

@@ -13,3 +13,5 @@
 .m5-note p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-sec); } .m5-note p + p { margin-top: 6px; }
 .m5-hit { display: grid; grid-template-columns: 1fr 1.3fr 1.2fr 52px; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 13.5px; text-align: left; } .m5-hit:last-child { border-bottom: 0; } .m5-hit small { color: var(--text-muted); text-align: right; }
 @media (max-width: 760px) { .m5-tip, .m5-sub, .chart-card > .m5-wait { padding: 0 12px; } }
+.m5-scale { justify-content: center; } .m5-scale i { display: inline-block; width: 13px; height: 13px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; } .m5-now { border: 2px solid var(--text); }
+.m5-hit3 { grid-template-columns: 1fr 1.4fr 60px; }

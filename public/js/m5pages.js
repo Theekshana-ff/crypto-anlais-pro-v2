@@ -1,8 +1,11 @@
-// Five method pages, each with its own chart: market strength, coin ranking, Fear & Greed + BTC, Supertrend, harmonic patterns.
+// Method pages, each with its own chart. Here: market strength, coin ranking, Fear & Greed + BTC, Supertrend, harmonic patterns; m5more.js has
+// the heatmap, funding + open interest, divergence and best time.
 // They describe the market and give no Entry of their own; the levels come from the tested 4H card (tradeplan.js).
 import { fetchCandles } from './api.js';
 import { formatPrice } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
+import { UP, SOLID, AX, day, pct, own, svg, ln, tx, line, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, VIO, PADL } from './m5kit.js';
+import { divergencePage, divScanHtml, fundingData, fundingPage, heatData, heatPage, timeData, timePage } from './m5more.js';
 import { btcLead, harmonics, loadMarket, H4, MARKET_TEST, rankAt, strengthAt, supertrend, swings } from './methods5.js';
 
 export const M5 = {
@@ -10,54 +13,12 @@ export const M5 = {
   'coin-ranking': { title: 'Coin Ranking', test: 'වෙනසක් නැහැ' },
   'fear-greed': { title: 'Fear & Greed + BTC', test: 'වෙනසක් නැහැ' },
   supertrend: { title: 'Supertrend', test: 'වෙනසක් නැහැ', coin: true },
-  harmonic: { title: 'Harmonic Patterns', test: 'data මදි', coin: true }
+  harmonic: { title: 'Harmonic Patterns', test: 'data මදි', coin: true },
+  heatmap: { title: 'Market Heatmap', test: 'විස්තරයක් විතරයි' },
+  funding: { title: 'Funding + Open Interest', test: 'වෙනසක් නැහැ', coin: true, own: true },      // own: loads its data itself, no timeframe buttons
+  divergence: { title: 'Divergence Finder', test: 'තනියම පාඩුයි', coin: true },
+  'best-time': { title: 'Best Time', test: 'වෙලාව අවුරුදු 4ම සමානයි', coin: true, own: true }
 };
-const UP = 'var(--green)', DN = 'var(--red)', BL = 'var(--blue)', AM = '#e0a100', DIM = 'var(--text-muted)', LINE = 'var(--border)', VIO = '#7c3aed';
-const SOLID = { up: '#15803d', dn: '#c81e1e', bl: '#2563eb', am: '#f0b429', vi: VIO };      // tag backgrounds: white text stays readable in both themes
-const AX = 58, PADL = 6;                       // room for prices on the right
-const day = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Colombo' });
-const clock = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' });
-const pct = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
-const own = k => k.map(x => ({ t: x.time ?? x.t, o: x.open ?? x.o, h: x.high ?? x.h, l: x.low ?? x.l, c: x.close ?? x.c }));
-
-// ---- small SVG kit ----
-const svg = (w, h, g, label, cross = true) => `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${label}">${g}${cross ? `<line class="m5-x" y1="0" y2="${h}" x1="-9" x2="-9"/>` : ''}</svg>`;
-const ln = (x1, y1, x2, y2, c, w = 1, dash = '') => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" style="stroke:${c};stroke-width:${w}"${dash && ` stroke-dasharray="${dash}"`}/>`;
-const tx = (x, y, s, a = 'start', c = DIM, size = 11) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${a}" style="fill:${c};font-size:${size}px">${s}</text>`;
-const line = (v, X, Y, c, w = 2) => { let pen = false; return `<path d="${v.map((q, i) => { if (q == null) { pen = false; return ''; } const s = `${pen ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(q).toFixed(1)}`; pen = true; return s; }).join('')}" style="fill:none;stroke:${c};stroke-width:${w};stroke-linejoin:round"/>`; };
-// letters, digits and Sinhala base letters take room; the vowel signs mostly do not
-const wide = s => [...String(s)].reduce((a, ch) => a + (/[\u0dca-\u0ddf\u200d]/.test(ch) ? 2 : /[\u0d80-\u0dc6]/.test(ch) ? 9.5 : 6.8), 14);
-function tag(W, x, y, s, c, ink = '#fff') {
-  const w = wide(s), a = Math.max(2, Math.min(W - AX - w, x - w / 2));
-  return `<rect x="${a.toFixed(1)}" y="${(y - 9).toFixed(1)}" width="${w.toFixed(1)}" height="18" rx="4" style="fill:${c}"/><text x="${(a + w / 2).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" style="fill:${ink};font-size:11px;font-weight:700">${s}</text>`;
-}
-function candleChart(W, H, k, extra = []) {
-  const all = [...k.flatMap(x => [x.h, x.l]), ...extra.filter(Number.isFinite)];
-  let hi = Math.max(...all), lo = Math.min(...all);
-  const room = (hi - lo) * 0.09 || hi * 0.01; hi += room; lo -= room;
-  const st = (W - AX - PADL) / k.length, X = i => PADL + st * (i + 0.5), Y = p => 6 + (hi - p) / (hi - lo) * (H - 26);
-  let g = '';
-  for (let i = 0; i < 4; i++) { const p = lo + (hi - lo) * (i + 0.5) / 4; g += ln(PADL, Y(p), W - AX, Y(p), LINE) + tx(W - AX + 6, Y(p) + 4, p >= 1000 ? Math.round(p).toLocaleString('en-US') : formatPrice(p)); }
-  for (const f of [0.12, 0.5, 0.88]) { const i = Math.floor(f * k.length); g += tx(X(i), H - 3, day(k[i].t), 'middle'); }
-  k.forEach((x, i) => {
-    const c = x.c >= x.o ? UP : DN, top = Y(Math.max(x.o, x.c));
-    g += `${ln(X(i), Y(x.h), X(i), Y(x.l), c)}<rect x="${(X(i) - st * 0.33).toFixed(1)}" y="${top.toFixed(1)}" width="${(st * 0.66).toFixed(1)}" height="${Math.max(1, Math.abs(Y(x.o) - Y(x.c))).toFixed(1)}" style="fill:${c}"/>`;
-  });
-  return { g, X, Y, st };
-}
-function lineChart(W, H, v, lo, hi, c, marks) {
-  const st = (W - AX - PADL) / v.length, X = i => PADL + st * (i + 0.5), Y = q => 8 + (hi - q) / (hi - lo) * (H - 16);
-  return { X, Y, g: marks.map(([q, s, mc]) => ln(PADL, Y(q), W - AX, Y(q), mc || LINE, 1, '4 4') + tx(W - AX + 6, Y(q) + 4, s)).join('') + line(v, X, Y, c, 2.4) };
-}
-// one block = one or more charts over the same candles, with a line on top that names the candle under the finger
-const block = (charts, info, n, legend = '') => ({ html: `<section class="chart-card m5-chart"><div class="m5-tip" aria-live="off">${info(n - 1)}</div>${charts}${legend && `<div class="chart-legend">${legend}</div>`}</section>`, info, n });
-const key = (c, s) => `<span class="legend-item"><span class="legend-line" style="background:${c}"></span> ${s}</span>`;
-const sub = s => `<div class="m5-sub">${s}</div>`;
-const card = (title, tone, state, rows, more = '') => `<section class="card"><div class="card-title-row"><div class="card-title">${title}</div><span class="badge badge-${tone}">${state}</span></div>${rows.map(([a, b]) => `<div class="kv-row"><span>${a}</span><b>${b}</b></div>`).join('')}${more}</section>`;
-const note = s => `<section class="card m5-note"><p><b>පරණ test:</b> ${s}</p><p>මේ page එකෙන් වෙනම Entry දෙන්නේ නැහැ. Trade ගන්න 4H card එක බලන්න.</p></section>`;
-const chip = (coin, tone, s) => `<button type="button" class="m5-chip ${tone}" data-m5-coin="${coin}USDT">${s}</button>`;
-const ohlc = (x, tail = '') => `<span>${clock(x.t)}</span><span>O <b>${formatPrice(x.o)}</b> H <b>${formatPrice(x.h)}</b> L <b>${formatPrice(x.l)}</b> C <b>${formatPrice(x.c)}</b>${tail}</span>`;
-
 // ---- the pages: (width, data) -> { chart, after } ----
 export function strengthPage(W, { t, m }) {
   const b = m.BTC, i1 = b.at.get(t) + 1, i0 = i1 - 60, k = b.k.slice(i0, i1), e = b.e.slice(i0, i1), s = k.map(x => strengthAt(m, x.t)), now = s.at(-1), n = s.map(x => x?.n ?? null);
@@ -176,14 +137,15 @@ async function fearData() {
   if (!dayK || now - dayK.at > 10 * 60e3) { const r = await fetchCandles('BTCUSDT', '1D', 90); if (r.isLive && !r.isStale) dayK = { at: now, k: own(r.candles) }; }
   return dayK && { fng: fngKept?.items || null, k: dayK.k, market: await loadMarket().catch(() => null) };
 }
+const OWN = { heatmap: heatData, funding: fundingData, 'best-time': timeData };
 export function shellHtml(route, { coin, tf, isLive, isStale }) {
   const p = M5[route];
-  const bar = p.coin ? `${!isLive ? '<div class="data-banner data-banner-sim">⚠ Live data නැහැ. මේවා ඇත්ත මිල නෙවෙයි.</div>' : isStale ? '<div class="data-banner data-banner-stale">⚠ Data පරක්කුයි.</div>' : ''}${coinBarHtml(coin)}<div class="tf-row"><div class="tf-pills">${['5m', '15m', '1H', '4H', '1D'].map(t => `<button class="tf-btn ${t === tf ? 'active' : ''}" data-tf="${t}">${t}</button>`).join('')}</div></div>` : '<div class="m5-head"><span data-m5-head></span><b data-m5-big></b></div>';
+  const bar = p.coin ? `${!isLive ? '<div class="data-banner data-banner-sim">⚠ Live data නැහැ. මේවා ඇත්ත මිල නෙවෙයි.</div>' : isStale ? '<div class="data-banner data-banner-stale">⚠ Data පරක්කුයි.</div>' : ''}${coinBarHtml(coin)}${p.own ? '' : `<div class="tf-row"><div class="tf-pills">${['5m', '15m', '1H', '4H', '1D'].map(t => `<button class="tf-btn ${t === tf ? 'active' : ''}" data-tf="${t}">${t}</button>`).join('')}</div></div>`}` : '<div class="m5-head"><span data-m5-head></span><b data-m5-big></b></div>';
   return `${pageHeaderHtml(p.title)}${bar}<div class="m5-test"><span>Test: ${p.test}</span></div><div data-m5-chart><section class="chart-card"><p class="tp-foot">Data ගන්නවා…</p></section></div>${p.coin ? '<div data-plan-here></div>' : ''}<div class="m5-after" data-m5-after></div>`;
 }
 // onPick(pair, tf): the reader tapped a coin
 export function mountM5(root, route, opts) {
-  const { candles, tf, isLive } = opts;
+  const { candles, tf, isLive, pair } = opts;
   clearInterval(timer);
   const box = root.querySelector('[data-m5-chart]'), after = root.querySelector('[data-m5-after]');
   if (!box) return;
@@ -194,17 +156,18 @@ export function mountM5(root, route, opts) {
     const card0 = box.firstElementChild, css = getComputedStyle(card0), W = Math.floor(card0.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
     if (W < 200) return;
     width = box.clientWidth;
-    view = { 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage }[route](W, data);
+    view = { 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage }[route](W, data);
     const html = view.chart.html + view.after;
     if (html === drawn) return;
     drawn = html; box.innerHTML = view.chart.html; after.innerHTML = view.after;
     if (view.head) { root.querySelector('[data-m5-head]').textContent = view.head[0]; root.querySelector('[data-m5-big]').textContent = view.head[1]; }
-    if (route === 'harmonic') loadMarket().then(m => { const el = after.querySelector('[data-m5-scan]'); if (m && el) el.innerHTML = scanHtml(m); }).catch(() => {});
+    const scan = { harmonic: scanHtml, divergence: divScanHtml }[route];
+    if (scan) loadMarket().then(m => { const el = after.querySelector('[data-m5-scan]'); if (m && el) el.innerHTML = scan(m); }).catch(() => {});
   };
   const fail = () => { if (alive() && !data) { box.innerHTML = '<section class="chart-card"><p class="tp-foot m5-wait">⚠ Live data ආවේ නැහැ. විනාඩියකින් ආයෙ බලනවා.</p></section>'; } };
   const load = async () => {
     try {
-      const d = M5[route].coin ? (isLive && candles.length >= 60 ? { k: own(candles), tf } : null) : route === 'fear-greed' ? await fearData() : await loadMarket();
+      const d = OWN[route] ? await OWN[route](pair) : M5[route].coin ? (isLive && candles.length >= 60 ? { k: own(candles), tf } : null) : route === 'fear-greed' ? await fearData() : await loadMarket();
       if (d) { data = d; paint(); } else fail();
     } catch (_) { fail(); }
   };
@@ -220,5 +183,5 @@ export function mountM5(root, route, opts) {
   const again = () => { if (!alive()) { window.removeEventListener('resize', again); return; } if (box.clientWidth !== width) paint(); };
   window.addEventListener('resize', again);
   load();
-  if (!M5[route].coin) timer = setInterval(() => { if (!alive()) clearInterval(timer); else if (!document.hidden) load(); }, 61e3);
+  if (!M5[route].coin || M5[route].own) timer = setInterval(() => { if (!alive()) clearInterval(timer); else if (!document.hidden) load(); }, 61e3);
 }

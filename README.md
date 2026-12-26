@@ -1,4 +1,21 @@
-# CryptoAnlais Pro v2.81.1
+# CryptoAnlais Pro v2.82.0
+
+## v2.82.0: four more pages
+
+New under Analysis Methods: Market Heatmap, Funding + Open Interest, Divergence Finder, Best Time (`public/js/m5more.js`, `lib/futures-history.js`, `public/js/hours.js`). None gives an Entry of its own and the 4H rule is unchanged.
+
+Tested on 20 coins, 2023 to Nov 2026, after 0.15% costs:
+
+| | Trades | Win | Average |
+|---|---|---|---|
+| all 4H breakouts | 3,456 | 52.9% | +0.025R |
+| RSI divergence alone (next open, stop past the swing + 0.5 ATR, 1R target) | 1,382 | 48.4% | -0.063R |
+| breakout with 8-hour funding above 0.02% on the trade's side | 321 | 45.8% | -0.108R |
+| breakout at the 9:30 PM close (Sri Lanka) | 897 | 57.7% | +0.119R |
+| breakout at the 9:30 AM close | 595 | 48.7% | -0.056R |
+
+On the best signals (3 of 3 with the star) funding made no clear difference. Open interest and the long / short ratio were known for ten coins only; the ratio looked useful until long and short trades were compared separately. The 9:30 PM result holds in both halves of the data, but many splits were tried, so it is shown and not used. How much the coins move by hour is stable between the two halves (correlation 0.95).
+
 
 ## v2.81.1: pages keep working when the exchanges are blocked
 

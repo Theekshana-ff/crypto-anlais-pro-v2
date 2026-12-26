@@ -1,5 +1,6 @@
 const globalLimits = require('../lib/global-limits');
 const futures = require('../lib/futures-data');
+const { history } = require('../lib/futures-history');
 // Binance Futures metrics proxy: Funding Rate, Open Interest, Long/Short Ratio
 async function fetchJson(url, timeoutMs = 4500) {
   const ctrl = new AbortController();
@@ -36,6 +37,13 @@ module.exports = async function handler(req, res) {
   const symbol = String(req.query.symbol || 'BTCUSDT').toUpperCase().trim();
   if (!/^[A-Z0-9]{2,20}USDT$/.test(symbol)) {
     return res.status(400).json({ ok: false, error: 'Invalid symbol' });
+  }
+  if (req.query.history) {      // the Funding + Open Interest page
+    let reached = false;
+    const h = await history((u) => fetchJson(u).then((j) => { reached = true; return j; }, () => null), symbol).catch(() => null);
+    if (!h) return res.status(reached ? 404 : 502).json({ ok: false, error: reached ? 'No futures data for this coin' : 'Futures history unavailable' });
+    res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+    return res.status(200).json({ ok: true, symbol, ...h });
   }
   try {
     const [prem, oi, ls] = await Promise.allSettled([

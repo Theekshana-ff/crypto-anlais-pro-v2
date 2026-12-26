@@ -52,4 +52,34 @@ assert.match(harmonicPage(300, { k: gk, tf: '4H' }).after, /Gartley/); assert.ma
   const k = await loadTaker('1000PEPEUSDT', now); assert.equal(k.src, 'Binance spot'); assert.equal(k.k.at(-1).c, 2000); assert.equal(k.k.at(-1).b, 2);
   globalThis.fetch = own(false); assert.equal(await loadTaker('BTCUSDT', now), null, 'candles without buy volume are no delta');
   globalThis.fetch = real; }
+// ---- v2.82.0: heatmap, funding, divergence, best time
+{ const X = await import('../public/js/m5more.js'), { HOURS } = await import('../public/js/hours.js'), bad = /NaN|undefined|Infinity/;
+  const { axisPrice } = await import('../public/js/m5kit.js'); assert.deepEqual([0.00000389, 0.0000123, 0.00009996, 49360.4].map(axisPrice), ['0.0₅389', '0.0₄123', '0.0₄1000', '49,360']);
+  // treemap fills the box exactly, areas follow the values
+  const it = Array.from({ length: 30 }, (_, i) => ({ v: 100 / (i + 1) })), b = X.treemap(it, 0, 0, 360, 400), tot = it.reduce((a, q) => a + q.v, 0);
+  assert.equal(b.length, 30); for (const q of b) { assert(Math.abs(q.w * q.h - q.v / tot * 144000) < 1e-3); assert(q.x >= -1e-6 && q.y >= -1e-6 && q.x + q.w <= 360.001 && q.y + q.h <= 400.001); }
+  for (const p of b) for (const q of b) if (p !== q) assert(Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) < 1e-6 || Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) < 1e-6, 'no overlap');
+  const coins = it.map((q, i) => ({ n: 'C' + i, p: i % 2 ? -i : i, vol: q.v * 1e7 }));
+  // divergence: second top higher with weaker momentum, known five candles after the top, never earlier
+  const up = (n, a, z) => Array.from({ length: n }, (_, i) => a + (z - a) * (i + 1) / n), path = [...up(30, 100, 95), ...up(12, 95, 140), ...up(8, 140, 120), ...up(25, 120, 143), ...up(10, 143, 125)], dk = path.map((c, i) => bar(i, c, 0.5));
+  const d = X.divergences(dk); assert.equal(d.length, 1); assert.equal(d[0].d, -1); assert.equal(d[0].seen, d[0].b + 5); assert.equal(X.divergences(dk.slice(0, d[0].seen)).length, 0); assert.equal(X.divergences(dk.slice(0, d[0].seen + 1)).length, 1);
+  const mirror = dk.map(q => ({ t: q.t, o: 300 - q.o, h: 300 - q.l, l: 300 - q.h, c: 300 - q.c })); assert.deepEqual(X.divergences(mirror).map(q => q.d), [1]);
+  assert.match(X.divScanHtml({ m: { BTC: { k: dk } } }), /data-m5-coin="BTCUSDT"/);
+  // best time: every tested coin has a full table; a coin that only moves on Wednesday evening is found there
+  for (const c of COINS) { const v = HOURS[c].split(' ').map(Number); assert.equal(v.length, 84); assert(v.every(q => q > 5 && q < 1000)); }
+  const wed = Date.UTC(2026, 0, 7, 14, 30), h1 = Array.from({ length: 1000 }, (_, i) => { const t = Date.UTC(2026, 0, 1) + i * 36e5, on = (Math.floor(t / 36e5) - Math.floor(wed / 36e5)) % 168 === 0; return { t, o: 100, h: on ? 110 : 101, l: 100, c: 100 }; }), g = X.grid(h1);
+  assert.equal(g.indexOf(Math.max(...g)), 2 * 12 + 9, 'the 14:00 UTC candle opens 19:30 in Sri Lanka'); assert.equal(X.grid(h1.slice(0, 50)), null);
+  assert.match(X.timePage(360, await X.timeData('BTCUSDT')).after, /6 PM – 10 PM/);
+  const kk = lists.BTC.slice(-60), F = { source: 'okx', now: 0.03, fund: kk.filter((_, i) => i % 2).map(q => [q.t, 0.01]), oi: kk.map((q, i) => [q.t, 1000 + i]), ls: kk.map(q => [q.t, 1.5]), all: COINS.map((c, i) => [c, i / 100]) };
+  for (const W of [280, 520]) for (const p of [X.heatPage(W, { coins }), X.divergencePage(W, { k: dk, tf: '4H' }), X.divergencePage(W, { k: lists.ETH.slice(0, 70), tf: '1H' }), X.timePage(W, { base: 'BTC', g, long: false }), X.fundingPage(W, { pair: 'BTCUSDT', k: kk, f: F }), X.fundingPage(W, { pair: 'BTCUSDT', k: kk, f: { ...F, now: null, fund: [], oi: [], ls: [], all: [] } }), X.fundingPage(W, { pair: 'XUSDT', k: kk, f: null })]) { assert.doesNotMatch(p.chart.html + p.after, bad); if (p.chart.info) assert.doesNotMatch(p.chart.info(0) + p.chart.info(p.chart.n - 1), bad); }
+  assert.match(X.fundingPage(360, { pair: 'BTCUSDT', k: kk, f: F }).after, /LONG පිරිලා[\s\S]*60% \/ 40%/);
+  assert.match(X.crowdText(0.02, 0.05), /අලුත්.*උඩට/); assert.match(X.crowdText(0.02, -0.05), /SHORT වහනවා/); assert.match(X.crowdText(-0.02, -0.05), /LONG වහනවා/); assert.match(X.crowdText(0, 0.5), /නැහැ/);
+  // futures history: Bybit, then OKX, none; a 4-hour rate is doubled to the 8-hour scale
+  const { history, per8h } = createRequire(import.meta.url)('../lib/futures-history.js'), T0 = 17e11;
+  assert.deepEqual(per8h([[T0 + 288e5, '0.0001'], [T0, '0.0001'], [T0 + 144e5, '0.0001']]).map(q => q[1].toFixed(3)), ['0.020', '0.020', '0.020']);
+  const okx = async u => (/bybit/.test(u) ? null : { code: '0', data: /ANY/.test(u) ? [{ instId: 'BTC-USDT-SWAP', fundingRate: '0.0001', fundingTime: `${T0}`, nextFundingTime: `${T0 + 288e5}` }] : /rate-history/.test(u) ? [{ fundingTime: `${T0}`, realizedRate: '0.0002' }] : /interest/.test(u) ? [[`${T0 + 144e5}`, '1', '7', '9'], [`${T0}`, '1', '6', '9']] : [[`${T0}`, '1.5']] });
+  const o = await history(okx, 'BTCUSDT'); assert.equal(o.source, 'okx'); assert.deepEqual(o.oi, [[T0, 6], [T0 + 144e5, 7]]); assert(Math.abs(o.now - 0.01) < 1e-9); assert.deepEqual(o.all.map(q => q[0]), ['BTC']);
+  const by = async u => ({ retCode: 0, result: { list: /tickers/.test(u) ? [{ symbol: '1000PEPEUSDT', fundingRate: '0.0001', fundingIntervalHour: '4' }] : /open-interest/.test(u) ? [{ timestamp: `${T0}`, openInterest: '5' }] : /ratio/.test(u) ? [{ timestamp: `${T0}`, buyRatio: '0.6', sellRatio: '0.4' }] : [] } });
+  const y = await history(by, 'PEPEUSDT'); assert.equal(y.source, 'bybit'); assert.deepEqual(y.oi, [[T0, 5000]]); assert(Math.abs(y.ls[0][1] - 1.5) < 1e-9); assert(Math.abs(y.now - 0.02) < 1e-9);
+  assert.equal(await history(async () => null, 'BTCUSDT'), null); }
 console.log('METHODS5 TESTS PASSED');

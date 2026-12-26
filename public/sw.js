@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cryptoanlais-v2.81.1';
+const CACHE_NAME = 'cryptoanlais-v2.82.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -62,7 +62,10 @@ const STATIC_ASSETS = [
   '/js/theoryforecast.js',
   '/js/online.js',
   '/js/ai.js',
-  '/js/aiplan.js'
+  '/js/aiplan.js',
+  '/js/m5kit.js',
+  '/js/m5more.js',
+  '/js/hours.js'
 ];
 
 self.addEventListener('install', (event) => {

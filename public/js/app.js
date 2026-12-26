@@ -763,7 +763,7 @@ async function loadPage() {
   const coin = getCoinByPair(state.pair);
   const activeTf = state.route === 'chart-analysis' ? state.caTf : (state.route === 'theory-orderflow' ? state.ofTf : state.tf);
   const reqPair = state.pair;
-  const klineRes = await fetchCandles(state.pair, activeTf, ['backtest', 'ma', 'chart-analysis'].includes(state.route) ? 1000 : (['home', 'ai', 'theory-dow', 'harmonic'].includes(state.route) ? 600 : 250));      // EMA200 needs a long run-up to match other charts
+  const klineRes = await fetchCandles(state.pair, activeTf, ['backtest', 'ma', 'chart-analysis'].includes(state.route) ? 1000 : (['home', 'ai', 'theory-dow', 'harmonic', 'divergence'].includes(state.route) ? 600 : 250));      // EMA200 needs a long run-up to match other charts
   if (seq !== loadSeq || reqPair !== state.pair) return;
   state.candles = state.route === 'chart-analysis' ? klineRes.candles.slice(-300) : klineRes.candles;
   state.warmup = state.route === 'chart-analysis' ? klineRes.candles.slice(0, -300) : [];
@@ -951,7 +951,7 @@ function renderRoute() {
     appEl.innerHTML = shellHtml(state.route, { coin, tf: state.tf, ...meta });
     bindViewEvents();
     mountM5(appEl, state.route, {
-      candles, tf: state.tf, isLive: state.isLive,
+      candles, tf: state.tf, isLive: state.isLive, pair: state.pair,
       onPick: (pair, tf) => { if (tf && tf !== state.tf) { state.tf = tf; lsSet('ca_tf', tf); } state.pair = pair; if (!M5[state.route].coin) navigate('supertrend'); selectCoin(pair); }
     });
     return;
