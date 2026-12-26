@@ -1,7 +1,7 @@
 {
   "name": "crypto-anlais-pro",
-  "version": "2.78.0",
-  "description": "Crypto Analyzer PRO v2.78.0: AI trade plans replayed 10,000 times",
+  "version": "2.79.0",
+  "description": "Crypto Analyzer PRO v2.79.0: AI trade plans replayed 10,000 times",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

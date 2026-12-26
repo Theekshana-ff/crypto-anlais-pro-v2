@@ -268,7 +268,7 @@ export function buildStaged(tfData, tfs, entryTfIn, opts = {}) {
 // coins: [{ pair, base }]. A coin is a "match" when the direction + setup stages agree and the entry timeframe has at
 // least 50% of its methods on that side. "near" = the direction stage agrees but something below is still missing.
 // ---------------------------------------------------------------------------
-export const SCAN_CANDLES = 300;
+export const SCAN_CANDLES = 500;
 export function evaluateCoinStaged(tfData, tfs, entryTf) {
   const st = buildStaged(tfData, tfs, entryTf, { plans: false });
   if (!st.direction || st.action === 'NO DATA') return null;

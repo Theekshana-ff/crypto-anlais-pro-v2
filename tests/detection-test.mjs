@@ -1,6 +1,6 @@
 // What the pages detect, checked against separate rules, and where the charts draw it
 import assert from 'assert';
-import { analyzeSMC, analyzePatterns, analyzeZones, findPivots, calcATR } from '../public/js/indicators.js';
+import { analyzeSMC, analyzePatterns, analyzeZones, analyzeVolumeProfile, findPivots, calcATR } from '../public/js/indicators.js';
 import { analyzeTheory } from '../public/js/theories.js';
 let p = 100, r = 11; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
 const K = Array.from({ length: 6000 }, (_, i) => { const o = p; p *= 1 + (rnd() - 0.5) * 0.03 + Math.sin(i / 25) * 0.003; return { time: i * 144e5, closeTime: (i + 1) * 144e5 - 1, open: o, high: Math.max(o, p) * (1 + rnd() * 0.01), low: Math.min(o, p) * (1 - rnd() * 0.01), close: p, volume: 50 + rnd() * 100 }; });
@@ -28,6 +28,9 @@ for (let e = 300; e < K.length; e += 23) {
     hit('sweep'); const c = q[s.index]; assert(hi ? c.high > s.level && c.close < s.level : c.low < s.level && c.close > s.level);
     assert((hi ? P.highs : P.lows).some(v => v.price === s.level && v.index < s.index && !q.slice(v.index + 1, s.index).some(x => (hi ? x.close > v.price : x.close < v.price))), 'swept level was not broken before');
   }
+  for (const [q0, up] of [[m.eqh, 1], [m.eql, 0]]) if (q0) { hit(up ? 'EQH' : 'EQL'); assert(!q.slice(q0.index + 1).some(c => (up ? c.high > q0.level * 1.0026 : c.low < q0.level * 0.9974)), 'equal level still untouched'); }
+  const vp = analyzeVolumeProfile(w), vr = w.slice(-65), tot = vr.reduce((t, c) => t + c.volume, 0); assert(Math.abs(vp.bins.reduce((t, b) => t + b.vol, 0) / tot - 1) < 1e-9, 'all volume is in the profile');
+  for (const j of [vp.pocIdx, 0, 23]) { const b = vp.bins[j], want = vr.reduce((t, c) => t + c.volume * Math.max(0, Math.min(c.high, b.high) - Math.max(c.low, b.low)) / (c.high - c.low), 0); assert(Math.abs(b.vol - want) < 1e-6 * tot, 'row volume'); }
   // SMC chart: every zone starts at its own candle, break lines run swing -> breaking candle in the colour of their direction
   rects.length = lines.length = 0; C.renderSMCChart(cv, w, m, { ob: true, fvg: true, sweep: true }, { delta: 0, pan: 0 });
   const X = i => 8 + (i - 46 + 0.5) / 34 * 328, clamp = x => Math.max(8, Math.min(336, x)), cw = Math.max(4, Math.min(11, 328 / 34 * 0.6));
@@ -67,5 +70,5 @@ for (let e = 300; e < K.length; e += 23) {
     assert(s.kind === 'SUP' ? c >= s.low : c <= s.high, 'support is not above price, resistance not below');
   }
 }
-for (const k of ['BOS', 'CHoCH', 'fvg', 'sweep', 'zone drawn', 'line drawn', 'elliott', 'Spring', 'UTAD', 'SOS', 'SOW', 'flip', 'snr', 'Hammer', 'Hanging man', 'Shooting star', 'Inverted hammer', 'Double bottom Forming', 'Double top Forming', 'Double top Confirmed']) assert(seen[k], 'never seen: ' + k);
+for (const k of ['BOS', 'CHoCH', 'fvg', 'sweep', 'EQH', 'EQL', 'zone drawn', 'line drawn', 'elliott', 'Spring', 'UTAD', 'SOS', 'SOW', 'flip', 'snr', 'Hammer', 'Hanging man', 'Shooting star', 'Inverted hammer', 'Double bottom Forming', 'Double top Forming', 'Double top Confirmed']) assert(seen[k], 'never seen: ' + k);
 console.log('detection-test: OK', JSON.stringify(seen));

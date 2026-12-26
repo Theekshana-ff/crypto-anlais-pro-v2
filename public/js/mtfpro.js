@@ -34,16 +34,17 @@ const f=n=>n==null?'-':Number(n).toPrecision(5);
 const ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map(v=>e=v*k+e*(1-k))};
 function rsi(c,n=14){let g=0,l=0;for(let i=1;i<c.length;i++){const d=c[i]-c[i-1],m=Math.min(i,n);g+=(Math.max(d,0)-g)/m;l+=(Math.max(-d,0)-l)/m}return 100-100/(1+g/(l||1e-9))}
 async function candles(sym,tf,fresh){let r,c;
- for(let k=0;k<4;k++){r=await fetchCandles(sym,tf,300,fresh||k?{fresh:true}:undefined);c=(r.candles||[]).filter(x=>!x.closeTime||x.closeTime<Date.now());
+ for(let k=0;k<4;k++){r=await fetchCandles(sym,tf,600,fresh||k?{fresh:true}:undefined);c=(r.candles||[]).filter(x=>!x.closeTime||x.closeTime<Date.now());
   if(!S.expect[sym+tf]||(c.length&&c.at(-1).time>=S.expect[sym+tf]))break;await sleep(2500)}
  delete S.expect[sym+tf];
  if(c.length<60||r.isStale||r.isLive===false||r.dataSource==='simulated'||r.dataSource==='simulated-fallback'||r.dataQuality?.valid===false)throw Error(tf+' data නැහැ');
+ const early=c.slice(0,-300).map(x=>x.close);c=c.slice(-300);c.early=early;   // run-up for EMA200 only, everything else reads the last 300
  c.live=r.livePrice||c.at(-1).close;c.forming=r.liveCandle&&r.liveCandle.time>c.at(-1).time?r.liveCandle:null;return c}
 function fvgOf(c,atr){const n=c.length,out=[];for(let i=Math.max(1,n-80);i<n-1;i++){const a=c[i-1],b=c[i+1];
  let z=null;if(b.low>a.high&&b.low-a.high>atr*.3)z={d:1,lo:a.high,hi:b.low,i:i-1};else if(b.high<a.low&&a.low-b.high>atr*.3)z={d:-1,lo:b.high,hi:a.low,i:i-1};
  if(z&&z.hi-z.lo<atr*6&&!c.slice(i+2).some(y=>z.d>0?y.low<=z.lo:y.high>=z.hi))out.push(z)}return out.slice(-4)}
 function analyze(c,dir){
- const n=c.length,cl=c.map(x=>x.close),e20=ema(cl,20),e50=ema(cl,50),e200=ema(cl,200),last=c[n-1];
+ const n=c.length,cl=c.map(x=>x.close),e20=ema(cl,20),e50=ema(cl,50),e200=ema([...(c.early||[]),...cl],200).slice(-n),last=c[n-1];
  const atr=c.slice(-14).reduce((s,x)=>s+x.high-x.low,0)/14;
  const H=[],L=[];for(let i=3;i<n-3;i++){const w=c.slice(i-3,i+4);if(c[i].high===Math.max(...w.map(x=>x.high)))H.push({i,p:c[i].high});if(c[i].low===Math.min(...w.map(x=>x.low)))L.push({i,p:c[i].low})}
  const [h1,h2]=H.slice(-2),[l1,l2]=L.slice(-2);

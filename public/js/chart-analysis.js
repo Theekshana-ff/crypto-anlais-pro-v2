@@ -1000,8 +1000,8 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
         const bins = 20, step = (hi - lo) / bins || 1;
         const vols = new Array(bins).fill(0);
         for (let i = b0; i <= b1; i++) {
-          const idx = Math.min(bins - 1, Math.max(0, Math.floor((candles[i].close - lo) / step)));
-          vols[idx] += candles[i].volume || 1;
+          const c = candles[i], row = v => Math.min(bins - 1, Math.max(0, Math.floor((v - lo) / step))), a = row(c.low), z = row(c.high);
+          for (let j = a; j <= z; j++) vols[j] += (c.volume || 0) * (a === z ? 1 : Math.max(0, Math.min(c.high, lo + (j + 1) * step) - Math.max(c.low, lo + j * step)) / (c.high - c.low));
         }
         const maxV = Math.max(...vols, 1);
         const pocI = vols.indexOf(maxV);

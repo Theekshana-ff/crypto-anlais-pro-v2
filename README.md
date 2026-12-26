@@ -1,4 +1,14 @@
-# CryptoAnlais Pro v2.78.0
+# CryptoAnlais Pro v2.79.0
+
+## v2.79.0: full site check
+
+- Volume Profile: each candle's volume is spread over its own range (it was all put at one price). Against 1h candles the POC is within one row in 91% of 896 windows, before 68%. The volume tools on Chart Analysis work the same way.
+- Equal highs / lows that price already traded through are no longer shown (62% of the old ones). The liquidity rows on SMC show the price and the status of the same level.
+- EMA 200 has enough run-up on Home, Scanner table, Dow, MTF Pro, coin scan and the AI data: 600 candles (coin scan 500). With 210 it was on the wrong side of price in 5.9% of cases, with 600 in 0.4%.
+- The risk calculator on SMC uses the same maths as the others (fees, maintenance margin) and warns when liquidation comes before the stop.
+- The phone's Back button goes to the previous page.
+- Dark theme: level names are readable. Indicator pages say which closed price the % are measured from. CPI dates up to April 2027.
+- Auction Market plan re-measured: 12,144 trades, 38.1%, -0.046R. The tested 4H rule and Telegram are unchanged.
 
 ## v2.78.0: detections checked
 

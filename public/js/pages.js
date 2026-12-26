@@ -129,9 +129,11 @@ function timeAgo(unixSec) {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-function pageFooter(isLive, isStale = false) {
+function pageFooter(isLive, isStale = false, base = null) {
   const srcText = !isLive ? 'Simulated fallback data (offline)' : (isStale ? 'Live Binance data (stale)' : 'Live Binance data');
-  return `<div class="page-footer-note">${srcText} · Educational analysis only — financial advice නොවෙයි</div>`;
+  // the levels come from closed candles, the price on top is live: say which price the % are measured from
+  const from = base > 0 ? `<div class="page-footer-note">% ගණන් අන්තිමට වැහුණු candle එකේ මිලෙන් (${formatPrice(base)})</div>` : '';
+  return `${from}<div class="page-footer-note">${srcText} · Educational analysis only — financial advice නොවෙයි</div>`;
 }
 
 // =========================================================================
@@ -574,8 +576,8 @@ export function renderSMCPage({ coin, tf, data, layers, layersOpen, isLive, isSt
         <div class="kv-row"><div class="kv-left"><span class="badge badge-red">Bearish OB</span><span class="kv-mid">${data.bearishOB ? `${formatPrice(data.bearishOB.low)} – ${formatPrice(data.bearishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bearishOB ? data.bearishOB.status : '—'}</span></div>
         <div class="kv-row"><div class="kv-left"><span class="badge badge-green">Bullish OB</span><span class="kv-mid">${data.bullishOB ? `${formatPrice(data.bullishOB.low)} – ${formatPrice(data.bullishOB.high)}` : 'None'}</span></div><span class="kv-right">${data.bullishOB ? data.bullishOB.status : '—'}</span></div>
         <div class="kv-row"><div class="kv-left"><span class="badge badge-blue">${data.fvg ? data.fvg.type : 'FVG'}</span><span class="kv-mid">${data.fvg ? `${formatPrice(data.fvg.low)} – ${formatPrice(data.fvg.high)}` : 'None'}</span></div><span class="kv-right">${data.fvg ? data.fvg.status : '—'}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">BSL / EQH</span><span class="kv-mid">${data.eqh ? formatPrice(data.eqh.level) : formatPrice(data.swingHigh)}</span></div><span class="kv-right">${data.bslSweep ? 'Swept' : 'Resting'}</span></div>
-        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">SSL / EQL</span><span class="kv-mid">${data.eql ? formatPrice(data.eql.level) : formatPrice(data.swingLow)}</span></div><span class="kv-right">${data.sslSweep ? 'Swept' : 'Resting'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">BSL / EQH</span><span class="kv-mid">${formatPrice(data.eqh ? data.eqh.level : (data.bslSweep ? data.bslSweep.level : data.swingHigh))}</span></div><span class="kv-right">${!data.eqh && data.bslSweep ? 'Swept' : 'Resting'}</span></div>
+        <div class="kv-row"><div class="kv-left"><span class="badge badge-amber">SSL / EQL</span><span class="kv-mid">${formatPrice(data.eql ? data.eql.level : (data.sslSweep ? data.sslSweep.level : data.swingLow))}</span></div><span class="kv-right">${!data.eql && data.sslSweep ? 'Swept' : 'Resting'}</span></div>
       </div>`)}
       ${acc('smc-kz', 'Kill zones', data.kzActive ? 'Active' : '', `      <button type="button" class="tz-toggle-btn" data-action="toggle-kz-tz">Switch to ${kzTz === 'SLST' ? 'UTC' : 'SLST (+05:30)'}</button>
       <div class="kz-bar">
@@ -797,7 +799,7 @@ export function renderMAPage({ coin, tf, data, layers, isLive, isStale }) {
       <div class="stat-sub" style="font-size:13px;">${data.lastCross ? `${data.lastCross.type} · ${formatCandlesAgoSi(data.lastCross.candlesAgo, tf)}` : 'ලබා ගත් historical candles තුළ EMA 20/50 cross එකක් හමු නොවුණි.'}</div>
     </section>
 
-    ${pageFooter(isLive, isStale)}
+    ${pageFooter(isLive, isStale, data.price)}
   `;
 }
 
@@ -858,7 +860,7 @@ export function renderIchimokuPage({ coin, tf, data, layers, isLive, isStale }) 
       </div>
     </section>
 
-    ${pageFooter(isLive, isStale)}
+    ${pageFooter(isLive, isStale, data.price)}
   `;
 }
 
@@ -1034,7 +1036,7 @@ export function renderBollingerPage({ coin, tf, data, layers, isLive, isStale })
       </div>
     </section>
 
-    ${pageFooter(isLive, isStale)}
+    ${pageFooter(isLive, isStale, data.price)}
   `;
 }
 
@@ -1089,7 +1091,7 @@ export function renderVPVRPage({ coin, tf, data, layers, isLive, isStale }) {
       </div>
     </div>
 
-    ${pageFooter(isLive, isStale)}
+    ${pageFooter(isLive, isStale, data.price)}
   `;
 }
 

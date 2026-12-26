@@ -504,16 +504,17 @@ export function analyzeSMC(candles, mtfMap = {}, dataQuality = { isLive: true, i
 
   // --- Equal Highs (EQH) / Equal Lows (EQL) & Liquidity Sweeps ---
   const tol = price * 0.0025;
+  const takenAfter = (i, level, d) => recent.slice(i + 1).some(c => (d > 0 ? c.high > level : c.low < level));   // traded through since: nothing rests there any more
   let eqh = null;
   for (let i = highs.length - 1; i >= 1; i--) {
-    if (Math.abs(highs[i].price - highs[i - 1].price) <= tol) {
+    if (Math.abs(highs[i].price - highs[i - 1].price) <= tol && !takenAfter(highs[i].index, Math.max(highs[i].price, highs[i - 1].price), 1)) {
       eqh = { level: (highs[i].price + highs[i - 1].price) / 2, index: highs[i].index };
       break;
     }
   }
   let eql = null;
   for (let i = lows.length - 1; i >= 1; i--) {
-    if (Math.abs(lows[i].price - lows[i - 1].price) <= tol) {
+    if (Math.abs(lows[i].price - lows[i - 1].price) <= tol && !takenAfter(lows[i].index, Math.min(lows[i].price, lows[i - 1].price), -1)) {
       eql = { level: (lows[i].price + lows[i - 1].price) / 2, index: lows[i].index };
       break;
     }
@@ -1385,9 +1386,13 @@ export function analyzeVolumeProfile(candles, binsCount = 24) {
 
   let totalVol = 0;
   for (const c of recent) {
-    const tp = (c.high + c.low + c.close) / 3;
-    const bIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((tp - minP) / step)));
-    bins[bIdx].vol += c.volume;
+    // a candle traded over its whole range, so its volume is spread over every row it covers
+    const row = (v) => Math.min(binsCount - 1, Math.max(0, Math.floor((v - minP) / step)));
+    const a = row(c.low), z = row(c.high), span = c.high - c.low;
+    for (let j = a; j <= z; j++) {
+      const part = Math.max(0, Math.min(c.high, bins[j].high) - Math.max(c.low, bins[j].low));
+      bins[j].vol += c.volume * (a === z || !(span > 0) ? 1 / (z - a + 1) : part / span);
+    }
     totalVol += c.volume;
   }
 

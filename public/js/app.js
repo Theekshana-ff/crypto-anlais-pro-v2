@@ -17,6 +17,7 @@ import { runMarketIntelligence } from './intelligence.js';
 import { createAIState, buildAIContext, renderAIPage, mountAI } from './ai.js';
 import { startOnlineCounter } from './online.js';
 import { bindResults, book, loadResults, renderResultsPage } from './results.js';
+import { positionSize } from './risk.js';
 import { METHOD_TEST, cachedPlan, mountPlan, runSetupScan, scan } from './tradeplan.js';
 import { mountNav, openSection, pageHeaderHtml, paintNav, setUiContext, sparkSvg } from './ui.js';
 import {
@@ -384,7 +385,8 @@ function navigate(routeId, opts = {}) {
   state.mtfRecordNext = routeId === 'mtf' || !!opts.record;
   const target = routeId === 'mtf' ? mtfHash() : `#${routeId}`;
   if (location.hash !== target) {
-    history.replaceState(null, '', target);
+    // a new page is a new step, so the phone's Back button returns to the page before instead of leaving the app
+    history.pushState(null, '', target);
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
   loadAndRender();
@@ -433,7 +435,7 @@ async function selectTimeframe(tf) {
 
 let scanSeq = 0;
 async function scanCoin(c, tf) {
-  const res = await fetchCandles(c.pair, tf, 210);
+  const res = await fetchCandles(c.pair, tf, 600);
   if (!res.isLive || res.isStale || !res.candles.length) return null;   // simulated / old candles are never scanned
   // Same higher / lower timeframe context as the SMC page: without it the trend check fails and no setup can ever show.
   const ctx = await Promise.all(MAIN_TFS.map(t => (t === tf ? res : fetchCandles(c.pair, t, 90))));
@@ -759,7 +761,7 @@ async function loadPage() {
   const coin = getCoinByPair(state.pair);
   const activeTf = state.route === 'chart-analysis' ? state.caTf : (state.route === 'theory-orderflow' ? state.ofTf : state.tf);
   const reqPair = state.pair;
-  const klineRes = await fetchCandles(state.pair, activeTf, ['backtest', 'ma', 'chart-analysis'].includes(state.route) ? 1000 : 250);      // EMA200 needs a long run-up to match other charts
+  const klineRes = await fetchCandles(state.pair, activeTf, ['backtest', 'ma', 'chart-analysis'].includes(state.route) ? 1000 : (['home', 'ai', 'theory-dow'].includes(state.route) ? 600 : 250));      // EMA200 needs a long run-up to match other charts
   if (seq !== loadSeq || reqPair !== state.pair) return;
   state.candles = state.route === 'chart-analysis' ? klineRes.candles.slice(-300) : klineRes.candles;
   state.warmup = state.route === 'chart-analysis' ? klineRes.candles.slice(0, -300) : [];
@@ -824,15 +826,12 @@ function bindRiskCalculator() {
     const entry = parseFloat(entryEl.value) || 0;
     const sl = parseFloat(slEl.value) || 0;
     const valid = entry > 0 && sl > 0 && sl !== entry;   // no stop = no position size
-    const isLong = sl < entry;
-    const riskUsd = bal * (riskPct / 100);
+    const size = valid ? positionSize({ balance: bal, riskPct, entry, sl, leverage: lev }) : { ok: false };   // same maths as the calculator on the other pages
+    const riskUsd = size.ok ? size.riskUsd : bal * (riskPct / 100);
     const dailyUsd = bal * (dailyPct / 100);
     const dist = valid ? Math.abs(entry - sl) : 0;
     const distPct = entry > 0 ? (dist / entry) * 100 : 0;
-    const qty = dist > 0 ? riskUsd / dist : 0;
-    const posUsd = qty * entry;
-    const marginUsd = lev > 0 ? posUsd / lev : posUsd;
-    const liqPrice = entry > 0 ? (isLong ? entry * (1 - 0.9 / lev) : entry * (1 + 0.9 / lev)) : 0;
+    const qty = size.ok ? size.qty : 0, posUsd = size.ok ? size.notional : 0, marginUsd = size.ok ? size.margin : 0;
 
     const rEl = document.getElementById('rc-risk-usd');
     const pEl = document.getElementById('rc-pos-usd');
@@ -841,7 +840,7 @@ function bindRiskCalculator() {
     if (rEl) rEl.textContent = `$${riskUsd.toFixed(2)} / $${dailyUsd.toFixed(0)}`;
     if (pEl) pEl.textContent = posUsd > 0 ? `$${posUsd.toFixed(0)} (M: $${marginUsd.toFixed(0)})` : '—';
     if (qEl) qEl.textContent = qty > 0 ? (qty >= 1 ? qty.toFixed(4) : qty.toPrecision(4)) : '—';
-    if (sEl) sEl.textContent = distPct > 0 ? `${formatPrice(liqPrice)} (${distPct.toFixed(2)}%)` : '—';
+    if (sEl) sEl.textContent = distPct > 0 ? `${size.ok ? formatPrice(Math.max(0, size.liqPrice)) : '—'} (${distPct.toFixed(2)}%)${size.liqBeforeStop ? ' ⚠' : ''}` : '—';
   };
   // What the person typed survives the automatic page refresh. Entry / SL only for this coin + timeframe.
   const planKey = `${state.pair}|${state.tf}`;
