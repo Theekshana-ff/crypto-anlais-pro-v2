@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { advance, netR, replay, strongAt, tooLate } from '../public/js/of-trade.js';
 import { ALL_TEST, COINS, testOf } from '../public/js/tested.js';
+import { stepsAt, STEPS_TEST } from '../public/js/of-setup.js';
 import { chartPng } from './signal-chart.mjs';
 import { aiText, newAi, price, runAi } from './ai-check.mjs';
 
@@ -24,11 +25,14 @@ export const newState = () => ({ open: {}, seen: {}, stats: zero(), strong: zero
 // k: 4H candles {t,o,h,l,c,v}, the last one still running
 export const usable = (k, now) => Array.isArray(k) && k.length >= 60 && now >= k.at(-1).t && now - k.at(-1).t < MS;
 
+// the three steps of the Order Flow page; no line when the buy / sell volume is missing
+const stepsLine = s => s.steps == null ? '' : s.steps === 3 && s.strong ? `\n🏆 හොඳම setup එක: පියවර 3/3 + ⭐ (win ${STEPS_TEST.best[1]}%)` : `\n⚠ පියවර ${s.steps}/3. දුර්වලයි, අතහරින්න (win ${STEPS_TEST.rest[1]}%)`;
+
 export function entryText(coin, s, now, src, sameSide) {
   const test = testOf(coin), [, win, avg] = test[s.strong ? 'yes' : 'no'], old = `පරණ test: win ${win}%, +${avg.toFixed(2)}R`;
   const lossPct = Math.abs(s.sl / s.entry - 1) + FEE;
   return `${s.strong ? '⭐ STRONG ' : ''}${side(s.d)} ${coin}/USDT · 4H
-${s.strong ? `Volume 2x ට වැඩියි + 4H trend එකත් මේ පැත්තට (${old})` : `⭐ නැහැ: volume හරි trend හරි මදි (${old})`}
+${s.strong ? `Volume 2x ට වැඩියි + 4H trend එකත් මේ පැත්තට (${old})` : `⭐ නැහැ: volume හරි trend හරි මදි (${old})`}${stepsLine(s)}
 
 Entry: ${price(s.entry)} (දැන් ${price(now)})
 Stop Loss: ${price(s.sl)} (${pct(s.sl, s.entry)})
@@ -67,7 +71,8 @@ export async function step(state, coin, k, src, now, send) {
     }
     delete state.open[coin];
   }
-  const o = replay(k, MS).open, s = o && { ...o, strong: strongAt(k, o) }, last = k.at(-1);
+  const o = replay(k, MS).open, s = o && { ...o, strong: strongAt(k, o) }, read = o && stepsAt(k.filter(x => x.t < o.t), o.d), last = k.at(-1);
+  if (read) s.steps = read.count;
   if (!s || tooLate(s, last, MS) || state.seen[coin] >= s.t) return true;
   const same = Object.values(state.open).filter(o => o.d === s.d).length;
   await send(entryText(coin, s, last.c, src, same), { coin, k, s });
@@ -98,7 +103,7 @@ async function candles(coin) {
     if (list.length >= 60) return { src: 'Bybit', k: [...list].reverse().map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] })) };
   } catch (_) { bybit = false; }
   const list = await json(`https://data-api.binance.vision/api/v3/klines?symbol=${coin}USDT&interval=4h&limit=300`);
-  return { src: 'Binance', k: list.map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] })) };
+  return { src: 'Binance', k: list.map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], b: +x[9] })) };
 }
 
 async function main() {

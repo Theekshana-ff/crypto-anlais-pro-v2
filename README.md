@@ -1,4 +1,20 @@
-# CryptoAnlais Pro v2.79.0
+# CryptoAnlais Pro v2.80.0
+
+## v2.80.0: three steps on the Order Flow entry
+
+The 4H breakout entry now shows three checks, read at the close of the signal candle (`public/js/of-setup.js`): 1. direction (8 of the last 12 closes outside the older value area), 2. key level (close outside the current value area), 3. delta (market buyers or sellers lead on the trade's side). The Telegram message has the same line. Entry, SL and TP are unchanged.
+
+Replay on Binance futures 4H candles with real taker volume, 20 coins, 2023 to Nov 2026, after 0.15% costs:
+
+| Breakout trades | Trades | Win | Average |
+|---|---|---|---|
+| all | 3456 | 52.9% | +0.025R |
+| 3 of 3 with the star | 605 | 57.7% | +0.134R (2023-24 +0.139R, 2025-26 +0.128R) |
+| all others | 2851 | 51.9% | +0.00R |
+
+The filter was chosen on ten coins and then checked on ten others (3 of 3 with the star: 261 trades, 57.5%, +0.14R); spot volume, the fallback source, gives 57.6%. Past results, not a promise.
+
+Tried and left out, because they lost after costs: entries at value area edges, low volume nodes and delta nodes with absorption, trapped traders or exhaustion (1H and 4H, 12 versions, and 4 with 4H levels and 1H entries), and previous-day POC / LVN levels with absorption and a delta flip (15m: about 24,600 trades in the loosest version, -0.14R to -0.20R; 1H: -0.003R to -0.146R).
 
 ## v2.79.0: full site check
 

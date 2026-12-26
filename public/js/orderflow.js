@@ -2,7 +2,8 @@
 import { formatPrice } from './coins.js';
 import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
 import { detect, planSetup, TRADE_TF } from './of-detect.js';
-import { createBook, replay, netR, readiness, riskOf, tooLate } from './of-trade.js';
+import { createBook, replay, netR, readiness, riskOf, strongAt, tooLate } from './of-trade.js';
+import { loadTaker, stepsAt, STEPS_TEST } from './of-setup.js';
 import { createChart, dp, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
@@ -99,13 +100,39 @@ export function mountOrderFlow({ pair, tf }) {
     const r = readiness(S.book?.all || { n: 0, net: 0 });
     return `<p><small>${r.ok ? `Paper record එක හොඳයි: trades ${r.n}, ${r.net.toFixed(1)}R. මේක ලාභ සහතිකයක් නොවේ.` : `<b>🧪 PAPER TRADE විතරයි.</b> Record: trades ${r.n}/${r.need} · ${r.net.toFixed(1)}R. මේ rule එක ලාභයි කියලා තාම ඔප්පු වෙලා නැහැ. Risk 0.25% කට වඩා දාන්න එපා.`}</small></p>`;
   };
+  // Buy / sell volume per 4H candle for the three steps: read again after each candle close, once a minute while it is missing
+  let taker = null, takerAt = 0, read = { key: '', st: null };
+  const steps = s => {
+    const at = S.k.at(-1).t;
+    if ((!taker || taker.k.at(-1).t < at - ms) && Date.now() - takerAt > 60e3) { takerAt = Date.now(); loadTaker(sym).then(r => { if (r) taker = r; }); }
+    const key = `${taker?.k.at(-1).t}|${s?.t}|${s?.d}`;
+    const k = !taker ? [] : s ? taker.k.filter(x => x.t < s.t) : taker.k, ready = !s || k.at(-1)?.t === s.t - ms;      // the signal candle itself has to be there
+    if (taker && read.key !== key) read = { key, st: ready ? stepsAt(k, s?.d) : null, strong: !!s && strongAt(S.k, s) };
+    return taker ? read : null;
+  };
+  function stepsHtml(s) {
+    if (!S.canTrade) return '';
+    const got = steps(s), x = got?.st;
+    if (!x) return `<p><small>${taker ? 'මේ trade එකට පියවර 3 බලන්න data මදි.' : 'පියවර 3 බලන්න buy / sell data ගන්නවා…'}</small></p>`;
+    const up = x.side > 0, way = up ? 'ඉහළට' : 'පහළට', d = `${x.delta >= 0 ? '+' : ''}${(x.delta * 100).toFixed(1)}%`;
+    const row = (ok, n, name, text) => `<li class="${ok ? 'ok' : 'no'}"><b>${ok ? '✅' : '❌'} ${n}. ${name}</b><span>${text}</span></li>`;
+    const where = x.price > x.vah ? 'value area එකට උඩින්' : x.price < x.val ? 'value area එකට පහළින්' : 'value area එක ඇතුළේ';
+    const best = s && x.count === 3 && got.strong, t = STEPS_TEST[best ? 'best' : 'rest'], old = `පරණ test: trades ${t[0]}, win ${t[1]}%, ${t[2] >= 0 ? '+' : ''}${t[2].toFixed(2)}R`;
+    return `${s ? `<div class="ofx-grade ${best ? 'best' : 'weak'}"><b>${best ? '🏆 හොඳම setup එක: පියවර 3/3 + ⭐' : `⚠ දුර්වලයි: පියවර ${x.count}/3 · ⭐ ${got.strong ? 'තියෙනවා' : 'නැහැ'}. මේක අතහරින්න`}</b><small>${old}</small></div>` : ''}
+      <ol class="ofx-steps">
+      ${row(x.context, 1, 'දිශාව', x.market ? `Market එක range එකෙන් ${x.market > 0 ? 'උඩට' : 'පහළට'} ගිහින්${s && !x.context ? ', trade එක අනිත් පැත්තට' : ''}` : x.balance ? 'Market එක තාම range එකක් ඇතුළේ (balance)' : 'පැහැදිලි දිශාවක් නැහැ')}
+      ${row(x.location, 2, 'Key level', `මිල ${where} · VAH ${fp_(x.vah)} · POC ${fp_(x.poc)} · VAL ${fp_(x.val)}`)}
+      ${row(x.confirm, 3, 'Delta', `${s ? 'Signal' : 'අන්තිම'} candle එකේ delta ${d}${x.side ? (x.confirm ? ` (${way} යන අය ඉදිරියෙන්)` : ` (${way} යන අය මදි)`) : ''}`)}
+      </ol><p><small>${s ? 'Signal එක ආපු වෙලාවේ තත්වය' : 'අන්තිමට වැහුණු 4H candle එකේ තත්වය. මේ පියවර 3 විතරක් entry එකක් නෙවෙයි, breakout එකත් ඕන'} · ${taker.src}</small></p>`;
+  }
   function tradeCard() {
     const s = S.plan, price = S.k.at(-1).c, last = S.lastTrade, el = $('of-trade'); if (!el) return;
     const pct = p => `${p >= s.entry ? '+' : ''}${((p / s.entry - 1) * 100).toFixed(2)}%`;
     const was = last ? `<p>කලින් trade: ${last.d > 0 ? 'LONG' : 'SHORT'} ${fp_(last.entry)} → ${fp_(last.exit)} · ${{ win: '✅ TP', loss: '❌ SL', time: '⏱ කාලය ඉවරයි' }[last.r]} · ${last.net.toFixed(2)}R</p>` : '';
-    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. <button type="button" class="tp-copy" onclick="document.querySelector('[data-of-tf=&quot;4H&quot;]').click()">4H setup එක බලන්න</button>` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${was}${ready()}</section>`; return; }
+    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. <button type="button" class="tp-copy" onclick="document.querySelector('[data-of-tf=&quot;4H&quot;]').click()">4H setup එක බලන්න</button>` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${stepsHtml(null)}${was}${ready()}</section>`; return; }
     const now = (price - s.entry) * s.d / riskOf(s);
     el.innerHTML = `<section class="ofx-trade"><div class="ofx-th"><b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b><span>${tf} candle එක close වුණා</span><small>R:R 1:${s.rr.toFixed(1)}</small></div>
+      ${stepsHtml(s)}
       <div class="ofx-lv"><div><small>Entry</small><b>${fp_(s.entry)}</b></div><div><small>Stop Loss</small><b class="dn">${fp_(s.sl)}</b><small>${pct(s.sl)}</small></div><div><small>Take Profit</small><b class="up">${fp_(s.tp)}</b><small>${pct(s.tp)}</small></div></div>
       <p>දැන් <b class="${now >= 0 ? 'up' : 'dn'}">${now >= 0 ? '+' : ''}${now.toFixed(2)}R</b> · fees එක්ක: TP ${netR(s, s.tp).toFixed(2)}R / SL ${netR(s, s.sl).toFixed(2)}R</p>
       <p>${tooLate(s, S.k.at(-1), ms) ? '<b>⚠ දැන් අලුතෙන් enter වෙන්න එපා:</b> පරක්කුයි.' : '✅ Price එක තාම entry එක ළඟ.'}</p>${was}${ready()}</section>`;
