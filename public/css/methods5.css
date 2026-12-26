@@ -12,4 +12,4 @@
 .m5-chip { border: 0; border-radius: 8px; padding: 9px 0; font: 600 12px/1 inherit; font-family: inherit; } .m5-chip.g { background: var(--up-bg); color: var(--up-t); } .m5-chip.r { background: var(--down-bg); color: var(--down-t); }
 .m5-note p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-sec); } .m5-note p + p { margin-top: 6px; }
 .m5-hit { display: grid; grid-template-columns: 1fr 1.3fr 1.2fr 52px; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 13.5px; text-align: left; } .m5-hit:last-child { border-bottom: 0; } .m5-hit small { color: var(--text-muted); text-align: right; }
-@media (max-width: 760px) { .m5-tip, .m5-sub { padding: 0 12px; } }
+@media (max-width: 760px) { .m5-tip, .m5-sub, .chart-card > .m5-wait { padding: 0 12px; } }

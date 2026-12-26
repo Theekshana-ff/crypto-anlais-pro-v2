@@ -86,8 +86,12 @@ async function candles(coin, now, get) {
     const r = await get(`https://data-api.binance.vision/api/v3/klines?symbol=${coin}USDT&interval=4h&limit=500`);
     if (r.ok) return (await r.json()).map(row).filter(x => x.t + H4 <= now);
   } catch (_) {}
-  const j = await (await get(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${coin}USDT&interval=240&limit=500`)).json();
-  return [...j.result.list].reverse().map(row).filter(x => x.t + H4 <= now);
+  try {
+    const j = await (await get(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${coin}USDT&interval=240&limit=500`)).json();
+    return [...j.result.list].reverse().map(row).filter(x => x.t + H4 <= now);
+  } catch (_) {}
+  // both exchanges refused on this network: the site's own server has the same candles
+  return (await (await get(`/api/klines?symbol=${coin}USDT&interval=4h&limit=500`)).json()).map(row).filter(x => x.t + H4 <= now);
 }
 let have = null, busy = null, tried = 0;
 export const lastClosed = now => Math.floor(now / H4) * H4 - H4;

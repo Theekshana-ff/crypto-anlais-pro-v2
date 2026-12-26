@@ -201,7 +201,7 @@ export function mountM5(root, route, opts) {
     if (view.head) { root.querySelector('[data-m5-head]').textContent = view.head[0]; root.querySelector('[data-m5-big]').textContent = view.head[1]; }
     if (route === 'harmonic') loadMarket().then(m => { const el = after.querySelector('[data-m5-scan]'); if (m && el) el.innerHTML = scanHtml(m); }).catch(() => {});
   };
-  const fail = () => { if (alive() && !data) { box.innerHTML = '<section class="chart-card"><p class="tp-foot">⚠ Live data ආවේ නැහැ. විනාඩියකින් ආයෙ බලනවා.</p></section>'; } };
+  const fail = () => { if (alive() && !data) { box.innerHTML = '<section class="chart-card"><p class="tp-foot m5-wait">⚠ Live data ආවේ නැහැ. විනාඩියකින් ආයෙ බලනවා.</p></section>'; } };
   const load = async () => {
     try {
       const d = M5[route].coin ? (isLive && candles.length >= 60 ? { k: own(candles), tf } : null) : route === 'fear-greed' ? await fearData() : await loadMarket();

@@ -44,4 +44,12 @@ assert.match(harmonicPage(300, { k: gk, tf: '4H' }).after, /Gartley/); assert.ma
   globalThis.fetch = async () => { throw new Error('down'); }; assert.equal((await call()).c, 502);
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ data: Array.from({ length: 60 }, (_, i) => ({ timestamp: 17e8 + i * 86400, value: 50 })) }) }); const o = await call(); assert.equal(o.c, 200); assert.equal(o.j.items.length, 60);
   globalThis.fetch = async () => { throw new Error('down'); }; assert.equal((await call()).c, 200, 'keeps the last good list'); globalThis.fetch = real; }
+// a network that blocks both exchanges: results and the delta step read the site's own server
+{ const { book, loadResults } = await import('../public/js/results.js'), { loadTaker } = await import('../public/js/of-setup.js'), real = globalThis.fetch, now = Date.now(), last = Math.floor(now / H4) * H4;
+  const rows = b => Array.from({ length: 1000 }, (_, i) => { const x = [last - (999 - i) * H4, '1', '3', '1', '2', '5', 0, 0, 0]; if (b) x.push('2'); return x; });
+  const own = b => async u => { if (!String(u).startsWith('/api/klines?')) throw new Error('blocked'); return { ok: true, json: async () => rows(b) }; };
+  globalThis.fetch = own(true); await loadResults(); assert.equal(book.coins, COINS.length); assert.equal(book.error, false);
+  const k = await loadTaker('1000PEPEUSDT', now); assert.equal(k.src, 'Binance spot'); assert.equal(k.k.at(-1).c, 2000); assert.equal(k.k.at(-1).b, 2);
+  globalThis.fetch = own(false); assert.equal(await loadTaker('BTCUSDT', now), null, 'candles without buy volume are no delta');
+  globalThis.fetch = real; }
 console.log('METHODS5 TESTS PASSED');

@@ -99,6 +99,8 @@ for (const f of files) {
     const n = m[1];
     if (!declared.has(n) && !GLOBALS.has(n)) missing.add(n);
   }
+  // spread of a name that is not there (`...NAME`) stops the whole page as well
+  for (const m of s.matchAll(/\.\.\.([A-Z][A-Z0-9_]{2,})\b/g)) if (!declared.has(m[1])) missing.add(m[1]);
   assert.strictEqual([...missing].join(','), '', `${f}: calls undefined function(s): ${[...missing].join(', ')}`);
 }
 console.log('STATIC CHECK PASSED (imports/exports + undefined calls)');

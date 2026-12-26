@@ -41,11 +41,11 @@ const parse = (rows, m) => rows.map(r => ({ t: +r[0], o: r[1] * m, h: r[2] * m, 
 // 4H candles with real buy / sell volume, closed ones only. Futures first (what the test used), spot when that host is not reachable.
 export async function loadTaker(sym, now = Date.now()) {
   const spot = sym.replace(/^1000/, ''), m = spot === sym ? 1 : 1000;
-  for (const [src, url, mult] of [['Binance futures', `https://fapi.binance.com/fapi/v1/klines?symbol=${sym}`, 1], ['Binance spot', `https://data-api.binance.vision/api/v3/klines?symbol=${spot}`, m]]) {
+  for (const [src, url, mult] of [['Binance futures', `https://fapi.binance.com/fapi/v1/klines?symbol=${sym}`, 1], ['Binance spot', `https://data-api.binance.vision/api/v3/klines?symbol=${spot}`, m], ['Binance spot', `/api/klines?symbol=${spot}`, m]]) {
     try {
       const r = await fetch(`${url}&interval=4h&limit=400`, { signal: AbortSignal.timeout(8000) });
       const k = r.ok ? parse(await r.json(), mult).filter(x => x.t + 144e5 <= now) : [];
-      if (k.length >= NEED && now - k.at(-1).t < 2 * 144e5 + 120e3) return { src, k };
+      if (k.length >= NEED && Number.isFinite(k.at(-1).b) && now - k.at(-1).t < 2 * 144e5 + 120e3) return { src, k };
     } catch (_) {}
   }
   return null;

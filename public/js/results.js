@@ -13,9 +13,12 @@ async function candles(coin) {
     const list = (await r.json()).result.list;
     if (list.length >= 400) return [...list].reverse().map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] }));
   } catch (_) {}
-  const r = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${coin}USDT&interval=4h&limit=1000`, { signal: AbortSignal.timeout(8000) });
-  if (!r.ok) throw new Error('no data');
-  return (await r.json()).map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] }));
+  // Binance, then the site's own server when this network blocks both exchanges
+  for (const url of ['https://data-api.binance.vision/api/v3/klines', '/api/klines']) try {
+    const r = await fetch(`${url}?symbol=${coin}USDT&interval=4h&limit=1000`, { signal: AbortSignal.timeout(10000) });
+    if (r.ok) return (await r.json()).map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] }));
+  } catch (_) {}
+  throw new Error('no data');
 }
 
 export async function loadResults(onUpdate) {

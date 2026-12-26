@@ -169,7 +169,7 @@ export function setupScanHtml() {
     const name = coinCatalog.find(c => c.pair === r.pair)?.name || base;
     return `<button type="button" class="sc-row" data-setup-pick="${escapeHtml(r.pair)}">
       <span class="sc-top">${coinLogoHtml(base)}<span class="coin-row-name"><b>${escapeHtml(base)}</b><small>${testOf(base) ? escapeHtml(name) : 'test කරලා නැහැ'}</small></span>
-      ${s ? `${s.strong ? '<b class="sc-star" title="Strong">⭐</b>' : ''}<b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b>` : `<span class="coin-row-price"><b>${formatPrice(r.price)}</b><small>${up ? `<span class="up">LONG &gt; ${formatPrice(r.hi)} (${pct(r.hi, r.price)})</span>` : `<span class="down">SHORT &lt; ${formatPrice(r.lo)} (${pct(r.lo, r.price)})</span>`}</small></span>`}${icon('chev', 17)}</span>
+      ${s ? `${s.strong ? '<b class="sc-star" title="Strong">⭐</b>' : ''}<b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b>` : `<span class="coin-row-price"><b>${formatPrice(r.price)}</b><small>${r.hi != null && (r.price > r.hi || r.price < r.lo) ? `<span class="${r.price > r.hi ? 'up' : 'down'}">${r.price > r.hi ? 'LONG' : 'SHORT'} · 4H close එනකම් බලන්න</span>` : up ? `<span class="up">LONG &gt; ${formatPrice(r.hi)} (${pct(r.hi, r.price)})</span>` : `<span class="down">SHORT &lt; ${formatPrice(r.lo)} (${pct(r.lo, r.price)})</span>`}</small></span>`}${icon('chev', 17)}</span>
       ${s ? `<span class="tp-lv"><span><small>Entry</small><b>${formatPrice(s.entry)}</b></span><span><small>Stop Loss</small><b class="down">${formatPrice(s.sl)}</b></span><span><small>Take Profit</small><b class="up">${formatPrice(s.tp)}</b></span></span>` : ''}
     </button>`;
   };

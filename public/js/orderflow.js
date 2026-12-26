@@ -10,6 +10,7 @@ import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
 import { mountAdvanced, sizing } from './of-adv.js';
 import { EXTRA, mountExtra } from './of-extra.js';
+const THOUSAND = /^(PEPE|SHIB|BONK|FLOKI|LUNC|XEC|SATS)USDT$/;      // Bybit trades these as 1000 coins
 
 export const OF_TFS = ['1m', '5m', '15m', '1H', '4H', '12H', '1D'];
 const IV = { '1m': '1', '5m': '5', '15m': '15', '1H': '60', '4H': '240', '12H': '720', '1D': 'D' };
@@ -86,7 +87,7 @@ export function mountOrderFlow({ pair, tf }) {
 
   const api = async path => {
     const j = await (await fetch('https://api.bybit.com/v5/market/' + path, { signal: AbortSignal.timeout(10000) })).json();
-    if (j.retCode !== 0 || !j.result.list?.length) throw new Error(j.retMsg || 'no data');
+    if (j.retCode !== 0 || !j.result.list?.length) throw Object.assign(new Error(j.retMsg || 'no data'), { answered: true });
     return j.result.list;
   };
   const fp_ = p => p.toFixed(dp(p));
@@ -187,7 +188,10 @@ export function mountOrderFlow({ pair, tf }) {
     let list;
     const klines = s => api(`kline?category=linear&symbol=${s}&interval=${IV[tf]}&limit=300`);
     try { list = await klines(pair); sym = pair; }
-    catch (_) { list = await klines('1000' + pair); sym = '1000' + pair; }
+    catch (e) {
+      if (!e.answered) return loadBackup();      // Bybit cannot be reached from this network
+      list = await klines('1000' + pair); sym = '1000' + pair;
+    }
     if (S.dead) return;
     S.k = list.reverse().map(r => ({ t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }));
     S.bigMin = /^(BTC|ETH)/.test(pair) ? 100000 : 20000;
@@ -197,6 +201,29 @@ export function mountOrderFlow({ pair, tf }) {
     try { const d = await api(`kline?category=linear&symbol=${sym}&interval=D&limit=2`); S.pd = d[1] && { h: +d[1][2], l: +d[1][3] }; } catch (_) {}
     if (S.dead) return;
     analyse(); dirty = true; connect();
+  }
+
+  // Bybit blocked: candles from the site's own server, asked again every 15 s; Bybit itself is tried once a minute.
+  const siteCandles = async m => {
+    const r = await fetch(`/api/klines?symbol=${pair}&interval=${tf.toLowerCase()}&limit=300`, { signal: AbortSignal.timeout(12000) });
+    if (!r.ok) throw new Error('no data');
+    const up = p => +(p * m).toPrecision(12);
+    return (await r.json()).map(x => ({ t: +x[0], o: up(x[1]), h: up(x[2]), l: up(x[3]), c: up(x[4]), v: x[5] / m }));
+  };
+  async function loadBackup() {
+    const m = THOUSAND.test(pair) ? 1000 : 1, k = await siteCandles(m);      // same price scale as Bybit's 1000PEPE, so saved trades still fit
+    if (S.dead) return;
+    sym = (m > 1 ? '1000' : '') + pair; S.k = k; S.bids = []; S.asks = [];
+    $('of-status').textContent = '● Candles විතරයි · මේ network එකෙන් Bybit එන්නේ නැහැ. Tape, order book නැහැ.';
+    analyse(); dirty = true;
+    let n = 0;
+    const poll = async () => {
+      if (S.dead) return;
+      if (++n % 4 === 0) { try { await api(`kline?category=linear&symbol=${sym}&interval=${IV[tf]}&limit=2`); return retry(); } catch (_) {} }
+      try { const next = await siteCandles(m), fresh = next.at(-1).t !== S.k.at(-1).t; if (S.dead) return; S.k = next; if (fresh) analyse(); dirty = true; } catch (_) {}
+      if (!S.dead) S.timers.push(setTimeout(poll, 15000));
+    };
+    S.timers.push(setTimeout(poll, 15000));
   }
 
   // Back-fill closed bars with Binance trades, newest first. A bar is applied and marked real only when its whole window arrived.

@@ -1,4 +1,8 @@
-# CryptoAnlais Pro v2.81.0
+# CryptoAnlais Pro v2.81.1
+
+## v2.81.1: pages keep working when the exchanges are blocked
+
+Order Flow, Signal Results, Market Strength, Coin Ranking and Fear & Greed asked Bybit / Binance straight from the browser and stayed empty on networks that block them. They now fall back to the site's own `/api/klines`. Order Flow then shows candles only (no tape or order book), refreshes every 15 seconds and returns to Bybit by itself. The scanner says "wait for the 4H close" when the running candle is already beyond the breakout level.
 
 ## v2.81.0: five method pages
 
