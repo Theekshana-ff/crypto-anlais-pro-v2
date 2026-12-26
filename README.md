@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.76.0
+# CryptoAnlais Pro v2.77.0
+
+## v2.77.0: chart accuracy
+
+- EMA 200 on the Moving Averages and Chart Analysis pages now gets 1000 candles of run-up. With 250 it was 1.4% off on average (4H, 10 coins, 2023 to 2026) and on the wrong side of price in 5% of cases. RSI, MACD, Bollinger, EMA 20 / 50 were checked against a separate calculation and match.
+- Ichimoku: the cloud is drawn ahead of price, and sits where TradingView puts it (it was one candle late).
+- The indicator charts show the running candle and its price at the right edge. Signals and indicators still use closed candles only.
+- RSI divergence circles and the Bollinger squeeze box stay on their own candles when the chart is zoomed or moved.
+- Fibonacci: the start of the move is 1 and its end is 0, the same scale as 0.382 to 0.786.
 
 ## v2.76.0: the chart in Telegram
 

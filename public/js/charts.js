@@ -1,4 +1,5 @@
 import { formatPrice } from './coins.js';
+import { CLOUD_AHEAD } from './indicators.js';
 import { emaSeries, pctMove, fmtPctSigned } from './mtfview.js';
 
 function setupCanvas(canvas, heightPx = 220) {
@@ -270,8 +271,8 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 230);
   const win = chartWindow(candles.length, 34, view);
   const vis = candles.slice(win.start, win.end);
-  const recentLen = Math.min(80, candles.length);
-  const offset = win.start - (candles.length - recentLen);
+  const closed = candles.length - (data.live ? 1 : 0), recentLen = Math.min(80, closed);
+  const offset = win.start - (closed - recentLen);
   const pad = { top: 14, right: 64, bottom: 20, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -504,28 +505,28 @@ export function renderIchimokuChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
   const win = chartWindow(candles.length, 40, view);
   const start = win.start;
-  const vis = candles.slice(win.start, win.end);
+  const vis = candles.slice(win.start, win.end), slots = vis.length + Math.max(0, CLOUD_AHEAD - win.pan);      // room for the cloud ahead
   const pad = { top: 14, right: 64, bottom: 18, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const sA = data.senkouA.slice(start, win.end);
-  const sB = data.senkouB.slice(start, win.end);
+  const sA = data.senkouA.slice(start, start + slots);
+  const sB = data.senkouB.slice(start, start + slots);
   const tk = data.tenkan.slice(start, win.end);
   const kj = data.kijun.slice(start, win.end);
   const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...sA.filter(v => v != null), ...sB.filter(v => v != null)];
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
 
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = i => pad.left + ((i + 0.5) / slots) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(3.5, Math.min(10, (plotW / vis.length) * 0.58));
+  const cw = Math.max(2.5, Math.min(10, (plotW / slots) * 0.58));
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
   if (layers.cloud) {
     ctx.save();
-    for (let i = 1; i < vis.length; i++) {
+    for (let i = 1; i < sA.length; i++) {
       if (sA[i] == null || sB[i] == null || sA[i - 1] == null || sB[i - 1] == null) continue;
       ctx.fillStyle = sA[i] >= sB[i] ? 'rgba(22, 163, 74, 0.16)' : 'rgba(220, 38, 38, 0.14)';
       ctx.beginPath();
@@ -598,7 +599,8 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
   }
 
   if (layers.divergence && data.divergence) {
-    const { idx1, idx2, type } = data.divergence;
+    const { type } = data.divergence, from = Math.max(0, data.rsi.length - 36) - start;      // divergence indexes count from the last 36 closed candles
+    const idx1 = data.divergence.idx1 + from, idx2 = data.divergence.idx2 + from;
     if (rsiVis[idx1] != null && rsiVis[idx2] != null && vis[idx1] && vis[idx2]) {
       const p1 = type === 'Bullish' ? vis[idx1].low : vis[idx1].high;
       const p2 = type === 'Bullish' ? vis[idx2].low : vis[idx2].high;
@@ -725,8 +727,8 @@ export function renderBollingerChart(canvas, candles, data, layers, view) {
 
   drawCandles(ctx, vis, xFor, yFor, cw);
 
-  if (layers.squeeze) {
-    const si = Math.max(2, Math.min(vis.length - 6, data.squeezeIdx - start));
+  const si = data.squeezeIdx - start;
+  if (layers.squeeze && si >= 0 && si < vis.length) {
     const sx1 = xFor(Math.max(0, si - 3));
     const sx2 = xFor(Math.min(vis.length - 1, si + 3));
     const sy1 = yFor(uVis[si] || vis[si].high) - 4;
@@ -836,7 +838,7 @@ export function renderFibChart(canvas, candles, data, view) {
   ctx.fillText('Golden Pocket', pad.left + 4, yTop + 11);
 
   const retLevels = [
-    { label: '0', price: data.bullishImpulse ? data.swingLow : data.swingHigh, col: '#94a3b8' },
+    { label: '1', price: data.bullishImpulse ? data.swingLow : data.swingHigh, col: '#94a3b8' },
     ...data.retracements.map(r => ({ label: r.ratio, price: r.price, col: r.golden ? '#b45309' : '#94a3b8' }))
   ];
   for (const lv of retLevels) {
@@ -856,7 +858,7 @@ export function renderFibChart(canvas, candles, data, view) {
     ctx.fillText(`${extNames[i]} · ${formatPrice(ext.price)}`, pad.left + 4, y - 5);
     ctx.fillStyle = '#4b5563';
     ctx.font = '600 10px Inter, sans-serif';
-    ctx.fillText(ext.ratio, pad.left + plotW + 6, y + 3);
+    ctx.fillText(i ? ext.ratio : '0', pad.left + plotW + 6, y + 3);
   });
 
   drawCandles(ctx, vis, xFor, yFor, cw);

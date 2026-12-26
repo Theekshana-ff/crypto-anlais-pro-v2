@@ -1075,6 +1075,7 @@ export function analyzeMA(candles) {
 // =========================================================================
 // 6. ICHIMOKU CLOUD (9, 26, 52 — Shifted +26)
 // =========================================================================
+export const CLOUD_AHEAD = 25;      // candles the cloud is drawn ahead (the current one is the first of 26, as on TradingView)
 export function analyzeIchimoku(candles) {
   if (!Array.isArray(candles) || candles.length < 78) {
     return { insufficientData: true, price: candles?.[candles.length - 1]?.close || 0, tenkan: [], kijun: [], senkouA: [], senkouB: [], chikou: [], t: null, k: null, sA: null, sB: null, cloudTop: null, cloudBot: null, aboveCloud: false, belowCloud: false, chikouBull: null, lastCross: null, badge: 'Insufficient Data', badgeType: 'gray' };
@@ -1096,17 +1097,14 @@ export function analyzeIchimoku(candles) {
   const tenkan = donchian(9);
   const kijun = donchian(26);
   const spanBBase = donchian(52);
-  const senkouA = new Array(n).fill(null);
-  const senkouB = new Array(n).fill(null);
+  const senkouA = new Array(n + CLOUD_AHEAD).fill(null);      // the last 25 values lie in the future
+  const senkouB = new Array(n + CLOUD_AHEAD).fill(null);
   const chikou = new Array(n).fill(null);
 
   for (let i = 0; i < n; i++) {
-    const targetIdx = i + 26;
-    if (targetIdx < n) {
-      if (tenkan[i] != null && kijun[i] != null) senkouA[targetIdx] = (tenkan[i] + kijun[i]) / 2;
-      if (spanBBase[i] != null) senkouB[targetIdx] = spanBBase[i];
-    }
-    if (i >= 26) chikou[i - 26] = candles[i].close;
+    if (tenkan[i] != null && kijun[i] != null) senkouA[i + CLOUD_AHEAD] = (tenkan[i] + kijun[i]) / 2;
+    if (spanBBase[i] != null) senkouB[i + CLOUD_AHEAD] = spanBBase[i];
+    if (i >= CLOUD_AHEAD) chikou[i - CLOUD_AHEAD] = candles[i].close;
   }
 
   const idx = n - 1;
@@ -1117,7 +1115,7 @@ export function analyzeIchimoku(candles) {
   const sB = senkouB[idx];
   const cloudTop = (sA != null && sB != null) ? Math.max(sA, sB) : null;
   const cloudBot = (sA != null && sB != null) ? Math.min(sA, sB) : null;
-  const chikouBull = idx >= 26 ? price > candles[idx - 26].close : null;
+  const chikouBull = idx >= CLOUD_AHEAD ? price > candles[idx - CLOUD_AHEAD].close : null;
 
   let lastCross = null;
   for (let i = idx; i >= 27; i--) {

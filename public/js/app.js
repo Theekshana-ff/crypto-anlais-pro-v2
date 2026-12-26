@@ -5,7 +5,7 @@ import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } fro
 import { renderOrderFlowShell, mountOrderFlow, destroyOrderFlow, OF_TFS } from './orderflow.js';
 import {
   analyzeZones, analyzeSMC, analyzePatterns, analyzeMA,
-  analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
+  CLOUD_AHEAD, analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
   analyzeVolumeProfile, analyzeFibonacci, analyzeConfluence, computeBTCCorrelation
 } from './indicators.js';
 import {
@@ -759,9 +759,11 @@ async function loadPage() {
   const coin = getCoinByPair(state.pair);
   const activeTf = state.route === 'chart-analysis' ? state.caTf : (state.route === 'theory-orderflow' ? state.ofTf : state.tf);
   const reqPair = state.pair;
-  const klineRes = await fetchCandles(state.pair, activeTf, state.route === 'backtest' ? 1000 : (state.route === 'chart-analysis' ? 300 : 250));
+  const klineRes = await fetchCandles(state.pair, activeTf, ['backtest', 'ma', 'chart-analysis'].includes(state.route) ? 1000 : 250);      // EMA200 needs a long run-up to match other charts
   if (seq !== loadSeq || reqPair !== state.pair) return;
-  state.candles = klineRes.candles;
+  state.candles = state.route === 'chart-analysis' ? klineRes.candles.slice(-300) : klineRes.candles;
+  state.warmup = state.route === 'chart-analysis' ? klineRes.candles.slice(0, -300) : [];
+  state.liveCandle = klineRes.isLive && !klineRes.isStale ? klineRes.liveCandle || null : null;
   state.isLive = klineRes.isLive;
   state.isStale = !!klineRes.isStale;
   state.dataSource = klineRes.dataSource || 'unknown';
@@ -940,7 +942,7 @@ function renderRoute() {
       lsSet('ca_ca_tf', nextTf);
       loadAndRender();
     }));
-    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, showToast, onOpenAnalysis: openSavedAnalysis });
+    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, showToast, onOpenAnalysis: openSavedAnalysis });
     return;
   }
 
@@ -1112,7 +1114,11 @@ function renderRoute() {
 
   let html = '';
   let drawFn = null;
-  let winTotal = candles.length;
+  // Drawing only: the running candle is added at the right edge. All calculations keep to closed candles.
+  const live = state.liveCandle && state.liveCandle.time > candles.at(-1).time ? state.liveCandle : null;
+  const shown = live ? [...candles, live] : candles;
+  const withLive = d => live ? { ...d, live: true, price: live.close, ...(d.recent ? { recent: [...d.recent, live] } : {}) } : d;
+  let winTotal = shown.length;
 
   switch (state.route) {
     case 'home': {
@@ -1128,69 +1134,69 @@ function renderRoute() {
         wsConnected: state.wsConnected,
         topMode: state.topMode
       });
-      drawFn = (cv) => renderHomeChart(cv, candles, state.chartZoom, state.chartPan);
+      drawFn = (cv) => renderHomeChart(cv, shown, state.chartZoom, state.chartPan);
       break;
     }
     case 'zones': {
       const data = analyzeZones(candles);
       html = renderZonesPage({ coin, tf: state.tf, data, layers: state.layers.zones, layersOpen: state.layersOpen, ...meta });
-      drawFn = (cv) => renderZonesChart(cv, candles, data, state.layers.zones, getPageView());
+      drawFn = (cv) => renderZonesChart(cv, shown, withLive(data), state.layers.zones, getPageView());
       break;
     }
     case 'smc': {
       const data = analyzeSMC(candles, state.mtf, state.dataQuality);
       html = renderSMCPage({ coin, tf: state.tf, data, layers: state.layers.smc, layersOpen: state.layersOpen, kzTz: state.kzTz, trust: getTrust(state.pair, state.tf), ...meta });
-      drawFn = (cv) => renderSMCChart(cv, candles, data, state.layers.smc, getPageView());
+      drawFn = (cv) => renderSMCChart(cv, shown, withLive(data), state.layers.smc, getPageView());
       break;
     }
     case 'patterns': {
       const data = analyzePatterns(candles);
       html = renderPatternsPage({ coin, tf: state.tf, data, layers: state.layers.patterns, layersOpen: state.layersOpen, ...meta });
-      drawFn = (cv) => renderPatternsChart(cv, candles, data, state.layers.patterns, getPageView());
+      drawFn = (cv) => renderPatternsChart(cv, shown, withLive(data), state.layers.patterns, getPageView());
       break;
     }
     case 'ma': {
       const data = analyzeMA(candles);
       html = renderMAPage({ coin, tf: state.tf, data, layers: state.layers.ma, ...meta });
-      drawFn = (cv) => renderMAChart(cv, candles, data, state.layers.ma, getPageView());
+      drawFn = (cv) => renderMAChart(cv, shown, withLive(data), state.layers.ma, getPageView());
       break;
     }
     case 'ichimoku': {
       const data = analyzeIchimoku(candles);
       html = renderIchimokuPage({ coin, tf: state.tf, data, layers: state.layers.ichimoku, ...meta });
-      drawFn = (cv) => renderIchimokuChart(cv, candles, data, state.layers.ichimoku, getPageView());
+      drawFn = (cv) => renderIchimokuChart(cv, shown, withLive(data), state.layers.ichimoku, getPageView());
       break;
     }
     case 'rsi': {
       const data = analyzeRSI(candles);
       html = renderRSIPage({ coin, tf: state.tf, data, layers: state.layers.rsi, ...meta });
-      drawFn = (cv) => renderRSIChart(cv, candles, data, state.layers.rsi, getPageView());
+      drawFn = (cv) => renderRSIChart(cv, shown, withLive(data), state.layers.rsi, getPageView());
       break;
     }
     case 'macd': {
       const data = analyzeMACD(candles);
       html = renderMACDPage({ coin, tf: state.tf, data, layers: state.layers.macd, ...meta });
-      drawFn = (cv) => renderMACDChart(cv, candles, data, state.layers.macd, getPageView());
+      drawFn = (cv) => renderMACDChart(cv, shown, withLive(data), state.layers.macd, getPageView());
       break;
     }
     case 'bollinger': {
       const data = analyzeBollinger(candles);
       html = renderBollingerPage({ coin, tf: state.tf, data, layers: state.layers.bollinger, ...meta });
-      drawFn = (cv) => renderBollingerChart(cv, candles, data, state.layers.bollinger, getPageView());
+      drawFn = (cv) => renderBollingerChart(cv, shown, withLive(data), state.layers.bollinger, getPageView());
       break;
     }
     case 'vpvr': {
       const data = analyzeVolumeProfile(candles);
       html = renderVPVRPage({ coin, tf: state.tf, data, layers: state.layers.vpvr, ...meta });
-      winTotal = data.recent.length;
-      drawFn = (cv) => renderVPVRChart(cv, candles, data, state.layers.vpvr, getPageView());
+      winTotal = data.recent.length + (live ? 1 : 0);
+      drawFn = (cv) => renderVPVRChart(cv, shown, withLive(data), state.layers.vpvr, getPageView());
       break;
     }
     case 'fibonacci': {
       const data = analyzeFibonacci(candles);
       html = renderFibPage({ coin, tf: state.tf, data, ...meta });
-      winTotal = data.recent.length;
-      drawFn = (cv) => renderFibChart(cv, candles, data, getPageView());
+      winTotal = data.recent.length + (live ? 1 : 0);
+      drawFn = (cv) => renderFibChart(cv, shown, withLive(data), getPageView());
       break;
     }
   }
@@ -1211,12 +1217,12 @@ function renderRoute() {
       drawFn(canvas);
       const defCount = visCountMap[state.route] || 36;
       if (state.route === 'home') {
-        attachChartInspector(canvas, candles, defCount, ohlcEl, state.chartPan);
+        attachChartInspector(canvas, shown, defCount, ohlcEl, state.chartPan);
       } else {
         const pw = chartWindow(winTotal, defCount, getPageView());
         const pv = state.pageViews[state.route];
         if (pv) { pv.pan = pw.pan; pv.delta = pw.count - defCount; }
-        attachChartInspector(canvas, candles, pw.count, ohlcEl, pw.pan);
+        attachChartInspector(canvas, shown, pw.count, ohlcEl, pw.pan, state.route === 'ichimoku' ? Math.max(0, CLOUD_AHEAD - pw.pan) : 0);
       }
     });
   }

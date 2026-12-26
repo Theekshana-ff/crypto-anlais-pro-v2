@@ -395,7 +395,7 @@ function syncIndexFromStorage() {
   return idx;
 }
 
-export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToast, onOpenAnalysis }) {
+export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup = [], showToast, onOpenAnalysis }) {
   runCleanup();
   const canvas = document.getElementById('ca-canvas');
   const stage = document.getElementById('ca-stage');
@@ -438,6 +438,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
 
   // Clone candles so live WebSocket ticks mutate cleanly
   const candles = (initialCandles || []).map(c => ({ ...c }));
+  const warmEMA = n => calcEMA([...warmup, ...candles], n).slice(warmup.length);      // older candles only feed the EMAs, drawings keep their positions
   const stepMs = TF_MS[tf] || 3600000;
 
   // Bar index <-> time (exact / fractional) so drawings can be saved by time
@@ -1267,9 +1268,9 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, showToas
       drawSeries(bb.mid, 'rgba(234,179,8,0.75)', 1.2, [4, 3]);
       drawSeries(bb.lower, 'rgba(59,130,246,0.7)', 1.2);
     }
-    if (st.indicators.ema20) drawSeries(calcEMA(candles, 20), '#eab308', 1.6);
-    if (st.indicators.ema50) drawSeries(calcEMA(candles, 50), '#3b82f6', 1.6);
-    if (st.indicators.ema200) drawSeries(calcEMA(candles, 200), '#a855f7', 1.8);
+    if (st.indicators.ema20) drawSeries(warmEMA(20), '#eab308', 1.6);
+    if (st.indicators.ema50) drawSeries(warmEMA(50), '#3b82f6', 1.6);
+    if (st.indicators.ema200) drawSeries(warmEMA(200), '#a855f7', 1.8);
     if (st.indicators.vwap) drawSeries(calcVWAPFrom(candles, Math.max(0, candles.length - 120)), '#ec4899', 1.5, [3, 3]);
 
     // Price series (candles / hollow / Heikin Ashi / line / area)
