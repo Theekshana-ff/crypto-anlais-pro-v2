@@ -1,10 +1,10 @@
 // Order Flow page: Bybit USDT perpetual, live
 import { formatPrice } from './coins.js';
 import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
-import { detect, planSetup, TRADE_TF } from './of-detect.js';
+import { detect, perpNames, planSetup, TRADE_TF } from './of-detect.js';
 import { createBook, replay, netR, readiness, riskOf, strongAt, tooLate } from './of-trade.js';
 import { loadMarket, MARKET_TEST, strengthAt } from './methods5.js';
-import { loadTaker, stepsAt, STEPS_TEST } from './of-setup.js';
+import { binanceName, loadTaker, stepsAt, STEPS_TEST } from './of-setup.js';
 import { createChart, dp, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
@@ -144,7 +144,7 @@ export function mountOrderFlow({ pair, tf }) {
     const s = S.plan, price = S.k.at(-1).c, last = S.lastTrade, el = $('of-trade'); if (!el) return;
     const pct = p => `${p >= s.entry ? '+' : ''}${((p / s.entry - 1) * 100).toFixed(2)}%`;
     const was = last ? `<p>කලින් trade: ${last.d > 0 ? 'LONG' : 'SHORT'} ${fp_(last.entry)} → ${fp_(last.exit)} · ${{ win: '✅ TP', loss: '❌ SL', time: '⏱ කාලය ඉවරයි' }[last.r]} · ${last.net.toFixed(2)}R</p>` : '';
-    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. <button type="button" class="tp-copy" onclick="document.querySelector('[data-of-tf=&quot;4H&quot;]').click()">4H setup එක බලන්න</button>` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${stepsHtml(null)}${was}${ready()}</section>`; return; }
+    if (!s) { el.innerHTML = `<section class="ofx-trade"><h3>WAIT · trade එකක් නැහැ</h3><p>${!S.canTrade ? `${tf} එකට entry දෙන්නේ නැහැ. පරණ data test එකේ ප්ලස් වුණේ ${TRADE_TF} විතරයි. <button type="button" class="tp-copy" data-go="4H">4H setup එක බලන්න</button>` : S.setup?.hi ? `Volume 1.5x එකක් එක්ක ${tf} candle එකක් <b class="up">${fp_(S.setup.hi)}</b> ට උඩින් close වුණොත් LONG, <b class="dn">${fp_(S.setup.lo)}</b> ට යටින් close වුණොත් SHORT.` : 'Data මදි.'}</p>${stepsHtml(null)}${was}${ready()}</section>`; return; }
     const now = (price - s.entry) * s.d / riskOf(s);
     el.innerHTML = `<section class="ofx-trade"><div class="ofx-th"><b class="dir dir-${s.d > 0 ? 'up' : 'down'}">${s.d > 0 ? 'LONG' : 'SHORT'}</b><span>${tf} candle එක close වුණා</span><small>R:R 1:${s.rr.toFixed(1)}</small></div>
       ${stepsHtml(s)}
@@ -187,11 +187,11 @@ export function mountOrderFlow({ pair, tf }) {
     S.gen = (S.gen || 0) + 1; S.realBars = new Set(); seen.clear(); S.fp.clear(); S.big.clear(); S.ex?.clear(); S.from = Infinity;
     let list;
     const klines = s => api(`kline?category=linear&symbol=${s}&interval=${IV[tf]}&limit=300`);
-    try { list = await klines(pair); sym = pair; }
-    catch (e) {
-      if (!e.answered) return loadBackup();      // Bybit cannot be reached from this network
-      list = await klines('1000' + pair); sym = '1000' + pair;
+    for (const [name] of perpNames(pair)) {
+      try { list = await klines(name); sym = name; break; }
+      catch (e) { if (!e.answered) return loadBackup(); }      // Bybit cannot be reached from this network
     }
+    if (!list) throw new Error('not on Bybit');
     if (S.dead) return;
     S.k = list.reverse().map(r => ({ t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }));
     S.bigMin = /^(BTC|ETH)/.test(pair) ? 100000 : 20000;
@@ -213,7 +213,7 @@ export function mountOrderFlow({ pair, tf }) {
   async function loadBackup() {
     const m = THOUSAND.test(pair) ? 1000 : 1, k = await siteCandles(m);      // same price scale as Bybit's 1000PEPE, so saved trades still fit
     if (S.dead) return;
-    sym = (m > 1 ? '1000' : '') + pair; S.k = k; S.bids = []; S.asks = [];
+    sym = pair === 'SHIBUSDT' ? 'SHIB1000USDT' : (m > 1 ? '1000' : '') + pair; S.k = k; S.bids = []; S.asks = [];
     $('of-status').textContent = '● Candles විතරයි · මේ network එකෙන් Bybit එන්නේ නැහැ. Tape, order book නැහැ.';
     analyse(); dirty = true;
     let n = 0;
@@ -235,7 +235,7 @@ export function mountOrderFlow({ pair, tf }) {
       const end = Math.min(bar + ms, liveFrom), rows = [];
       let fromId = null, src = '', done = end <= bar;
       while (!done && calls++ < 30) {
-        const q = new URLSearchParams({ symbol: sym, startTime: bar, endTime: end });
+        const q = new URLSearchParams({ symbol: binanceName(sym), startTime: bar, endTime: end });
         if (fromId !== null) q.set('fromId', fromId); if (src) q.set('src', src);
         let j; try { j = await (await fetch('/api/trades-history?' + q, { signal: AbortSignal.timeout(15000) })).json(); } catch (_) { return; }
         if (S.dead || gen !== S.gen || !j.ok) return;
@@ -251,16 +251,18 @@ export function mountOrderFlow({ pair, tf }) {
 
   function connect() {
     bm.clear(); am.clear(); S.bids = []; S.asks = [];
+    S.heard = Date.now();
     const ws = S.ws = new WebSocket('wss://stream.bybit.com/v5/public/linear');
     ws.onopen = () => { ws.send(JSON.stringify({ op: 'subscribe', args: [`kline.${IV[tf]}.${sym}`, `publicTrade.${sym}`, `orderbook.200.${sym}`, `tickers.${sym}`, `allLiquidation.${sym}`] })); $('of-status').textContent = `● Live · Bybit ${sym} perpetual`; };
     ws.onmessage = e => {
       if (S.dead) return;
+      S.heard = Date.now();
       let m; try { m = JSON.parse(e.data); } catch (_) { return; }
       const topic = m.topic || '';
       if (!m.data) return;
       if (topic.startsWith('kline')) for (const r of m.data) {
         const x = { t: +r.start, o: +r.open, h: +r.high, l: +r.low, c: +r.close, v: +r.volume }, last = S.k.at(-1);
-        if (x.t === last.t) S.k[S.k.length - 1] = x; else if (x.t > last.t) { S.k.push(x); if (S.k.length > 400) S.k.shift(); analyse(); }
+        if (x.t === last.t) S.k[S.k.length - 1] = x; else if (x.t > last.t) { S.k.push(x); if (S.k.length > 400) S.k.shift(); for (const map of [S.fp, S.big, S.ex]) for (const t of map?.keys() || []) if (t < S.k[0].t) map.delete(t); analyse(); }
       } else if (topic.startsWith('publicTrade')) m.data.forEach(t => trade({ id: t.i, time: t.T, side: t.S, qty: t.v, price: t.p }));
       else if (topic.startsWith('tickers')) Object.assign(S.tk, m.data);
       else if (topic.startsWith('allLiquidation')) { const arr = Array.isArray(m.data) ? m.data : [m.data]; S.liqAll = (S.liqAll || []); for (const x of arr) { const o = { S: x.S, v: +x.v, p: +x.p, T: +x.T || Date.now() }; S.liq.unshift(o); S.liqAll.push(o); } S.liq.length = Math.min(S.liq.length, 6); if (S.liqAll.length > 500) S.liqAll.splice(0, S.liqAll.length - 500); }
@@ -321,6 +323,10 @@ export function mountOrderFlow({ pair, tf }) {
     S.prev = last.c;
     if (++tick % 4 === 1 && !S.replaying) info();
     if (dirty || tick % 4 === 1) { chart.draw(); dirty = false; }
-  }, 500), setInterval(() => S.ws?.readyState === 1 && S.ws.send('{"op":"ping"}'), 20000));
+  }, 500), setInterval(() => {
+    const ws = S.ws; if (!ws || ws.readyState > 1) return;
+    if (Date.now() - S.heard > 45000) { ws.onclose = ws.onmessage = null; ws.close(); S.ws = null; retry(); }      // the phone slept or the line died without a close
+    else if (ws.readyState === 1) ws.send('{"op":"ping"}');
+  }, 20000));
   load().catch(() => { fail(); S.timers.push(setTimeout(retry, 10000)); });
 }

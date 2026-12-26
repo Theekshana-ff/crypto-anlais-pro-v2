@@ -180,6 +180,17 @@ function playAlertBeep() {
   } catch (_) {}
 }
 
+// Does the server hold the Telegram bot? Asked once, by whichever page needs it first; without an answer (null) again after a minute.
+let tgAsk = null, tgAt = 0;
+function askTelegram() {
+  if (state.tgEnv === null && Date.now() - tgAt > 60000) { tgAt = Date.now(); tgAsk = fetchTelegramStatus().then((ok) => (state.tgEnv = ok)); }
+  return tgAsk || Promise.resolve(state.tgEnv);
+}
+async function telegram(text) {
+  const token = lsGet('ca_tg_token'), chat = lsGet('ca_tg_chat');
+  if ((token && chat) || (await askTelegram()) !== false) sendTelegramAlert(token, chat, text);
+}
+
 function checkPriceAlerts(pair, livePrice) {
   if (!Number.isFinite(livePrice) || livePrice <= 0) return;
   let changed = false;
@@ -196,8 +207,7 @@ function checkPriceAlerts(pair, livePrice) {
           try { new Notification('CryptoAnlais Price Alert', { body: msg }); } catch (_) {}
         }
         // Telegram must not depend on browser-notification permission.
-        const tgTok = lsGet('ca_tg_token'), tgChat = lsGet('ca_tg_chat');
-        if ((tgTok && tgChat) || state.tgEnv) sendTelegramAlert(tgTok, tgChat, `🔔 <b>CryptoAnlais Price Alert</b>\n${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
+        telegram(`🔔 <b>CryptoAnlais Price Alert</b>\n${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`);
         continue;
       }
     }
@@ -222,13 +232,23 @@ function checkOtherCoinAlerts() {
 // True while the person is filling in a box: a re-render would wipe it.
 const userIsTyping = () => !!document.activeElement?.matches('input, textarea, select');
 
+// Pages that keep themselves up to date (or hold the reader's work): the timers below must not rebuild them.
+const selfRefreshing = () => !!(M5[state.route] && !M5[state.route].coin) || ['results', 'scanner', 'backtest', 'chart-analysis', 'ai', 'theory-orderflow'].includes(state.route);
+function paintChange(change) {
+  document.querySelectorAll('[data-live-pct="1"]').forEach(el => {
+    el.textContent = `${formatPct(change)}${el.dataset.suffix || ''}`;
+    el.classList.toggle('up', change >= 0);
+    el.classList.toggle('down', change < 0);
+  });
+}
+
 let stopWs = null;
 let stopKlineWs = null;
 function startKlineAutoRefresh(pair, tf) {
   if (stopKlineWs) { stopKlineWs(); stopKlineWs = null; }
   stopKlineWs = connectKlineStream(pair, tf, () => {
     if (userIsTyping()) return;
-    if ((M5[state.route] && !M5[state.route].coin) || state.route === 'results' || state.route === 'scanner' || state.route === 'backtest' || state.route === 'chart-analysis' || state.route === 'ai' || state.route === 'theory-orderflow') return;
+    if (selfRefreshing()) return;
     loadAndRender(true);
   });
 }
@@ -250,14 +270,7 @@ function startLiveStream(pair) {
       const prefix = el.dataset.prefix || '';
       el.textContent = `${prefix}${formatPrice(tick.price)}`;
     });
-    if (tick.change != null) {
-      document.querySelectorAll('[data-live-pct="1"]').forEach(el => {
-        const suffix = el.dataset.suffix || '';
-        el.textContent = `${formatPct(tick.change)}${suffix}`;
-        el.classList.toggle('up', tick.change >= 0);
-        el.classList.toggle('down', tick.change < 0);
-      });
-    }
+    if (tick.change != null) paintChange(tick.change);
     checkPriceAlerts(tick.pair, tick.price);
   });
 }
@@ -606,6 +619,7 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
     lsSet(FC_LOG_KEY, JSON.stringify(log));
     ctx.logStats = logStatsByTf(log, pair, tfs);
     if (lsGet('ca_fc_tg') === '1') {
+      if (state.tgEnv === null) askTelegram();      // known at the next refresh
       let alerted = [];
       try { alerted = JSON.parse(lsGet(FC_ALERTED_KEY) || '[]'); } catch (_) { alerted = []; }
       const rowsFc = fc.perTf || [];
@@ -1607,7 +1621,7 @@ function bindViewEvents() {
   };
   if (tgStatusEl) {
     paintTgStatus();
-    if (state.tgEnv === null) fetchTelegramStatus().then((ok) => { state.tgEnv = ok; paintTgStatus(); });
+    if (state.tgEnv === null) askTelegram().then(paintTgStatus);
   }
   const tgSaveBtn = document.getElementById('tg-save-btn');
   if (tgSaveBtn) {
@@ -1763,7 +1777,7 @@ window.addEventListener('resize', () => {
   if (document.activeElement?.matches('[data-coin-search="1"]')) return;
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if (state.candles.length) renderCurrentView();
+    if (state.candles.length && !['theory-orderflow', 'chart-analysis'].includes(state.route)) renderCurrentView();      // those two redraw themselves
   }, 150);
 });
 
@@ -1788,14 +1802,15 @@ async function init() {
   const tickerRes = await loadAllTickers();
   if (tickerRes.ok) checkOtherCoinAlerts();
   if (tickerRes.ok && !userIsTyping()) {
-    renderCurrentView();
+    if (state.route === 'theory-orderflow') paintChange(getCoinByPair(state.pair).change || 0); else renderCurrentView();
   }
   setInterval(async () => {
     if (document.hidden && !state.alerts.some(a => a.pair !== state.pair)) return;   // hidden tab: poll only when an alert needs it
     const tick = await loadAllTickers();
     if (tick.ok) checkOtherCoinAlerts();
     if (document.hidden || userIsTyping()) return;   // do not wipe what the user is typing
-    if (state.route !== 'results' && state.route !== 'scanner' && state.route !== 'backtest' && state.route !== 'chart-analysis' && state.route !== 'ai') await loadAndRender(true);
+    if (state.route === 'theory-orderflow' && tick.ok) paintChange(getCoinByPair(state.pair).change || 0);
+    if (!selfRefreshing()) await loadAndRender(true);
   }, 45000);
 }
 

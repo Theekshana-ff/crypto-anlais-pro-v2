@@ -2,7 +2,7 @@
 // plus the scanner that looks for the same setup on many coins. Closed candles only; the running candle is used just to see SL / TP hits.
 import { fetchCandles, within } from './api.js';
 import { coinCatalog, coinLogoHtml, escapeHtml, formatPrice, getTopCoins } from './coins.js';
-import { TRADE_TF } from './of-detect.js';
+import { perpNames, TRADE_TF } from './of-detect.js';
 import { netR, replay, riskOf, savedOpen, strongAt, tooLate } from './of-trade.js';
 import { sizing } from './of-adv.js';
 import { COINS, testOf } from './tested.js';
@@ -21,7 +21,7 @@ const put = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 
 // 300 candles, the last one still running. Bybit perpetual first (what the Order Flow page trades), Binance as the fallback.
 async function load(pair) {
-  for (const [sym, mult] of [[pair, 1], ['1000' + pair, 1000]]) {
+  for (const [sym, mult] of perpNames(pair)) {
     try {
       const r = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=240&limit=300`, { signal: AbortSignal.timeout(6000) });
       const j = await r.json(), list = j.retCode === 0 && j.result?.list;

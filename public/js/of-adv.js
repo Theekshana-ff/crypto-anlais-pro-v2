@@ -92,14 +92,14 @@ export function sizing(bal, riskPct, plan, feePct = 0.055) {
   return { qty, notional, lev: bal > 0 ? notional / bal : 0, loss: risk, fee: qty * fee };
 }
 
+const fired = new Set();      // kept while the page is rebuilt, so one event is sent once
 // ---- Alert rules (stored on this device, fire while the page is open)
 export function mountAdvanced(S, { pair, tf, notify, chart }) {
   const rules = load('of_rules', { delta: true, absorb: true, liq: true, keyTouch: true });
-  const fired = new Set();
   let keys = [], n = 0, bt = null, btBusy = false, flow = { stack: [], div: null, cvd: null, abs: [], unf: [], npoc: [], walls: [], casc: null };
   const wt = makeWallTracker(), saved = load('of_flow_' + pair + '_' + tf, null);
   let pocStore = saved;
-  const once = (id, text) => { if (fired.has(id)) return; fired.add(id); if (fired.size > 300) fired.delete(fired.values().next().value); notify(`${pair} ${tf} ${text}`); };
+  const once = (key, text) => { const id = `${pair}|${tf}|${key}`; if (fired.has(id)) return; fired.add(id); if (fired.size > 300) fired.delete(fired.values().next().value); notify(`${pair} ${tf} ${text}`); };
 
   S.overlayAdv = (c, { X, Y, pw, ph, start, end, bw }) => {
     if (!S.on.signals) return;
@@ -137,10 +137,10 @@ export function mountAdvanced(S, { pair, tf, notify, chart }) {
     if (rules.delta && d3.every(d => d.real) && d3.every(d => d.v > 0) && d3[2].v < d3[1].v && d3[1].v < d3[0].v && a.exhaust) once(`dx${t}`, 'Buy delta weakening (exhaustion)');
     if (rules.delta && d3.every(d => d.real) && d3.every(d => d.v < 0) && Math.abs(d3[2].v) < Math.abs(d3[1].v) && Math.abs(d3[1].v) < Math.abs(d3[0].v) && a.exhaust) once(`dy${t}`, 'Sell delta weakening (exhaustion)');
     const ab = a.marks.filter(m => m.text === 'ABS').at(-1);
-    if (rules.absorb && ab && Math.abs(ab.p - price) < a.atr * 0.4 && k.length - 1 - ab.i < 3) once(`ab${ab.i}`, `Absorption ${ab.d > 0 ? 'support' : 'resistance'} near ${ab.p.toFixed(dp(ab.p))}`);
+    if (rules.absorb && ab && Math.abs(ab.p - price) < a.atr * 0.4 && k.length - 1 - ab.i < 3) once(`ab${k[ab.i].t}`, `Absorption ${ab.d > 0 ? 'support' : 'resistance'} near ${ab.p.toFixed(dp(ab.p))}`);
     const lq = S.liqAll || [], recent = lq.filter(l => Date.now() - l.T < 60e3).reduce((s, l) => s + l.v * l.p, 0);
     if (rules.liq && recent > (S.bigMin || 20000) * 10) once(`lq${Math.floor(Date.now() / 60e3)}`, `Liquidation burst $${short(recent)} in 1 min`);
-    if (rules.keyTouch) for (const l of keys.slice(0, 3)) if (Math.abs(l.p - price) < a.atr * 0.15) once(`kt${Math.round(l.p)}${t}`, `Price at ${l.kind} ${l.p.toFixed(dp(l.p))}`);
+    if (rules.keyTouch) for (const l of keys.slice(0, 3)) if (Math.abs(l.p - price) < a.atr * 0.15) once(`kt${l.kind}${l.d}${t}`, `Price at ${l.kind} ${l.p.toFixed(dp(l.p))}`);
   }
 
   async function runBacktest() {
@@ -196,7 +196,7 @@ export function mountAdvanced(S, { pair, tf, notify, chart }) {
       flow.casc = cascade(S.liqAll, Date.now(), (S.bigMin || 20000) * 8);
       S.flow = flow; rulesCheck();
       if (flow.casc) once(`cs${Math.floor(Date.now() / 30e3)}`, `Liquidation cascade: ${flow.casc.n} ${flow.casc.side}s, $${short(flow.casc.usd)} in 30s`);
-      if (flow.div) once(`dv${flow.div.i}${S.k[flow.div.i]?.t}`, flow.div.text + ' at ' + flow.div.p.toFixed(dp(flow.div.p)));
+      if (flow.div) once(`dv${S.k[flow.div.i]?.t}`, flow.div.text + ' at ' + flow.div.p.toFixed(dp(flow.div.p)));
     }
     if (n % 8 === 1) paint();
   };

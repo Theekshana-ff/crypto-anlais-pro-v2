@@ -5,6 +5,7 @@ import { dp, short } from './of-chart.js';
 import { sendTelegramAlert } from './api.js';
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
+const raw = k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } };      // the AI page keeps these as plain text
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
 const opt = load('of_opt_v2', { heat: false, fp: false, sess: false, sound: false, tg: false });
 const $ = id => document.getElementById(id);
@@ -91,7 +92,7 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
       b.disabled = true;
       const msg = $('of-pro-msg'); msg.textContent = 'AI එකෙන් අහමින්…';
       try {
-        const r = await (await fetch('/api/ai', { signal: AbortSignal.timeout(75000), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task: 'ask', pair, tf, lang: 'si', question: 'Summarise this order flow data in simple Sinhala, with the main risks.', context: { price: S.k.at(-1).c, trend: S.a?.trend, support: S.a?.sup, resistance: S.a?.res, plan: S.plan, mtf, delta20: S.k.slice(-20).reduce((s, x) => s + S.delta(x).v, 0) } }) })).json();
+        const r = await (await fetch('/api/ai', { signal: AbortSignal.timeout(75000), method: 'POST', headers: { 'Content-Type': 'application/json', ...(raw('ca_ai_code') && { 'x-ai-code': raw('ca_ai_code') }) }, body: JSON.stringify({ task: 'ask', provider: raw('ca_ai_provider') || undefined, pair, tf, lang: 'si', question: 'Summarise this order flow data in simple Sinhala, with the main risks.', context: { price: S.k.at(-1).c, trend: S.a?.trend, support: S.a?.sup, resistance: S.a?.res, plan: S.plan, mtf, delta20: S.k.slice(-20).reduce((s, x) => s + S.delta(x).v, 0) } }) })).json();
         msg.textContent = r.ok ? r.text : 'AI: ' + r.error;
       } catch (_) { msg.textContent = 'AI එකට සම්බන්ධ වෙන්න බැරි වුණා.'; }
       b.disabled = false;
@@ -101,7 +102,8 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
   };
   document.querySelector('.ofx').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    const { opt: o, pro, pick, del } = b.dataset;
+    const { opt: o, pro, pick, del, go } = b.dataset;
+    if (go) document.querySelector(`[data-of-tf="${go}"]`)?.click();      // inline onclick is blocked by the site's security policy
     if (o) { opt[o] = !opt[o]; b.setAttribute('aria-pressed', opt[o]); save('of_opt_v2', opt); if (o === 'sound' && opt.sound) audio ||= new AudioContext(); chart.draw(); }
     if (pro) acts[pro](b);
     if (pick) window.dispatchEvent(new CustomEvent('of-pick', { detail: pick }));
@@ -117,6 +119,7 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
     const t = S.k.at(-1).t, m = heat.get(t) || new Map();
     for (const book of [S.bids, S.asks]) for (const [p, q] of [...book].sort((a, b) => b[1] - a[1]).slice(0, 4)) m.set(+p, Math.max(q, m.get(+p) || 0));
     heat.set(t, m); if (heat.size > 400) heat.delete(heat.keys().next().value);
+    if (shown.size > 20000) shown.clear();
     for (const [p, q] of [...S.bids, ...S.asks]) shown.set((+p).toFixed(dp(+p)), Math.max(q, shown.get((+p).toFixed(dp(+p))) || 0));
     for (const [p, [s, b]] of S.fp.get(t)?.rows || []) if (shown.has(p) && (s + b) > shown.get(p) * 3 && (s + b) * p > S.bigMin) ice.set(+p, t);
     for (const [p, at] of ice) if (at < t - S.ms * 10) ice.delete(p);

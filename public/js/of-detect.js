@@ -62,6 +62,8 @@ export function detect(k) {
 
 export const FEE_RT = 0.0011;      // taker fee, entry + exit (Bybit 0.055% per side)
 const MIN_RISK = FEE_RT * 4;       // a tighter stop loses a quarter or more of the risk to fees
+// names Bybit may use for one coin: PEPEUSDT, 1000PEPEUSDT, SHIB1000USDT -> [symbol, coins in one contract]
+export const perpNames = pair => [[pair, 1], ['1000' + pair, 1000], [pair.replace(/USDT$/, '1000USDT'), 1000]];
 export const TRADE_TF = '4H';      // the only timeframe where this rule was not a clear loser in the 2023-2026 test
 
 // Volume breakout on the last closed candle k.at(-1): close beyond the previous 48 candles with 1.5x volume. SL 2 ATR, TP 2 ATR (1R).

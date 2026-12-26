@@ -1,6 +1,6 @@
 // Market heatmap, funding + open interest, RSI divergence and best time of day. Descriptions of the market; none of them gives an Entry.
 import { fetchCandles, loadAllTickers } from './api.js';
-import { coinCatalog, formatPrice, getTopCoins } from './coins.js';
+import { coinCatalog, formatPrice, getTickerUpdatedAt, getTopCoins } from './coins.js';
 import { HOURS } from './hours.js';
 import { AM, AX, block, BL, candleChart, card, day, DIM, DN, lineChart, LINE, ln, note, ohlc, own, PADL, pct, SOLID, sub, svg, tag, tx, UP } from './m5kit.js';
 
@@ -29,8 +29,8 @@ export function treemap(items, x, y, w, h) {
 }
 export const heat = p => { const m = Math.min(1, Math.abs(p) / 6), z = [71, 82, 97], e = p >= 0 ? [21, 122, 70] : [190, 40, 46]; return `rgb(${z.map((a, i) => Math.round(a + (e[i] - a) * m)).join(',')})`; };
 export async function heatData() {
-  const r = await loadAllTickers();
-  if (!r.ok || !coinCatalog.some(c => c.live)) return null;
+  const fresh = Date.now() - getTickerUpdatedAt() < 20e3;      // the app has just loaded them
+  if ((!fresh && !(await loadAllTickers()).ok) || !coinCatalog.some(c => c.live)) return null;
   return { coins: getTopCoins('volume', 30, 0).map(c => ({ n: c.base, p: c.change, vol: c.vol || 0 })) };
 }
 export function heatPage(W, { coins }) {

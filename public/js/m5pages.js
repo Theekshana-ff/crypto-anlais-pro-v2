@@ -129,6 +129,7 @@ export function scanHtml({ m }) {
 
 // ---- mounting ----
 let dayK = null, fngKept = null, timer = null;
+const kept = new Map();      // the last data of the pages that load their own: painted at once when the page is rebuilt, so the chart never blinks
 async function fearData() {
   const now = Date.now();
   if (!fngKept || now - fngKept.at > 30 * 60e3) {
@@ -149,7 +150,8 @@ export function mountM5(root, route, opts) {
   clearInterval(timer);
   const box = root.querySelector('[data-m5-chart]'), after = root.querySelector('[data-m5-after]');
   if (!box) return;
-  let data = null, drawn = '', view = null, width = 0;
+  const mine = !M5[route].coin || M5[route].own, id = route + (M5[route].coin ? '|' + pair : ''), old = mine && kept.get(id);
+  let data = old && Date.now() - old.at < 10 * 60e3 ? old.d : null, drawn = '', view = null, width = 0;
   const alive = () => box.isConnected;
   const paint = () => {
     if (!alive() || !data) return;
@@ -168,7 +170,7 @@ export function mountM5(root, route, opts) {
   const load = async () => {
     try {
       const d = OWN[route] ? await OWN[route](pair) : M5[route].coin ? (isLive && candles.length >= 60 ? { k: own(candles), tf } : null) : route === 'fear-greed' ? await fearData() : await loadMarket();
-      if (d) { data = d; paint(); } else fail();
+      if (d) { data = d; if (mine) kept.set(id, { at: Date.now(), d }); paint(); } else fail();
     } catch (_) { fail(); }
   };
   const move = e => {
@@ -182,6 +184,7 @@ export function mountM5(root, route, opts) {
   for (const el of [box, after]) el.addEventListener('click', e => { const b = e.target.closest('[data-m5-coin]'); if (b) opts.onPick(b.dataset.m5Coin, b.dataset.m5Tf || null); });
   const again = () => { if (!alive()) { window.removeEventListener('resize', again); return; } if (box.clientWidth !== width) paint(); };
   window.addEventListener('resize', again);
+  paint();
   load();
-  if (!M5[route].coin || M5[route].own) timer = setInterval(() => { if (!alive()) clearInterval(timer); else if (!document.hidden) load(); }, 61e3);
+  if (mine) timer = setInterval(() => { if (!alive()) clearInterval(timer); else if (!document.hidden) load(); }, 61e3);
 }

@@ -674,9 +674,9 @@ export async function fetchTelegramStatus() {
   try {
     const r = await fetch('/api/telegram?status=1', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     const data = await r.json().catch(() => ({}));
-    return !!(r.ok && data.ok && data.envConfigured);
+    return r.ok && data.ok ? !!data.envConfigured : null;
   } catch (_) {
-    return false;
+    return null;      // not known: asked again next time
   }
 }
 

@@ -192,7 +192,7 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
     if (Date.now() - oiAt > 60e3) {
       oiAt = Date.now();
       const iv = { '1m': '5min', '5m': '5min', '15m': '15min', '1H': '1h', '4H': '4h', '12H': '4h', '1D': '1d' }[tf];
-      api(`open-interest?category=linear&symbol=${sym()}&intervalTime=${iv}&limit=200`).then(l => { const m = new Map(); l.reverse().forEach((r, i) => { if (!i) return; const bar = Math.floor(+r.timestamp / S.ms) * S.ms; m.set(bar, (m.get(bar) || 0) + r.openInterest - l[i - 1].openInterest); }); oi = m; }).catch(() => { oiAt = 0; });
+      api(`open-interest?category=linear&symbol=${sym()}&intervalTime=${iv}&limit=200`).then(l => { const m = new Map(); l.reverse().forEach((r, i) => { if (!i) return; const bar = Math.floor(+r.timestamp / S.ms) * S.ms; m.set(bar, (m.get(bar) || 0) + r.openInterest - l[i - 1].openInterest); }); oi = m; }).catch(() => {});      // asked again after a minute, not twice a second
     }
     const keys = Object.keys(alerts).filter(k => alerts[k] && S.on[k] && VOTE[k]);
     if (keys.length && !S.replaying && S.k.length > 2) {

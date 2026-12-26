@@ -39,7 +39,9 @@ export function stepsAt(k, d = 0) {
 
 const parse = (rows, m) => rows.map(r => ({ t: +r[0], o: r[1] * m, h: r[2] * m, l: r[3] * m, c: r[4] * m, v: +r[5], b: +r[9] }));
 // 4H candles with real buy / sell volume, closed ones only. Futures first (what the test used), spot when that host is not reachable.
+export const binanceName = sym => sym.replace(/^(\D+)1000USDT$/, '1000$1USDT');      // Bybit's SHIB1000USDT is 1000SHIBUSDT there
 export async function loadTaker(sym, now = Date.now()) {
+  sym = binanceName(sym);
   const spot = sym.replace(/^1000/, ''), m = spot === sym ? 1 : 1000;
   for (const [src, url, mult] of [['Binance futures', `https://fapi.binance.com/fapi/v1/klines?symbol=${sym}`, 1], ['Binance spot', `https://data-api.binance.vision/api/v3/klines?symbol=${spot}`, m], ['Binance spot', `/api/klines?symbol=${spot}`, m]]) {
     try {

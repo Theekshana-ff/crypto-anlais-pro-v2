@@ -1,4 +1,18 @@
-# CryptoAnlais Pro v2.82.0
+# CryptoAnlais Pro v2.82.1
+
+## v2.82.1: faults found in a full scan
+
+- Order Flow was rebuilt every 45 seconds (and when the phone was turned): the tape, replay and backtest were lost and alerts were sent again. It now keeps running and reconnects by itself when the live line goes silent.
+- "4H setup" button on Order Flow did nothing: the security policy blocks inline handlers.
+- SHIB had no live Order Flow and its trade card and funding skipped Bybit: Bybit calls it SHIB1000USDT.
+- When open interest was not available, Order Flow asked for it twice a second. Now once a minute.
+- Order Flow Telegram alerts: one key level message per side and candle, not one per price.
+- Order Flow "AI" button works when the site has an AI access code.
+- A price alert is sent to Telegram from any page; before, the Home page had to be opened first.
+- Market Heatmap no longer blinks every 45 seconds.
+- Home asked the server for the Telegram status at every redraw when no answer came. Now once a minute.
+
+The 4H trade rule is unchanged.
 
 ## v2.82.0: four more pages
 
