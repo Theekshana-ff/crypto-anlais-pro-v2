@@ -6,6 +6,7 @@ import { formatPrice } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { UP, SOLID, AX, day, pct, own, svg, ln, tx, line, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, VIO, PADL } from './m5kit.js';
 import { divergencePage, divScanHtml, fundingData, fundingPage, heatData, heatPage, timeData, timePage } from './m5more.js';
+import { macroData, macroPage, optionsData, optionsPage, pick, quantData, quantPage } from './deep.js';
 import { btcLead, harmonics, loadMarket, H4, MARKET_TEST, rankAt, strengthAt, supertrend, swings } from './methods5.js';
 
 export const M5 = {
@@ -17,7 +18,10 @@ export const M5 = {
   heatmap: { title: 'Market Heatmap', test: 'විස්තරයක් විතරයි' },
   funding: { title: 'Funding + Open Interest', test: 'වෙනසක් නැහැ', coin: true, own: true },      // own: loads its data itself, no timeframe buttons
   divergence: { title: 'Divergence Finder', test: 'තනියම පාඩුයි', coin: true },
-  'best-time': { title: 'Best Time', test: 'වෙලාව අවුරුදු 4ම සමානයි', coin: true, own: true }
+  'best-time': { title: 'Best Time', test: 'වෙලාව අවුරුදු 4ම සමානයි', coin: true, own: true },
+  options: { title: 'Option Flow', test: 'test කරලා නැහැ' },
+  macro: { title: 'Macro (ආර්ථිකය)', test: 'තොරතුරක් විතරයි' },
+  quants: { title: 'Quants', test: 'එක එකට වෙනස්' }
 };
 // ---- the pages: (width, data) -> { chart, after } ----
 export function strengthPage(W, { t, m }) {
@@ -138,7 +142,7 @@ async function fearData() {
   if (!dayK || now - dayK.at > 10 * 60e3) { const r = await fetchCandles('BTCUSDT', '1D', 90); if (r.isLive && !r.isStale) dayK = { at: now, k: own(r.candles) }; }
   return dayK && { fng: fngKept?.items || null, k: dayK.k, market: await loadMarket().catch(() => null) };
 }
-const OWN = { heatmap: heatData, funding: fundingData, 'best-time': timeData };
+const OWN = { heatmap: heatData, funding: fundingData, 'best-time': timeData, options: optionsData, macro: macroData, quants: quantData };
 export function shellHtml(route, { coin, tf, isLive, isStale }) {
   const p = M5[route];
   const bar = p.coin ? `${!isLive ? '<div class="data-banner data-banner-sim">⚠ Live data නැහැ. මේවා ඇත්ත මිල නෙවෙයි.</div>' : isStale ? '<div class="data-banner data-banner-stale">⚠ Data පරක්කුයි.</div>' : ''}${coinBarHtml(coin)}${p.own ? '' : `<div class="tf-row"><div class="tf-pills">${['5m', '15m', '1H', '4H', '1D'].map(t => `<button class="tf-btn ${t === tf ? 'active' : ''}" data-tf="${t}">${t}</button>`).join('')}</div></div>`}` : '<div class="m5-head"><span data-m5-head></span><b data-m5-big></b></div>';
@@ -155,13 +159,15 @@ export function mountM5(root, route, opts) {
   const alive = () => box.isConnected;
   const paint = () => {
     if (!alive() || !data) return;
-    const card0 = box.firstElementChild, css = getComputedStyle(card0), W = Math.floor(card0.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
+    const card0 = box.querySelector('.chart-card'), css = getComputedStyle(card0), W = Math.floor(card0.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
     if (W < 200) return;
     width = box.clientWidth;
-    view = { 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage }[route](W, data);
-    const html = view.chart.html + view.after;
+    view = { 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage, options: optionsPage, macro: macroPage, quants: quantPage }[route](W, data);
+    const main = (view.chart.top || '') + view.chart.html, html = main + view.after;
     if (html === drawn) return;
-    drawn = html; box.innerHTML = view.chart.html; after.innerHTML = view.after;
+    drawn = html; const side = box.querySelector('.dp-seg:nth-of-type(2)')?.scrollLeft || 0;
+    box.innerHTML = main; if (side) box.querySelector('.dp-seg:nth-of-type(2)').scrollLeft = side;
+    after.innerHTML = view.after;
     if (view.head) { root.querySelector('[data-m5-head]').textContent = view.head[0]; root.querySelector('[data-m5-big]').textContent = view.head[1]; }
     const scan = { harmonic: scanHtml, divergence: divScanHtml }[route];
     if (scan) loadMarket().then(m => { const el = after.querySelector('[data-m5-scan]'); if (m && el) el.innerHTML = scan(m); }).catch(() => {});
@@ -181,7 +187,7 @@ export function mountM5(root, route, opts) {
     sec.querySelectorAll('.m5-x').forEach(l => { const at = PADL + st * (i + 0.5); l.setAttribute('x1', at); l.setAttribute('x2', at); });
   };
   box.addEventListener('pointermove', move); box.addEventListener('pointerdown', move);
-  for (const el of [box, after]) el.addEventListener('click', e => { const b = e.target.closest('[data-m5-coin]'); if (b) opts.onPick(b.dataset.m5Coin, b.dataset.m5Tf || null); });
+  for (const el of [box, after]) el.addEventListener('click', e => { const b = e.target.closest('[data-m5-coin]'); if (b) opts.onPick(b.dataset.m5Coin, b.dataset.m5Tf || null); const s = e.target.closest('[data-m5-set]'), g = e.target.closest('[data-m5-go]'); if (g) opts.onGo(g.dataset.m5Go); if (!s) return; const [k, v] = s.dataset.m5Set.split(':'); pick[k] = v; if (k === 'coin') pick.exp = 'all'; paint(); if (k === 'pair') box.scrollIntoView({ block: 'center' }); else box.querySelector(`[data-m5-set="${s.dataset.m5Set}"]`)?.focus({ preventScroll: true }); });
   const again = () => { if (!alive()) { window.removeEventListener('resize', again); return; } if (box.clientWidth !== width) paint(); };
   window.addEventListener('resize', again);
   paint();

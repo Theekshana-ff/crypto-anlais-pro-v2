@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.83.1
+# CryptoAnlais Pro v2.84.0
+
+## v2.84.0: Option Flow, Macro, Quants
+
+- **Option Flow** (`#options`, BTC and ETH): open interest by strike, put / call ratio, max pain, gamma exposure and its flip price, expected move, unusual volume, biggest trades, every expiry. Deribit, then OKX. Gamma assumes that market makers hold the calls and sold the puts: an estimate. Not tested on past trades (no free history).
+- **Macro** (`#macro`): Fed rate, CPI, jobs, unemployment for 36 months, ECB, US 10-year, next CPI / NFP / FOMC in Sri Lanka time, and what BTC did after past FOMC days. FRED, then the New York Fed for the rate. The list that holds signals back (`events.js`) is unchanged.
+- **Quants** (`#quants`): pairs (statistical arbitrage), a small machine-learning model, live spread against the fee (why HFT is not for a website), and links to the backtester.
+- Measured on 20 coins, 4H, 2023-2026. Pairs (30-day z-score, enter at 2, leave at 0, stop at 4, correlation above 0.75, 0.3% costs): +0.73% a trade in 2023-24, -0.58% in 2025-26, so it gives no Entry. Machine learning, fitted on 2023-24 and measured on 2025-26: direction of the next 24 h 50.5% right (a coin toss, not shown); size of the next 24 h against the coin's usual 67% right ("same as yesterday" 62.5%).
+- New function `api/deep.js` (11 of 12). The signal rule and Telegram did not change.
 
 ## v2.83.1
 

@@ -969,6 +969,7 @@ function renderRoute() {
     bindViewEvents();
     mountM5(appEl, state.route, {
       candles, tf: state.tf, isLive: state.isLive, pair: state.pair,
+      onGo: navigate,
       onPick: (pair, tf) => { if (tf && tf !== state.tf) { state.tf = tf; lsSet('ca_tf', tf); } state.pair = pair; if (!M5[state.route].coin) navigate('supertrend'); selectCoin(pair); }
     });
     return;

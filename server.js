@@ -40,6 +40,7 @@ const API_HANDLERS = {
   '/api/futures': require('./api/futures.js'),
   '/api/telegram': require('./api/telegram.js'),
   '/api/fng': require('./api/fng.js'),
+  '/api/deep': require('./api/deep.js'),
   '/api/online': require('./api/online.js'),
   '/api/ai': require('./api/ai.js')
 };
