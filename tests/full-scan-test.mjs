@@ -70,3 +70,12 @@ assert.match(renderScannerPage({ tf: '1H', scannerState: { loading: false, rows:
 // every file the service worker keeps really exists
 for (const [, a] of src('public/sw.js').match(/STATIC_ASSETS = \[(.*?)\]/s)[1].matchAll(/'([^']+)'/g)) assert.ok(fs.existsSync(new URL(`../public${a}`, import.meta.url)), a);
 console.log('full-scan-test: OK');
+
+{ // every zigzag swing is the real high or low of its leg, and Telegram writes the whole price
+  const { swings } = await import('../public/js/methods5.js'), { price } = await import('../scripts/ai-check.mjs');
+  let seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  let c = 100; const k = Array.from({ length: 4000 }, (_, t) => { const o = c; c *= 1 + (rnd() - 0.5) * 0.04; return { t, o, h: Math.max(o, c) * (1 + rnd() * 0.02), l: Math.min(o, c) * (1 - rnd() * 0.02), c }; });
+  const z = swings(k); assert(z.length > 50);
+  z.slice(1).forEach((s, n) => { for (let j = z[n].i + 1; j < s.i; j++) assert(s.side > 0 ? k[j].h <= s.p : k[j].l >= s.p); });
+  assert.deepEqual([1541.39, 105000.5, 0.0000037493, 0.000000005866].map(price), ['1,541.39', '105,000.5', '0.0000037493', '0.000000005866']);
+}

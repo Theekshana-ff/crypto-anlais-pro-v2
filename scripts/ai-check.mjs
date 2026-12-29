@@ -4,7 +4,7 @@ import { replayVerdict } from '../public/js/aiplan.js';
 
 export const AI_COINS = ['BTC', 'ETH', 'SOL'];
 const FROM_HOUR = 6, TRIES = 3, OPEN_MS = 48 * 3600e3, FEE = 0.001, M5 = 300e3;      // Day plans stay open 2 days, as in the 10,000 replays
-export const price = v => v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : String(+v.toPrecision(5));
+export const price = v => v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : v >= 1e-6 ? String(+v.toPrecision(5)) : v.toFixed(12).replace(/0+$/, '');
 const pct = (p, e) => `${p >= e ? '+' : ''}${((p / e - 1) * 100).toFixed(2)}%`;
 const zero = () => ({ n: 0, win: 0, loss: 0, time: 0, net: 0 });
 export const newAi = () => ({ day: '', done: [], tries: 0, open: [], stats: zero(), skipped: zero(), wait: 0, nofill: 0, said: 0, saidN: 0 });

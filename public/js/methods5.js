@@ -52,6 +52,8 @@ export function supertrend(k, n = 10, mult = 3) {
 // ---- harmonic patterns on swings of 3 ATR ----
 // A swing point is known only after price turned 3 ATR away from it: i = where it is, seen = the candle that proved it
 export function swings(k, mult = 3) {
+  // the new leg starts at the turn, not at the candle that proved it: its extreme may already be behind us
+  const far = (from, to, v) => { let b = to; for (let j = from + 1; j < to; j++) if (v(j) > v(b)) b = j; return b; };
   const out = [];
   if (!k.length) return out;
   let atr = k[0].h - k[0].l, hi = k[0].h, lo = k[0].l, ih = 0, il = 0, d = 0;
@@ -59,11 +61,11 @@ export function swings(k, mult = 3) {
     atr += (x.h - x.l - atr) / 14;
     if (d >= 0) {
       if (x.h >= hi) { hi = x.h; ih = i; }
-      if (hi - x.l > mult * atr && x.h < hi) { out.push({ i: ih, p: hi, side: 1, seen: i }); d = -1; lo = x.l; il = i; return; }
+      if (hi - x.l > mult * atr && x.h < hi) { out.push({ i: ih, p: hi, side: 1, seen: i }); d = -1; il = far(ih, i, j => -k[j].l); lo = k[il].l; return; }
     }
     if (d <= 0) {
       if (x.l <= lo) { lo = x.l; il = i; }
-      if (x.h - lo > mult * atr && x.l > lo) { out.push({ i: il, p: lo, side: -1, seen: i }); d = 1; hi = x.h; ih = i; }
+      if (x.h - lo > mult * atr && x.l > lo) { out.push({ i: il, p: lo, side: -1, seen: i }); d = 1; ih = far(il, i, j => k[j].h); hi = k[ih].h; }
     }
   });
   return out;

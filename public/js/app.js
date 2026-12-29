@@ -640,7 +640,7 @@ function prepareForecastContext(pair, tfs, tfData, futures, btcRes, isAlt) {
         const sid = `sig:${pair}:${sg.tf}:${sg.action}:${Math.floor(Date.now() / (6 * 3600 * 1000))}`;
         const tTok = lsGet('ca_tg_token'), tChat = lsGet('ca_tg_chat');
         if (!alerted.includes(sid) && ((tTok && tChat) || state.tgEnv)) {
-          const f = (v) => (Number.isFinite(v) ? String(Number(v.toPrecision(6))) : '—');
+          const f = (v) => (Number.isFinite(v) ? formatPrice(v) : '—');
           const pl = sg.plan, up = Math.round(fc.overall.upProb * 100);
           const msg = [
             `${pair} · ${sg.action === 'BUY' ? '▲ BUY' : '▼ SELL'} signal (${sg.tf}) · grade ${sg.grade}`,

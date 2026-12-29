@@ -1,6 +1,8 @@
 // Position-size / risk calculator (v2.51.0). Pure math + a tiny card that is rendered ONCE (the inputs never lose focus
 // while a live page repaints around them). Used by the Order Flow page and the AI Analyst page.
 // Nothing here is advice: it only turns "I risk X% of my account" into a position size for the Entry / SL on screen.
+import { formatPrice } from './coins.js';
+
 const LS_KEY = 'ca_risk_prefs_v1';
 const FEE_RT = 0.0011;          // round-trip taker fees, same number the plans use
 const MAINT = 0.005;            // rough maintenance margin used for the liquidation estimate
@@ -65,7 +67,7 @@ export function riskResultHtml(r, plan) {
     ['Margin (leverage)', `$${money(r.margin)}`],
     ['Loss at SL (fees incl.)', `-$${money(r.riskUsd)} (${r.riskPctReal.toFixed(2)}%)`],
     ['SL distance', `${r.stopPct.toFixed(2)}%`],
-    ['Liquidation (est.)', r.liqPrice.toPrecision(6)]
+    ['Liquidation (est.)', formatPrice(r.liqPrice)]
   ].map(([k, v]) => `<div class="of-kv"><span>${k}</span><b>${esc(v)}</b></div>`).join('');
   return rows + (r.warnings.length ? `<div class="ai-help">${r.warnings.map(esc).join('<br>')}</div>` : '');
 }

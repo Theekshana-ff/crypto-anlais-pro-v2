@@ -9,6 +9,7 @@ export const STEPS_TEST = { best: [605, 57.7, 0.13], rest: [2851, 51.9, 0.00] };
 
 // Volume and delta of each candle spread over the prices it covered; value area = 70% of the volume around the POC
 export function profileOf(k, rows = 48) {
+  if (!k.length) return null;
   let lo = Infinity, hi = -Infinity;
   for (const x of k) { if (x.l < lo) lo = x.l; if (x.h > hi) hi = x.h; }
   const step = (hi - lo) / rows || 1, vol = Array(rows).fill(0), delta = Array(rows).fill(0);

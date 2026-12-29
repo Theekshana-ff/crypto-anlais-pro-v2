@@ -122,7 +122,7 @@ export function harmonicPage(W, { k, tf }) {
   return {
     chart: block(svg(W, H, g, show ? `${h.name} pattern එක X A B C D` : 'Candles සහ swing points'), i => ohlc(c0[i]), c0.length, show ? '' : key(VIO, 'Swing points')),
     after: card(title, tone, state, rows) + '<div data-m5-scan></div>'
-      + note('4H, coins 20ක, අවුරුදු 4කට patterns 106යි, win 53.8%. තීරණයක් ගන්න මදි. D point එක හරියටම දැනගන්නේ Confirm වුණාට පස්සේ.')
+      + note('4H, coins 20ක, අවුරුදු 4කට patterns 120ක් විතරයි, win 51% විතර. කාසියක් උඩ දානවා වගේ, තීරණයක් ගන්න මදි. D point එක හරියටම දැනගන්නේ Confirm වුණාට පස්සේ.')
   };
 }
 // newest patterns of the twenty coins, 4H

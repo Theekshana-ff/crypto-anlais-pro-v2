@@ -3,7 +3,7 @@ const { options } = require('../lib/options-data');
 const { macro } = require('../lib/macro-data');
 const saved = require('../lib/macro-saved.json');
 // ?kind=options&coin=BTC|ETH and ?kind=macro. One function for both: the plan allows twelve.
-const kept = new Map(), busy = new Map();
+const kept = new Map(), busy = new Map(), tried = new Map();
 
 async function ask(url, as, body) {
   try {
@@ -12,9 +12,9 @@ async function ask(url, as, body) {
   } catch (_) { return null; }
 }
 const KINDS = {
-  options: { fresh: 60e3, old: 30 * 60e3, load: (coin) => options((u) => ask(u, 'json'), coin), cache: 's-maxage=60, stale-while-revalidate=120' },
+  options: { fresh: 60e3, wait: 20e3, old: 30 * 60e3, load: (coin) => options((u) => ask(u, 'json'), coin), cache: 's-maxage=60, stale-while-revalidate=120' },
   // BLS answers 25 questions a day from one address: ask rarely when all is well
-  macro: { fresh: 3 * 36e5, old: 7 * 864e5, load: () => macro((u, body) => ask(u, 'text', body), Date.now(), saved), cache: 's-maxage=10800, stale-while-revalidate=21600' }
+  macro: { fresh: 3 * 36e5, wait: 30 * 60e3, old: 7 * 864e5, load: () => macro((u, body) => ask(u, 'text', body), Date.now(), saved), cache: 's-maxage=10800, stale-while-revalidate=21600' }
 };
 
 module.exports = async function handler(req, res) {
@@ -25,7 +25,9 @@ module.exports = async function handler(req, res) {
   const kind = Object.hasOwn(KINDS, String(req.query.kind)) ? String(req.query.kind) : '', coin = kind === 'options' ? String(req.query.coin || 'BTC').toUpperCase() : '';
   if (!kind || (coin && !/^(BTC|ETH)$/.test(coin))) return res.status(400).json({ ok: false, error: 'Bad request' });
   const K = KINDS[kind], id = kind + coin, was = kept.get(id);
-  if (!was || Date.now() - was.at > (was.d.saved ? 30 * 60e3 : K.fresh)) {
+  // a source that just failed is left alone for a while when an older answer is there
+  if (!was || (Date.now() - was.at > (was.d.saved ? 30 * 60e3 : K.fresh) && Date.now() - (tried.get(id) || 0) > K.wait)) {
+    tried.set(id, Date.now());
     if (!busy.has(id)) busy.set(id, K.load(coin).catch(() => null).finally(() => busy.delete(id)));
     const d = await busy.get(id);
     if (d && !(d.saved && was && !was.d.saved && Date.now() - was.at < K.old)) kept.set(id, { at: Date.now(), d });      // the saved copy never replaces a full answer

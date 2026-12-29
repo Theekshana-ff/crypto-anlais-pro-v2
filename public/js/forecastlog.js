@@ -1,6 +1,7 @@
 // Forward-test log (pure logic, no DOM, no storage).
 // Every forecast is written down at the moment it is made. Later, when the candles exist, we check what really happened.
 // That gives the only honest number: how often did THIS tool's forecasts on THIS coin and timeframe turn out right, live.
+import { formatPrice } from './coins.js';
 import { wilsonInterval } from './reliability.js';
 
 export const LOG_MAX = 600;              // entries kept (oldest dropped)
@@ -107,7 +108,7 @@ export function logStatsByTf(list, pair, tfs) {
 export function formatForecastAlert(pair, row) {
   if (!row || !row.plan || !row.plan.ok || !row.plan.highQuality) return null;
   const p = row.plan;
-  const f = (v) => (Number.isFinite(v) ? String(Number(v.toPrecision(6))) : '—');
+  const f = (v) => (Number.isFinite(v) ? formatPrice(v) : '—');
   return [
     `${pair} · ${row.tf} · Forecast ${p.direction} (LIMIT)`,
     `Entry: ${f(p.entryLow)} - ${f(p.entryHigh)}`,
