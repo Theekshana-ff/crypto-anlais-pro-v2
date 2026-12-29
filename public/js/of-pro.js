@@ -1,7 +1,7 @@
 // Pro tools for the Order Flow page
 import { detect, planSetup } from './of-detect.js';
 import { advance, openTrade } from './of-trade.js';
-import { dp, short } from './of-chart.js';
+import { dp, rowOf, short } from './of-chart.js';
 import { sendTelegramAlert } from './api.js';
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
@@ -120,7 +120,7 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
     for (const book of [S.bids, S.asks]) for (const [p, q] of [...book].sort((a, b) => b[1] - a[1]).slice(0, 4)) m.set(+p, Math.max(q, m.get(+p) || 0));
     heat.set(t, m); if (heat.size > 400) heat.delete(heat.keys().next().value);
     if (shown.size > 20000) shown.clear();
-    for (const [p, q] of [...S.bids, ...S.asks]) shown.set((+p).toFixed(dp(+p)), Math.max(q, shown.get((+p).toFixed(dp(+p))) || 0));
+    for (const [p, q] of [...S.bids, ...S.asks]) shown.set(rowOf(+p), Math.max(q, shown.get(rowOf(+p)) || 0));
     for (const [p, [s, b]] of S.fp.get(t)?.rows || []) if (shown.has(p) && (s + b) > shown.get(p) * 3 && (s + b) * p > S.bigMin) ice.set(+p, t);
     for (const [p, at] of ice) if (at < t - S.ms * 10) ice.delete(p);
     const big = S.tape[0];

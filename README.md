@@ -3,6 +3,7 @@
 ## v2.84.1
 
 - Macro: FRED refuses the site's server, so CPI and jobs were missing. They now come from the Bureau of Labor Statistics (one request for three series), then FRED, then a copy that ships with the site (`lib/macro-saved.json`, its date is shown).
+- Prices are written to the last digit the exchange quotes. Before, 25 of the 100 busiest futures lost their last digit on screen (HOME 0.014978 was shown as 0.0150), and BTC above 100,000 would have been shown as 1.0500e+5 on the MTF page. The calculations always used the full price.
 
 ## v2.84.0: Option Flow, Macro, Quants
 

@@ -5,7 +5,7 @@ import { detect, perpNames, planSetup, TRADE_TF } from './of-detect.js';
 import { createBook, replay, netR, readiness, riskOf, strongAt, tooLate } from './of-trade.js';
 import { loadMarket, MARKET_TEST, strengthAt } from './methods5.js';
 import { binanceName, loadTaker, stepsAt, STEPS_TEST } from './of-setup.js';
-import { createChart, dp, short } from './of-chart.js';
+import { createChart, dp, rowOf, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
 import { mountAdvanced, sizing } from './of-adv.js';
@@ -178,7 +178,7 @@ export function mountOrderFlow({ pair, tf }) {
     const bar = Math.floor(t.time / ms) * ms, d = t.side === 'Buy' ? 1 : -1, q = +t.qty, p = +t.price;
     const f = S.fp.get(bar) || { buy: 0, sell: 0, rows: new Map() };
     f[d > 0 ? 'buy' : 'sell'] += q;
-    const key = p.toFixed(dp(p)), row = f.rows.get(key) || [0, 0];
+    const key = rowOf(p), row = f.rows.get(key) || [0, 0];
     row[d > 0 ? 1 : 0] += q; f.rows.set(key, row); S.fp.set(bar, f);
     if (q * p >= S.bigMin) { const l = S.big.get(bar) || []; l.push({ p, q, d }); l.sort((a, b) => b.q - a.q); S.big.set(bar, l.slice(0, 3)); }
   }

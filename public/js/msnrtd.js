@@ -1,3 +1,4 @@
+import { formatPrice } from './coins.js';
 // MSNR (Malaysian SNR) top-down: HTF fresh A / V / Gap levels (close prices) -> storyline -> LTF trigger.
 // Closed candles only. TP1 = 1:2, TP2 = next opposite fresh HTF level, SL beyond the level / rejection wick.
 export const MSNR_RR = 2;
@@ -56,7 +57,7 @@ export function msnrTD(data, tfs, live) {
   const price = live ?? L[L.length - 1].close, aH = atrOf(H), aM = atrOf(M), aL = atrOf(L);
   const steps = []; const step = (ok, t, why) => steps.push({ ok: !!ok, t, why: why || '' });
   const res = { ok: false, d: 0, steps, status: 'WAIT', reason: '', price, role: { htf: 0, mtf: N > 2 ? N - 2 : 0, ltf: N - 1 } };
-  const f = v => Number(v).toPrecision(5);
+  const f = formatPrice;
 
   // 1. fresh levels on the HTF
   const lv = msnrLevels(H, aH); res.levels = lv;

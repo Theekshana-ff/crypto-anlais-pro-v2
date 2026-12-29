@@ -269,11 +269,17 @@ export function formatPrice(val) {
   if (!Number.isFinite(n)) return '0';
   if (n < 0) return `-${formatPrice(-n)}`;
   if (n >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
-  if (n >= 10) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (n >= 1) return n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 4 });
-  if (n >= 0.01) return n.toFixed(4);
-  if (n >= 0.0001) return n.toFixed(6);
-  return n.toFixed(8);
+  // every step an exchange quotes: a price is never rounded to a coarser one
+  const [min, max] = n >= 100 ? [2, 2] : n >= 10 ? [2, 4] : n >= 1 ? [3, 4] : n >= 0.1 ? [4, 5] : n >= 0.01 ? [4, 6] : n >= 0.001 ? [6, 7] : n >= 0.0001 ? [6, 8] : [8, n > 0 && n < 1e-6 ? 12 : 10];
+  return n.toLocaleString('en-US', { minimumFractionDigits: min, maximumFractionDigits: max });
+}
+
+// The same price for the narrow scale of a chart: 0.0000065545 -> 0.0₅65545 (five zeros after the point)
+export function axisPrice(val) {
+  const n = Number(val);
+  if (!(n > 0 && n < 0.001)) return formatPrice(val);
+  const [digits, exp] = n.toExponential(4).split('e-');
+  return `0.0${[...String(exp - 1)].map((d) => '₀₁₂₃₄₅₆₇₈₉'[d]).join('')}${digits.replace('.', '').replace(/0+$/, '')}`;
 }
 
 export function formatPct(val, showSign = true) {

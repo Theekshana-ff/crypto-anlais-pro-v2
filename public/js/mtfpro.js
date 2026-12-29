@@ -30,7 +30,7 @@ const layerRows=(tf,i)=>{const L=lay(tf),b=(k,t)=>`<button data-a="ly" data-c="$
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const pm=()=>S.plan.m||(S.plan.on===false?'off':'all');
 const planFor=sc=>{const m=pm();return m==='off'?null:{up:m==='short'?null:sc.up,down:m==='long'?null:sc.down,pull:sc.pull,m}};;
-const f=n=>n==null?'-':Number(n).toPrecision(5);
+const f=n=>n==null?'-':formatPrice(n);
 const ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map(v=>e=v*k+e*(1-k))};
 function rsi(c,n=14){let g=0,l=0;for(let i=1;i<c.length;i++){const d=c[i]-c[i-1],m=Math.min(i,n);g+=(Math.max(d,0)-g)/m;l+=(Math.max(-d,0)-l)/m}return 100-100/(1+g/(l||1e-9))}
 async function candles(sym,tf,fresh){let r,c;

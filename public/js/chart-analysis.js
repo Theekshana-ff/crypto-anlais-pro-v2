@@ -1,7 +1,7 @@
 // TradingView-style Manual Chart Analysis Engine (CryptoAnlais Pro)
 // Full live candlestick chart + right price axis + countdown timer + bottom time axis + 97 working drawing tools.
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
-import { formatPrice, formatPct, escapeHtml } from './coins.js';
+import { axisPrice, formatPrice, formatPct, escapeHtml } from './coins.js';
 import { TF_MS, connectLiveKlineStream } from './api.js';
 
 export const CA_TIMEFRAMES = ['1m', '5m', '15m', '1H', '4H', '1D', '1W'];
@@ -1207,7 +1207,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       ctx.fillStyle = '#94a3b8';
       ctx.font = '600 10.5px Inter, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(formatPrice(pr), PAD.left + plotW + 6, y + 3.5);
+      ctx.fillText(axisPrice(pr), PAD.left + plotW + 6, y + 3.5);
     }
 
     const vCols = 5;
@@ -1357,7 +1357,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       ctx.fillStyle = '#ffffff';
       ctx.font = '700 10.5px Inter, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(formatPrice(last.close), bx + 4, ly + 1);
+      ctx.fillText(axisPrice(last.close), bx + 4, ly + 1);
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.font = '600 9.5px Inter, sans-serif';
       ctx.fillText(fmtCountdown(), bx + 4, ly + 14);
@@ -1376,7 +1376,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       ctx.stroke();
       ctx.restore();
 
-      drawLabelPill(ctx, PAD.left + plotW + 2, y, formatPrice(priceOfY(y)), '#334155', '#f8fafc');
+      drawLabelPill(ctx, PAD.left + plotW + 2, y, axisPrice(priceOfY(y)), '#334155', '#f8fafc');
       drawLabelPill(ctx, x, H - 12, fmtAxisTime(timeOfBar(barOfX(x))), '#334155', '#f8fafc', 'center');
     }
 

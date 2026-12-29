@@ -35,6 +35,10 @@ assert.equal(analyzeTheory('theory-msnr', c).bias, 'Bearish');
 
 // small prices
 assert.equal(formatPrice(-0.00001234), '-0.00001234');
+// a price is shown to the last digit the exchange quotes
+for (const [v, t] of [[105000.5, '105,000.5'], [48148.1, '48,148.1'], [1541.39, '1,541.39'], [67.824, '67.824'], [10.0353, '10.0353'], [2.7619, '2.7619'], [0.28685, '0.28685'], [0.014978, '0.014978'], [0.0004009, '0.0004009'], [0.0000037493, '0.0000037493'], [0.000000005866, '0.000000005866'], [0.5, '0.5000'], [0, '0.00000000']]) assert.equal(formatPrice(v), t);
+for (const [v, t] of [[0.0000065545, '0.0₅65545'], [0.0004009, '0.0₃4009'], [0.00000999996, '0.0₄1'], [5.866e-9, '0.0₈5866'], [1e-12, '0.0₁₁1'], [0.014978, '0.014978'], [48148.1, '48,148.1'], [0, '0.00000000']]) assert.equal(coins.axisPrice(v), t);
+{ const { dp, rowOf } = await import('../public/js/of-chart.js'); for (const v of [105000.5, 1541.39, 67.824, 2.7619, 0.28685, 0.014978, 0.0004009, 0.0000037493]) assert.equal(+v.toFixed(dp(v)), v); assert.equal(rowOf(1541.39), '1541.4'); }
 const pepe = Array.from({ length: 120 }, (_, i) => { const v = 1e-5 + Math.sin(i / 9) * 4e-7; return bar(i, v, v * 1.004, v * 0.996, v * 1.001); });
 assert.doesNotMatch(JSON.stringify(runMarketIntelligence(pepe)), /\b0\.00 – 0\.00\b/);
 assert.match(renderMACDPage({ coin: getCoinByPair('PEPEUSDT'), tf: '1H', layers: {}, isLive: true, data: { m: 1.234e-7, s: 1.1e-7, h: 1.34e-8, badge: '', badgeType: 'gray' } }), /0\.000000123/);

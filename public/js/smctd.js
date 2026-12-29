@@ -1,3 +1,4 @@
+import { formatPrice } from './coins.js';
 import { killZoneList } from './datetime.js';
 // SMC Top-Down (HTF bias -> MTF POI -> LTF entry). Pure functions, closed candles only.
 // Rules follow the written method: BOS/CHoCH bias, 50% dealing range (discount/premium),
@@ -121,14 +122,14 @@ export function smcTopDown(data, tfs, live) {
   // 1. HTF bias
   const st = structure(H, 3), d = st.trend, last = st.ev.at(-1);
   res.d = d; res.htf = { trend: d, ev: st.ev.slice(-3), last, H: st.H, L: st.L };
-  step(d !== 0, 'HTF bias (BOS/CHoCH)', d ? `${tfs[0]} ${d > 0 ? 'Bullish' : 'Bearish'} · ${last.type} ${last.p.toPrecision(5)}` : 'structure පැහැදිලි නැහැ');
+  step(d !== 0, 'HTF bias (BOS/CHoCH)', d ? `${tfs[0]} ${d > 0 ? 'Bullish' : 'Bearish'} · ${last.type} ${formatPrice(last.p)}` : 'structure පැහැදිලි නැහැ');
   if (!d) { res.reason = 'HTF bias නැහැ. බලා ඉන්න.'; return res; }
 
   // 2. dealing range, premium / discount
   const rg = dealingRange(H, d); res.htf.range = rg;
   const zoneOk = !!rg && (d > 0 ? price < rg.eq : price > rg.eq);
   step(rg && zoneOk, d > 0 ? 'Price Discount (50% යට)' : 'Price Premium (50% උඩ)',
-    rg ? `EQ ${rg.eq.toPrecision(5)} · price ${price < rg.eq ? 'Discount' : 'Premium'}` : 'range හොයාගන්න බැහැ');
+    rg ? `EQ ${formatPrice(rg.eq)} · price ${price < rg.eq ? 'Discount' : 'Premium'}` : 'range හොයාගන්න බැහැ');
 
   // 3. MTF POI (OB / FVG) in the right half of the range
   const obs = orderBlocks(M, d, aM), fv = fvgs(M, d, aM);
@@ -139,7 +140,7 @@ export function smcTopDown(data, tfs, live) {
   const nearest = pois.slice().sort((a, b) => Math.abs((a.lo + a.hi) / 2 - price) - Math.abs((b.lo + b.hi) / 2 - price))[0];
   const poi = nearest && nearest.conf ? nearest : (pois[0] || nearest);
   res.mtf = { poi, liq: liquidity(M, aM) };
-  step(poi, 'MTF POI (OB/FVG)', poi ? `${poi.kind}${poi.conf ? '+' : ''} ${poi.lo.toPrecision(5)} – ${poi.hi.toPrecision(5)}` : `${d > 0 ? 'Discount' : 'Premium'} එකේ OB/FVG නැහැ`);
+  step(poi, 'MTF POI (OB/FVG)', poi ? `${poi.kind}${poi.conf ? '+' : ''} ${formatPrice(poi.lo)} – ${formatPrice(poi.hi)}` : `${d > 0 ? 'Discount' : 'Premium'} එකේ OB/FVG නැහැ`);
   if (!poi) { res.reason = 'ගැළපෙන POI නැහැ.'; return res; }
 
   // 4. price reached the POI (on LTF)
@@ -164,7 +165,7 @@ export function smcTopDown(data, tfs, live) {
     const hit = d > 0 ? L[i].low < p.p && L[i].close > p.p : L[i].high > p.p && L[i].close < p.p;
     if (hit) sweep = { i, level: p.p, p: d > 0 ? L[i].low : L[i].high, from: p.i };
   }
-  step(sweep, 'Liquidity sweep', sweep ? `${sweep.level.toPrecision(5)} sweep වුණා` : 'sweep එකක් තවම නැහැ');
+  step(sweep, 'Liquidity sweep', sweep ? `${formatPrice(sweep.level)} sweep වුණා` : 'sweep එකක් තවම නැහැ');
   res.ltf.sweep = sweep;
   if (!sweep) { res.reason = 'POI එකේ liquidity sweep එකක් එනකම් බලා ඉන්න.'; return res; }
 
@@ -176,7 +177,7 @@ export function smcTopDown(data, tfs, live) {
   const seg = L.slice(sweep.i, (choch ? choch.i : L.length - 1) + 1);
   sweep.p = d > 0 ? Math.min(...seg.map(x => x.low)) : Math.max(...seg.map(x => x.high));
   const swept = !!choch && L.slice(choch.i + 1).some(y => d > 0 ? y.low < sweep.p : y.high > sweep.p);
-  step(choch && !swept, 'LTF CHoCH', choch ? (swept ? 'CHoCH එකෙන් පස්සේ sweep extreme එක කැඩුණා (structure invalid)' : `${choch.p.toPrecision(5)} break වුණා`) : `CHoCH ${before ? before.p.toPrecision(5) : ''} තවම නැහැ`);
+  step(choch && !swept, 'LTF CHoCH', choch ? (swept ? 'CHoCH එකෙන් පස්සේ sweep extreme එක කැඩුණා (structure invalid)' : `${formatPrice(choch.p)} break වුණා`) : `CHoCH ${before ? formatPrice(before.p) : ''} තවම නැහැ`);
   res.ltf.choch = choch;
   if (!choch) { res.reason = 'LTF CHoCH එකක් එනකම් බලා ඉන්න.'; return res; }
   if (swept) { res.status = 'NO TRADE'; res.reason = 'CHoCH එකෙන් පස්සේ sweep එකේ extreme එක කැඩුණා. Setup අවලංගුයි.'; return res; }
@@ -196,7 +197,7 @@ export function smcTopDown(data, tfs, live) {
     if (d > 0 && b.low > a.high) fz = { kind: 'FVG', i: i - 1, lo: a.high, hi: b.low };
     if (d < 0 && b.high < a.low) fz = { kind: 'FVG', i: i - 1, lo: b.high, hi: a.low }; }
   const cand = [ob, fz].filter(Boolean);
-  step(cand.length, 'Entry OB / FVG', cand.length ? cand.map(z => `${z.kind} ${z.lo.toPrecision(5)} – ${z.hi.toPrecision(5)}`).join(' · ') : 'OB/FVG නැහැ');
+  step(cand.length, 'Entry OB / FVG', cand.length ? cand.map(z => `${z.kind} ${formatPrice(z.lo)} – ${formatPrice(z.hi)}`).join(' · ') : 'OB/FVG නැහැ');
   if (!cand.length) { res.reason = 'CHoCH leg එකේ OB/FVG නැහැ.'; return res; }
   const both = ob && fz && overlap(ob, fz) ? { kind: 'OB+FVG', lo: Math.max(ob.lo, fz.lo), hi: Math.min(ob.hi, fz.hi), i: Math.min(ob.i, fz.i) } : null;
   const zone = both || ob || fz, edge = d > 0 ? zone.hi : zone.lo;

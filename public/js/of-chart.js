@@ -1,5 +1,10 @@
 // Canvas chart: drag to scroll, pinch / wheel to zoom
-export const dp = p => p >= 1000 ? 1 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8;
+import { axisPrice } from './coins.js';
+// decimals of a price as text: every step an exchange quotes
+export const dp = p => p >= 10000 ? 1 : p >= 100 ? 2 : p >= 1 ? 4 : p >= 0.1 ? 5 : p >= 0.01 ? 6 : p >= 0.0001 ? 8 : p >= 1e-6 ? 10 : 12;
+const scale = p => p > 0 && p < 0.001 ? axisPrice(p) : p.toFixed(dp(p));
+// footprint row of a price: wider than the text, the order-flow rules count these rows
+export const rowOf = p => p.toFixed(p >= 1000 ? 1 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8);
 export const short = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(Math.abs(v) < 10 ? 2 : 0);
 const G = '#12a67c', R = '#e0245e';
 const DARK = { bg: '#0f141b', grid: '#1c2430', dim: '#9aa7bd', hi: '#fff' }, LIGHT = { bg: '#ffffff', grid: '#eef0f3', dim: '#5b6472', hi: '#111827' };
@@ -82,7 +87,7 @@ export function createChart(cv, S) {
     const line = (x1, y1, x2, y2, col, dash = []) => { c.strokeStyle = col; c.setLineDash(dash); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]); };
     const text = (s, x, y, col = T.dim) => { c.fillStyle = col; c.fillText(s, x, y); };
     const tags = [];
-    const tag = (p, col, name) => { const y = Y(p); if (y >= 0 && y <= ph) tags.push({ y, at: y, col, name, label: p.toFixed(dp(p)) }); };
+    const tag = (p, col, name) => { const y = Y(p); if (y >= 0 && y <= ph) tags.push({ y, at: y, col, name, label: scale(p) }); };
     const drawTags = () => {       // price-axis labels, drawn last and pushed apart so none hides another
       for (const [i, y] of spread(tags.map(t => t.y), 17, 8, ph - 8).entries()) tags[i].at = y;
       for (const t of tags) { c.fillStyle = BG; c.fillRect(pw, t.at - 8, AXIS, 16); c.fillStyle = t.col; c.fillRect(pw + 1, t.at - 8, AXIS - 1, 16); line(pw - 5, t.y, pw + 1, t.at, t.col); c.fillStyle = '#fff'; c.fillText(t.label, pw + 3, t.at + 3.5, AXIS - 5); if (t.name) { c.fillStyle = t.col; c.fillRect(pw - 48, t.at - 8, 43, 16); c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText(t.name, pw - 26.5, t.at + 3.5); c.textAlign = 'start'; } }
@@ -91,7 +96,7 @@ export function createChart(cv, S) {
     const raw = (max - min) / 6, mag = 10 ** Math.floor(Math.log10(raw)), tick = [1, 2, 2.5, 5, 10].find(m => m * mag >= raw) * mag;
     const gap = Math.ceil(70 / bw);
     for (let i = start; i < end; i++) if (i % gap === 0) line(X(i), 0, X(i), ph, T.grid);
-    for (let p = Math.ceil(min / tick) * tick; p < max; p += tick) { line(0, Y(p), pw, Y(p), T.grid); text(p.toFixed(dp(p)), pw + 4, Y(p) + 3); }
+    for (let p = Math.ceil(min / tick) * tick; p < max; p += tick) { line(0, Y(p), pw, Y(p), T.grid); text(scale(p), pw + 4, Y(p) + 3); }
     c.save(); c.beginPath(); c.rect(0, 0, pw, ph); c.clip();
     if (a) {
       if (on.profile) {

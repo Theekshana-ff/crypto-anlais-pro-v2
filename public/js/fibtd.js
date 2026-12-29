@@ -3,6 +3,7 @@
 // 4) lower-TF swing Fib that overlaps the HTF golden zone = confluence -> 5) LTF trigger
 // (engulfing / pin bar / minor structure break) -> SL beyond HTF 78.6% -> TP prior swing, 127.2%, 161.8%.
 // Closed candles only. Entry comes only from a Fibonacci level.
+import { formatPrice } from './coins.js';
 import { trendOf } from './msnrtd.js';
 export const FIB_RR = 2;
 export const FIB_RET = [0.382, 0.5, 0.618, 0.786];
@@ -65,7 +66,7 @@ export function fibTD(data, tfs, live) {
   const lastC = L[L.length - 1].close, price = live ?? lastC, aH = atrOf(H), aM = atrOf(M), aL = atrOf(L);
   const steps = []; const step = (ok, t, why) => steps.push({ ok: !!ok, t, why: why || '' });
   const res = { ok: false, d: 0, steps, status: 'WAIT', reason: '', price, role: { htf: 0, mtf: mi, ltf: N - 1 } };
-  const f = v => Number(v).toPrecision(5);
+  const f = formatPrice;
   const pct = x => (x * 100).toFixed(1) + '%';
 
   // 1. HTF trend

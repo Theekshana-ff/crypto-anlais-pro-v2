@@ -1,4 +1,4 @@
-import { formatPrice } from './coins.js';
+import { axisPrice, formatPrice } from './coins.js';
 import { CLOUD_AHEAD } from './indicators.js';
 import { emaSeries, pctMove, fmtPctSigned } from './mtfview.js';
 
@@ -196,13 +196,13 @@ export function renderHomeChart(canvas, candles, visCount = 48, panOffset = 0) {
   for (let i = 0; i <= 4; i++) {
     const val = hi - ((hi - lo) / 4) * i;
     const y = pad.top + (plotH / 4) * i;
-    ctx.fillText(formatPrice(val), pad.left + plotW + 6, y + 3);
+    ctx.fillText(axisPrice(val), pad.left + plotW + 6, y + 3);
   }
 
   const last = vis[vis.length - 1];
   const ly = yFor(last.close);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#2563eb', [3, 3], 1);
-  drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(last.close), '#2563eb');
+  drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(last.close), '#2563eb');
 }
 
 export function renderZonesChart(canvas, candles, data, layers, view) {
@@ -234,7 +234,7 @@ export function renderZonesChart(canvas, candles, data, layers, view) {
     ctx.font = '600 10.5px Inter, sans-serif';
     ctx.fillText(`Supply · ${data.supply.status}`, Math.min(zx + 6, pad.left + plotW - 92), yTop + 11);
     ctx.fillStyle = '#6b7280';
-    ctx.fillText(formatPrice(data.supply.high), pad.left + plotW + 5, yTop + 4);
+    ctx.fillText(axisPrice(data.supply.high), pad.left + plotW + 5, yTop + 4);
   }
 
   if (layers.demand) {
@@ -248,7 +248,7 @@ export function renderZonesChart(canvas, candles, data, layers, view) {
     ctx.font = '600 10.5px Inter, sans-serif';
     ctx.fillText(`Demand · ${data.demand.status}`, Math.min(zx + 6, pad.left + plotW - 92), yTop + 11);
     ctx.fillStyle = '#6b7280';
-    ctx.fillText(formatPrice(data.demand.low), pad.left + plotW + 5, yBot + 4);
+    ctx.fillText(axisPrice(data.demand.low), pad.left + plotW + 5, yBot + 4);
   }
 
   drawCandles(ctx, vis, xFor, yFor, cw);
@@ -268,7 +268,7 @@ export function renderZonesChart(canvas, candles, data, layers, view) {
 
   const ly = yFor(data.price);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#94a3b8', [3, 3], 1);
-  drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
+  drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
 }
 
 export function renderSMCChart(canvas, candles, data, layers, view) {
@@ -356,9 +356,9 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
   ctx.textAlign = 'left';
   for (let i = 0; i <= 4; i++) {
     const y = pad.top + (plotH / 4) * i;
-    if (Math.abs(y - ly) > 14) ctx.fillText(formatPrice(hi - ((hi - lo) / 4) * i), pad.left + plotW + 6, y + 3);
+    if (Math.abs(y - ly) > 14) ctx.fillText(axisPrice(hi - ((hi - lo) / 4) * i), pad.left + plotW + 6, y + 3);
   }
-  drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
+  drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
 }
 
 export function renderPatternsChart(canvas, candles, data, layers, view) {
@@ -389,7 +389,7 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
   drawDashedLine(ctx, pad.left + plotW * 0.45, yTgt, pad.left + plotW, yTgt, '#60a5fa', [3, 3], 1.2);
   ctx.fillStyle = '#2563eb';
   ctx.font = '700 10.5px Inter, sans-serif';
-  ctx.fillText(`Target ${formatPrice(cp.target)}`, pad.left + plotW * 0.45, yTgt - 5);
+  ctx.fillText(`Target ${axisPrice(cp.target)}`, pad.left + plotW * 0.45, yTgt - 5);
 
   const ax = pad.left + plotW * 0.88;
   ctx.strokeStyle = '#2563eb';
@@ -404,7 +404,7 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
     drawDashedLine(ctx, pad.left + plotW * 0.2, yNeck, pad.left + plotW, yNeck, '#f59e0b', [5, 3], 1.5);
     ctx.fillStyle = '#b45309';
     ctx.font = '600 10.5px Inter, sans-serif';
-    ctx.fillText(`Neckline ${formatPrice(cp.neckline)}`, pad.left + plotW * 0.36, yNeck - 5);
+    ctx.fillText(`Neckline ${axisPrice(cp.neckline)}`, pad.left + plotW * 0.36, yNeck - 5);
   }
 
   if (live && layers.bottoms) {
@@ -442,7 +442,7 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
   }
 
   const ly = yFor(data.price);
-  drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
+  drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
 }
 
 export function renderMAChart(canvas, candles, data, layers, view) {
@@ -485,7 +485,7 @@ export function renderMAChart(canvas, candles, data, layers, view) {
 
   const ly = yFor(data.price);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#94a3b8', [3, 3], 1);
-  drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
+  drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
 }
 
 export function renderIchimokuChart(canvas, candles, data, layers, view) {
@@ -537,7 +537,7 @@ export function renderIchimokuChart(canvas, candles, data, layers, view) {
 
   const ly = yFor(data.price);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#94a3b8', [3, 3], 1);
-  drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
+  drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
 }
 
 export function renderRSIChart(canvas, candles, data, layers, view) {
@@ -732,7 +732,7 @@ export function renderBollingerChart(canvas, candles, data, layers, view) {
   }
 
   const ly = yFor(data.price);
-  drawPriceTag(ctx, pad.left + plotW + 2, ly, formatPrice(data.price), '#2563eb');
+  drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
 }
 
 export function renderVPVRChart(canvas, candles, data, layers, view) {
@@ -792,7 +792,7 @@ export function renderVPVRChart(canvas, candles, data, layers, view) {
   }
 
   const ly = yFor(data.price);
-  drawPriceTag(ctx, pad.left + candleWArea - 46, ly, formatPrice(data.price), '#2563eb');
+  drawPriceTag(ctx, pad.left + candleWArea - 46, ly, axisPrice(data.price), '#2563eb');
 }
 
 export function renderFibChart(canvas, candles, data, view) {
@@ -842,7 +842,7 @@ export function renderFibChart(canvas, candles, data, view) {
     drawDashedLine(ctx, pad.left, y, pad.left + plotW, y, '#15803d', [5, 3], 1.4);
     ctx.fillStyle = '#15803d';
     ctx.font = '700 10.5px Inter, sans-serif';
-    ctx.fillText(`${extNames[i]} · ${formatPrice(ext.price)}`, pad.left + 4, y - 5);
+    ctx.fillText(`${extNames[i]} · ${axisPrice(ext.price)}`, pad.left + 4, y - 5);
     ctx.fillStyle = '#4b5563';
     ctx.font = '600 10px Inter, sans-serif';
     ctx.fillText(i ? ext.ratio : '0', pad.left + plotW + 6, y + 3);
@@ -948,7 +948,7 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
 
   drawGrid(ctx, pad, plotW, plotH, 4);
   // v2.35: price scale on the grid so levels can be read without guessing
-  for (let gi = 0; gi <= 4; gi++) text(formatPrice(hi - ((hi - lo) / 4) * gi), pad.left + 3, pad.top + (plotH / 4) * gi + (gi === 0 ? 10 : -3), '#94a3b8', 8.5, 600);
+  for (let gi = 0; gi <= 4; gi++) text(axisPrice(hi - ((hi - lo) / 4) * gi), pad.left + 3, pad.top + (plotH / 4) * gi + (gi === 0 ? 10 : -3), '#94a3b8', 8.5, 600);
 
   // Right-edge tags (TP / SL / ENTRY / live price) never sit on top of each other: the live price owns its row, every other
   // tag is pushed up or down to the nearest free row. The dashed line itself always stays at the true price.
@@ -1113,11 +1113,11 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       if (!Number.isFinite(pv)) continue;
       if (t !== 'Invalid ✕' && pv === fcRow.invalidation) continue;
       const y = hline(x0, right, pv, c, [2, 3], 1);
-      if (y != null) text(`${t} ${formatPrice(pv)}`, x0 + 3, y - 3, c, 9, 700);
+      if (y != null) text(`${t} ${axisPrice(pv)}`, x0 + 3, y - 3, c, 9, 700);
     }
     const yHi = yFor(at(1, 1)), yLo = yFor(at(1, -1));
-    if (yHi > pad.top + 8 && yHi < pad.top + plotH) text(formatPrice(at(1, 1)), x1 - 2, yHi - 3, `rgb(${tone})`, 9, 700, 'right');
-    if (yLo > pad.top && yLo < pad.top + plotH - 4) text(formatPrice(at(1, -1)), x1 - 2, yLo + 11, `rgb(${tone})`, 9, 700, 'right');
+    if (yHi > pad.top + 8 && yHi < pad.top + plotH) text(axisPrice(at(1, 1)), x1 - 2, yHi - 3, `rgb(${tone})`, 9, 700, 'right');
+    if (yLo > pad.top && yLo < pad.top + plotH - 4) text(axisPrice(at(1, -1)), x1 - 2, yLo + 11, `rgb(${tone})`, 9, 700, 'right');
     const arrow = fcRow.bias === 'Bullish' ? '▲' : (fcRow.bias === 'Bearish' ? '▼' : '↔');
     text(`🔮 ${arrow} Up ${Math.round(fcRow.upProb * 100)}% · Down ${Math.round(fcRow.downProb * 100)}%`, right - 4, pad.top + 24, `rgb(${tone})`, 10, 800, 'right');
     text(`next ${fcRow.horizonLabel}`, right - 4, pad.top + 36, '#64748b', 9, 600, 'right');
@@ -1143,7 +1143,7 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       drawDashedLine(ctx, xs, yRaw, right, yRaw, ln.c, ln.t === 'F·ENTRY' ? [] : [5, 3], 1.3);
       drawPriceTag(ctx, right + 2, tagSlot(yRaw), ln.t, ln.c);
       const fm = ln.t === 'F·ENTRY' ? null : pctMove(fEntry, ln.p, fcPlan.direction);
-      text(`${formatPrice(ln.p)}${fm != null ? ` · ${fmtPctSigned(fm)}` : ''}`, xs + 3, yRaw - 3, ln.c, 9, 700);
+      text(`${axisPrice(ln.p)}${fm != null ? ` · ${fmtPctSigned(fm)}` : ''}`, xs + 3, yRaw - 3, ln.c, 9, 700);
     }
     text(`Forecast plan ${long ? '▲ LONG' : '▼ SHORT'} · LIMIT`, right - 4, pad.top + plotH - 6, long ? '#15803d' : '#b91c1c', 9.5, 800, 'right');
   }
@@ -1185,12 +1185,12 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
       if (yRaw < pad.top || yRaw > pad.top + plotH) { off.push({ ...ln, up: yRaw < pad.top }); continue; }
       drawDashedLine(ctx, pad.left, yRaw, right, yRaw, ln.c, ln.t === 'ENTRY' ? [] : [6, 3], 1.4);
       drawPriceTag(ctx, right + 2, tagSlot(yRaw), ln.t, ln.c);
-      text(`${formatPrice(ln.p)}${ln.x ? ` · ${ln.x}` : ''}`, pad.left + 4, yRaw - 3, ln.c, 9.5, 700);
+      text(`${axisPrice(ln.p)}${ln.x ? ` · ${ln.x}` : ''}`, pad.left + 4, yRaw - 3, ln.c, 9.5, 700);
     }
     // targets / stop outside the visible price range: listed in the corner instead of stacked on the edge
     const offUp = off.filter(x => x.up), offDn = off.filter(x => !x.up);
-    if (offUp.length) text(offUp.map(x => `${x.t} ${formatPrice(x.p)}${x.x ? ` ${x.x}` : ''} ▲`).join('  '), pad.left + 4, pad.top + 11, '#475569', 9.5, 700);
-    if (offDn.length) text(offDn.map(x => `${x.t} ${formatPrice(x.p)}${x.x ? ` ${x.x}` : ''} ▼`).join('  '), pad.left + 4, pad.top + plotH - 4, '#475569', 9.5, 700);
+    if (offUp.length) text(offUp.map(x => `${x.t} ${axisPrice(x.p)}${x.x ? ` ${x.x}` : ''} ▲`).join('  '), pad.left + 4, pad.top + 11, '#475569', 9.5, 700);
+    if (offDn.length) text(offDn.map(x => `${x.t} ${axisPrice(x.p)}${x.x ? ` ${x.x}` : ''} ▼`).join('  '), pad.left + 4, pad.top + plotH - 4, '#475569', 9.5, 700);
     text(`${plan.method ? String(plan.method).toUpperCase() : ''} ${isLong ? '▲ LONG' : '▼ SHORT'} · ${plan.entryType}`, right, 12, isLong ? '#15803d' : '#b91c1c', 10.5, 800, 'right');
   }
 
@@ -1229,7 +1229,7 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
         for (const [v, tag, c, dash] of lines) {
           if (!Number.isFinite(v)) continue;
           const y = hline(pad.left, right, v, c, dash, tag === 'ENTRY' ? 1.4 : 1);
-          if (y != null) text(`${code} ${tag} ${formatPrice(v)}`, pad.left + 4 + slot * 0, y - 3, c, 9, 700);
+          if (y != null) text(`${code} ${tag} ${axisPrice(v)}`, pad.left + 4 + slot * 0, y - 3, c, 9, 700);
         }
       }
       text(`${code} ${dirTxt} ${pl && pl.signal ? pl.signal : 'WAIT'}`, right - 4, pad.top + 12 + slot * 11, col, 9.5, 800, 'right');
@@ -1242,6 +1242,6 @@ export function renderMTFChart(canvas, candles, ov, layers, plan, visCount = 64,
   const pcol = lastC && lastC.close >= lastC.open ? '#16a34a' : '#dc2626';
   const yLive = yFor(ov.price);
   if (yLive >= pad.top && yLive <= pad.top + plotH) drawDashedLine(ctx, pad.left, yLive, right, yLive, pcol, [2, 2], 1);
-  drawPriceTag(ctx, right + 2, priceTagY, formatPrice(ov.price), pcol);
+  drawPriceTag(ctx, right + 2, priceTagY, axisPrice(ov.price), pcol);
   return { w, h, pad, plotW, plotH, slotsTotal, count: vis.length, baseAbs, lo, hi, vis };
 }
