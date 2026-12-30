@@ -121,7 +121,7 @@ export const svgIdea = r => ({
     for (const p of q.lines) g += kit.ln(r.main ? X(last) : PADL, Y(p), right, Y(p), AM, 1.6, '6 4');
     for (const w of q.ways) g += arrow(w.pts.map(([i, p]) => [X(last + i * n), Y(p)]), w.main ? (w.d > 0 ? UP : DN) : DIM, w.main ? (r.main ? '' : '7 5') : '3 5', w.main ? 2.8 : 2);
     let at = -99;
-    for (const p of q.prices.map(v => ({ ...v, y: Y(v.p) })).sort((a, b) => a.y - b.y)) { at = Math.max(p.y, at + 17, 9); axis += `<rect x="${right + 1}" y="${(at - 8).toFixed(1)}" width="${AX - 1}" height="16" rx="3" style="fill:${SOLID[p.c]}"/><text x="${right + AX / 2}" y="${(at + 4).toFixed(1)}" text-anchor="middle" style="fill:${p.c === 'am' ? '#111' : '#fff'};font-size:10.5px;font-weight:700">${axisPrice(p.p)}</text>`; }
+    for (const [i, p] of q.prices.map(v => ({ ...v, y: Y(v.p) })).sort((a, b) => a.y - b.y).entries()) { at = Math.max(Math.min(p.y, bottom - 9 - (q.prices.length - 1 - i) * 17), at + 17, 9); axis += `<rect x="${right + 1}" y="${(at - 8).toFixed(1)}" width="${AX - 1}" height="16" rx="3" style="fill:${SOLID[p.c]}"/><text x="${right + AX / 2}" y="${(at + 4).toFixed(1)}" text-anchor="middle" style="fill:${p.c === 'am' ? '#111' : '#fff'};font-size:10.5px;font-weight:700">${axisPrice(p.p)}</text>`; }
     return g + axis;
   }
 });

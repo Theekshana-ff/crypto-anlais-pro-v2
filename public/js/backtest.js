@@ -230,6 +230,7 @@ export function runSMCBacktest(candles, options = {}) {
   let maxDd = 0;
   let active = null;
   let pending = null;
+  let shortHtf = false;    // true when any bar had to use this timeframe in place of real 1D or 4H candles
   let ordersPlaced = 0;
   let ordersFilled = 0;
   const trades = [];
@@ -287,14 +288,15 @@ export function runSMCBacktest(candles, options = {}) {
 
     const win = candles.slice(Math.max(0, i - 299), i + 1);
     const htfSlice = (arr) => {
-      if (!Array.isArray(arr) || arr.length < 40) return win;
+      if (!Array.isArray(arr) || arr.length < 40) { shortHtf = true; return win; }
       const cut = arr.filter(c => (c.closeTime || c.time) <= bar.time);
-      return cut.length >= 40 ? cut.slice(-200) : win;
+      if (cut.length < 40) { shortHtf = true; return win; }
+      return cut.slice(-200);
     };
     const hasRealHtf = !!(htfMap && ((Array.isArray(htfMap['1D']) && htfMap['1D'].length >= 40) || (Array.isArray(htfMap['4H']) && htfMap['4H'].length >= 40)));
     const mtfWin = hasRealHtf
       ? { '1D': htfSlice(htfMap['1D']), '4H': htfSlice(htfMap['4H']), '1H': win, '15m': win, '5m': win }
-      : { '1D': win, '4H': win, '1H': win, '15m': win, '5m': win };
+      : (shortHtf = true, { '1D': win, '4H': win, '1H': win, '15m': win, '5m': win });
     const r = analyze(win, mtfWin, dq);
     const st = r.setup;
     const actionable = !!st && ACTIONABLE.includes(st.status) && st.direction !== 'NONE';
@@ -393,6 +395,7 @@ export function runSMCBacktest(candles, options = {}) {
     ordersPlaced,
     ordersFilled,
     reliable: trades.length >= 30,
+    usedRealHtf: !shortHtf,
     trades
   };
 }

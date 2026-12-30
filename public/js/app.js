@@ -218,7 +218,7 @@ function checkPriceAlerts(pair, livePrice) {
   if (changed) {
     state.alerts = remaining;
     lsSet('ca_alerts', JSON.stringify(state.alerts));
-    if (state.route === 'home') renderCurrentView();
+    if (state.route === 'home' && !userIsTyping()) renderCurrentView();
   }
 }
 

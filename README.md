@@ -1,4 +1,15 @@
-# CryptoAnlais Pro v2.87.0
+# CryptoAnlais Pro v2.87.1
+
+## v2.87.1
+
+Faults found while reading the code line by line. No new features; the 4H rule and the Telegram signals are the same.
+
+- **Charts on small timeframes** (Zones, Patterns, MA, Ichimoku, RSI, MACD, Bollinger, VPVR, Fibonacci and the theory pages): the space above and below was a fixed share of the price, which squeezed the candles flat on 5m and 15m. It now follows the range on the screen. Dark-mode labels on these charts are easier to read.
+- **Quants**: a pair with a hole in its price history stopped the page. It shows the part that is there.
+- **Order Flow, open interest change**: every reading was drawn one candle late, and so were its alerts. Replay started again with the button labels of the last replay.
+- **Backtester**: when there were too few 1D / 4H candles it still said that real ones were used. It now says so, and the grade is capped at B.
+- **Crypto Zones** said "between the zones" even with the price inside one.
+- 💡 price tags at the bottom edge of the small charts stay inside the picture; the Macro page takes Fed dates from the shared list; very small prices in the AI plan are no longer shown as 4.2e-7; a fired price alert no longer redraws the Home page while you type.
 
 ## v2.87.0
 

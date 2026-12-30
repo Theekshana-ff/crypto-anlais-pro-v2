@@ -101,7 +101,7 @@ export function macroPage(W, { d, btc }, now = Date.now()) {
   const tone = !d.rate ? ['gray', 'data නැහැ'] : age > 200 ? ['gray', 'වෙනසක් නැහැ'] : m1.by > 0 ? ['red', 'පොලිය නගිනවා'] : ['green', 'පොලිය බහිනවා'];
   const c1 = last('cpi'), c0 = c1 && before('cpi', c1), j1 = last('jobs'), u1 = last('un'), next = upcoming(now), y = d.y10;
   // BTC around the Fed: the last closed days, measured now
-  const fed = ['2025-01-29', '2025-03-19', '2025-05-07', '2025-06-18', '2025-07-30', '2025-09-17', '2025-10-29', '2025-12-10', '2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17', '2026-07-29', '2026-09-16', '2026-10-28', '2026-12-09'];
+  const fed = ['2025-01-29', '2025-03-19', '2025-05-07', '2025-06-18', '2025-07-30', '2025-09-17', '2025-10-29', '2025-12-10', '2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17', '2026-07-29', '2026-09-16', '2026-10-28', ...EVENTS.filter(e => e[0] === 'FOMC').map(e => e[1].slice(0, 10))];
   const after = (btc || []).flatMap((x, i) => { const f = fed.includes(new Date(x.t).toISOString().slice(0, 10)), z = btc[i + 1]; return f && z && z.t + DAY <= now ? [z.c / x.o - 1] : []; }), ups = after.filter(v => v > 0).length, avg = after.reduce((a, v) => a + Math.abs(v), 0) / (after.length || 1);
   return {
     head: ['US economy · මාස 36', d.rate ? `${d.rate.lo == null ? '' : `${d.rate.lo.toFixed(2)}–`}${d.rate.hi.toFixed(2)}%` : 'data නැහැ'],
@@ -145,7 +145,9 @@ function pairsView(W, { m, t, pairs }) {
   const [a, b] = pick.pair.split('-'), cur = pairs.find(p => p.a === a && p.b === b) || pairs[0], f = PAIR_TEST.first, s = PAIR_TEST.second;
   const test = say(`<b>පරණ test (coins 20, 4H):</b> 2023–24 trades ${f[0].toLocaleString('en-US')}න් win ${f[1]}%, එකකට +${f[2]}%. 2025–26 trades ${s[0].toLocaleString('en-US')}න් win ${s[1]}%, එකකට <b class="down">−${Math.abs(s[2])}%</b> (වියදම් 0.3% එක්ක).`, 'Win වැඩි වුණත් පාඩුයි: දිනන ඒවා පොඩියි, පැරදෙන ඒවා ලොකුයි. ඒ නිසා මේකෙන් Entry දෙන්නේ නැහැ, ඉගෙන ගන්න විතරයි.');
   if (!cur) return { head: ['Coins 20 · 4H', 'නැහැ'], chart: { html: '<section class="chart-card"><p class="tp-foot">දැන් එකට යන coins ජෝඩුවක් නැහැ.</p></section>' }, after: test };
-  const N = pairAt(m, t, cur.a, cur.b, 120) ? 120 : 1 + Math.min(m[cur.a].at.get(t), m[cur.b].at.get(t)) - PAIR.n, p = pairAt(m, t, cur.a, cur.b, N), hi = Math.max(3, ...p.list.map(Math.abs)) * 1.05, c = lineChart(W, 220, p.list, -hi, hi, BL, [[2, '+2', DN], [0, '0'], [-2, '−2', DN]]), k = m[p.a].k, i0 = m[p.a].at.get(t) - N + 1;
+  let N = 120, p; while (!(p = pairAt(m, t, cur.a, cur.b, N)) && N > 1) N--;      // a short or broken history shows the part that is there
+  if (!p) return { head: ['Coins 20 · 4H', '-'], chart: { html: WAIT }, after: test };
+  const hi = Math.max(3, ...p.list.map(Math.abs)) * 1.05, c = lineChart(W, 220, p.list, -hi, hi, BL, [[2, '+2', DN], [0, '0'], [-2, '−2', DN]]), k = m[p.a].k, i0 = m[p.a].at.get(t) - N + 1;
   const far = Math.abs(p.z) >= PAIR.far, up = p.z > 0 ? p.a : p.b, dn = p.z > 0 ? p.b : p.a, zone = `<rect x="${PADL}" y="${c.Y(hi).toFixed(1)}" width="${W - AX - PADL}" height="${(c.Y(2) - c.Y(hi)).toFixed(1)}" style="fill:${DN};opacity:.1"/><rect x="${PADL}" y="${c.Y(-2).toFixed(1)}" width="${W - AX - PADL}" height="${(c.Y(-hi) - c.Y(-2)).toFixed(1)}" style="fill:${DN};opacity:.1"/>`;
   return {
     head: [`${p.a} / ${p.b} · 4H`, `Z ${p.z.toFixed(1)}`],

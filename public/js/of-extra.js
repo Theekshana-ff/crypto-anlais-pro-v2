@@ -57,7 +57,7 @@ export function profile(bars, n = 30) {
 
 export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
   const cfg = load('of_cfg', { big: 0, ratio: 3, z: 2, size: 50000, pane: 46 });
-  const alerts = load('of_alerts', {}), last = {}, book = new Map();
+  const alerts = load('of_alerts', {}), last = {}, seen = {}, book = new Map();
   let oi = new Map(), oiAt = 0, anchor = null, arm = false, geo = null, memo = {};
   S.ex = new Map(); S.ratio = cfg.ratio;
   S.onTrade = (t, bar) => {
@@ -128,7 +128,7 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
       if (on.tfilter) for (const q of r.e?.prints || []) dot(i, q.p, (q.d > 0 ? G : R) + 'aa', 3);
     });
     if (on.spread && S.bids.length && S.asks.length) { const b = +S.bids[0][0], a = +S.asks[0][0], bps = (a - b) / a * 1e4, usd = S.bids.slice(0, 10).concat(S.asks.slice(0, 10)).reduce((s, r) => s + r[0] * r[1], 0); c.fillStyle = bps > 3 || usd < S.bigMin * 2 ? R : chartTheme().dim; c.fillText(`Spread ${bps.toFixed(2)}bp · top10 $${short(usd)}`, 4, 28); }
-    const votes = Object.keys(VOTE).filter(key => on[key]).map(key => VOTE[key](rows.at(-1))), up = votes.filter(v => v > 0).length, dn = votes.filter(v => v < 0).length;
+    const votes = Object.keys(VOTE).filter(key => on[key]).map(key => VOTE[key](key === 'oid' && rows.findLast(r => r.oid != null) || rows.at(-1))), up = votes.filter(v => v > 0).length, dn = votes.filter(v => v < 0).length;
     if (votes.length) { c.fillStyle = up > dn ? G : dn > up ? R : chartTheme().dim; c.fillText(`Confluence ▲${up} ▼${dn} / ${votes.length}`, 4, ph - 14); const el = $('of-conf'); if (el) el.textContent = `▲${up} ▼${dn}`; }
     panes(vis, pw, bw);
   };
@@ -154,7 +154,7 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
       else if (key === 'avgsz') val = bars(a => a.e ? a.e.usd / a.e.n : null);
       else if (key === 'depth') val = bars(a => a.bk?.bid, 50);
       else if (key === 'pull') val = bars(a => a.bk?.pull);
-      else if (key === 'oid') val = bars(a => a.oid);
+      else if (key === 'oid') val = bars(a => a.oid) ?? vis.findLast(a => a.oid != null)?.oid;      // the candle still forming has no reading yet
       else if (key === 'rvol') val = bars(a => a.rv);
       else if (key === 'curve') { const side = (rows, col, x0, dir) => { let s = 0; const v = rows.slice(0, 100).map(q => s += q[1]); return { v, col, x0, dir }; }; const sides = [side(S.bids, G, pw / 2, -1), side(S.asks, R, pw / 2, 1)], m = Math.max(1e-9, ...sides.map(s => s.v.at(-1) || 0)); for (const s of sides) { c.strokeStyle = s.col; c.beginPath(); c.moveTo(s.x0, top + H - 3); s.v.forEach((a, j) => c.lineTo(s.x0 + s.dir * (j + 1) / s.v.length * pw / 2, top + H - 3 - a / m * (H - 16))); c.stroke(); } }
       c.fillStyle = chartTheme().dim; c.fillText(`${name}${val == null ? (key === 'curve' ? '' : ' · data එකතු වෙමින්') : ' ' + short(val)}`, 3, top + 10);
@@ -177,7 +177,7 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
     if (tool) tools[tool]();
     if (preset) apply(PRESETS[preset]);
     if (help) $('of-out2').textContent = helpOf(help);
-    if (bell) { alerts[bell] = !alerts[bell]; delete last[bell]; b.setAttribute('aria-pressed', alerts[bell]); save('of_alerts', alerts); }
+    if (bell) { alerts[bell] = !alerts[bell]; delete last[bell]; seen[bell] = S.k.at(-2)?.t; b.setAttribute('aria-pressed', alerts[bell]); save('of_alerts', alerts); }
   });
   menu.querySelectorAll('[data-bell]').forEach(b => { b.hidden = !VOTE[b.dataset.bell]; b.setAttribute('aria-pressed', !!alerts[b.dataset.bell]); });
   menu.querySelectorAll('[data-help]').forEach(b => b.hidden = !helpOf(b.dataset.help));
@@ -192,12 +192,12 @@ export function mountExtra(S, { api, sym, pair, tf, notify, chart, apply }) {
     if (Date.now() - oiAt > 60e3) {
       oiAt = Date.now();
       const iv = { '1m': '5min', '5m': '5min', '15m': '15min', '1H': '1h', '4H': '4h', '12H': '4h', '1D': '1d' }[tf];
-      api(`open-interest?category=linear&symbol=${sym()}&intervalTime=${iv}&limit=200`).then(l => { const m = new Map(); l.reverse().forEach((r, i) => { if (!i) return; const bar = Math.floor(+r.timestamp / S.ms) * S.ms; m.set(bar, (m.get(bar) || 0) + r.openInterest - l[i - 1].openInterest); }); oi = m; }).catch(() => {});      // asked again after a minute, not twice a second
+      api(`open-interest?category=linear&symbol=${sym()}&intervalTime=${iv}&limit=200`).then(l => { const m = new Map(); l.reverse().forEach((r, i) => { if (!i) return; const bar = Math.floor((r.timestamp - 1) / S.ms) * S.ms;      /* a reading taken AT 11:00 closes the 10:00 candle */ m.set(bar, (m.get(bar) || 0) + r.openInterest - l[i - 1].openInterest); }); oi = m; }).catch(() => {});      // asked again after a minute, not twice a second
     }
     const keys = Object.keys(alerts).filter(k => alerts[k] && S.on[k] && VOTE[k]);
     if (keys.length && !S.replaying && S.k.length > 2) {
-      const t = S.k.at(-2).t;
-      if (last.t !== t) { const r = calc().rows.at(-2); if (last.t) for (const key of keys) { const v = VOTE[key](r); if (v && v !== last[key]) notify(`${pair} ${tf} ${EXTRA.find(x => x[0] === key)[1]} ${v > 0 ? '▲' : '▼'}`); last[key] = v; } last.t = t; }
+      const t = S.k.at(-2).t, due = keys.filter(k => seen[k] !== t && (k !== 'oid' || oi.has(Math.floor(t / S.ms) * S.ms)));      // open interest arrives a little after the close
+      if (due.length) { const r = calc().rows.at(-2); for (const key of due) { const v = VOTE[key](r); if (seen[key] && v && v !== last[key]) notify(`${pair} ${tf} ${EXTRA.find(x => x[0] === key)[1]} ${v > 0 ? '▲' : '▼'}`); last[key] = v; seen[key] = t; } }
     }
   };
 }

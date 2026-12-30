@@ -84,6 +84,7 @@ export function mountPro(S, { pair, tf, api, sym, chart }) {
         if (trade) { trade = advance(trade, k, S.ms); if (trade.r) trade = null; } else trade = openTrade(next, k);
         S.a = detect(k); next = S.canTrade && S.a ? planSetup(k, S.a.atr).plan : null; S.plan = trade; chart.seek(off--); };
       const run = () => { clearInterval(replay); replay = setInterval(() => paused || step(), 500 / speed); S.timers.push(replay); };
+      bar.querySelector('[data-rp=pause]').textContent = '⏸'; bar.querySelector('[data-rp=speed]').textContent = '1×';      // the last replay may have ended paused or fast
       bar.hidden = false; S.replaying = true; b.textContent = '■ නවත්වන්න';
       bar.onclick = e => { const x = e.target.closest('button'); if (!x) return; const k = x.dataset.rp; if (k === 'step') { paused = true; step(); } if (k === 'pause') paused = !paused; if (k === 'speed') { speed = speed === 4 ? 1 : speed * 2; x.textContent = speed + '×'; run(); } bar.querySelector('[data-rp=pause]').textContent = paused ? '▶' : '⏸'; };
       run();

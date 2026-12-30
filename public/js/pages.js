@@ -358,6 +358,8 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
 // =========================================================================
 export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive, isStale }) {
   const nearestText = Math.abs(data.distRes) < Math.abs(data.distSup) ? 'රතු පෙදෙසයි (Supply)' : 'කොළ පෙදෙසයි (Demand)';
+  const inside = (z) => data.price >= z.low && data.price <= z.high;
+  const whereText = inside(data.supply) ? 'දැන් මිල රතු පෙදෙස (Supply) ඇතුළේ' : (inside(data.demand) ? 'දැන් මිල කොළ පෙදෙස (Demand) ඇතුළේ' : `දැන් මිල කලාප දෙක අතරයි. ළඟම තියෙන්නේ ${nearestText}`);
   const dots = (status, col) => {
     const filled = status === 'Fresh' ? 3 : (status === 'Tested' ? 2 : 1);
     return `<span class="strength-dots">${[0, 1, 2].map(i => `<span class="dot ${i < filled ? col : ''}"></span>`).join('')}</span>`;
@@ -392,7 +394,7 @@ export function renderZonesPage({ coin, tf, data, layers, layersOpen, isLive, is
       <ul class="insight-list">
         <li><span class="insight-ico down">↘</span><span>රතු පෙදෙස: මිල මෙතනින් බොහෝවිට පහළට හැරුණා (${formatPrice(data.supply.low)} – ${formatPrice(data.supply.high)})</span></li>
         <li><span class="insight-ico up">↗</span><span>කොළ පෙදෙස: මිල මෙතනින් බොහෝවිට ඉහළට හැරුණා (${formatPrice(data.demand.low)} – ${formatPrice(data.demand.high)})</span></li>
-        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span>දැන් මිල කලාප දෙක අතරයි. ළඟම තියෙන්නේ ${nearestText}</span></li>
+        <li><span class="insight-ico" style="color:var(--blue)">◎</span><span>${whereText}</span></li>
       </ul>
     </section>
 
@@ -1258,7 +1260,7 @@ export function renderBacktestPage({ coin, tf, bt, smcBt = null, rel = null, isL
         <div class="card-title">SMC Signal Engine Backtest (${escapeHtml(coin.base)}/USDT · ${tf})</div>
         <span class="badge badge-amber">Fees 0.06% · Slip 0.05%</span>
       </div>
-      <div class="info-note"><span class="info-ico">i</span><span>Tests the SAME entry / SL / TP the SMC page shows: sweep → structure break → OB/FVG zone. Limit orders fill only if price returns to the zone; 50% closes at TP1, stop moves to break-even, rest runs to TP2. Higher-timeframe bias is approximated from this timeframe only.</span></div>
+      <div class="info-note"><span class="info-ico">i</span><span>Tests the SAME entry / SL / TP the SMC page shows: sweep → structure break → OB/FVG zone. Limit orders fill only if price returns to the zone; 50% closes at TP1, stop moves to break-even, rest runs to TP2. ${smcBt.usedRealHtf ? 'Higher-timeframe bias comes from real closed 1D / 4H candles.' : 'For some or all of the test the higher-timeframe bias is approximated from this timeframe.'}</span></div>
       ${smcBt.insufficientData ? `
         <div class="news-unavailable"><b>Not enough candles</b><div>Need at least 160 closed candles.</div></div>
       ` : `

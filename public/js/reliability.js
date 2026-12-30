@@ -131,7 +131,7 @@ export function evaluateSignalReliability(bt, ctx = {}) {
 
   const notes = [];
   if (htfApproximated) {
-    notes.push('The backtest approximates higher-timeframe bias from this timeframe only, so the grade is capped at B.');
+    notes.push('For some or all of the test there were not enough real 1D and 4H candles, so the higher-timeframe bias came from this timeframe and the grade is capped at B.');
   }
   notes.push('Backtest covers one coin and a limited history. Markets change; past results never guarantee future ones.');
   if (stressedAvgR <= 0 && avgR > 0) notes.push('The small edge disappears when costs are doubled, so it is fragile in real trading.');

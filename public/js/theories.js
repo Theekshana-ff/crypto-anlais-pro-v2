@@ -1,7 +1,7 @@
 // 11 Market Theory & Forecast Pages: Analysis Engine, Chart Renderer & Page UI
 // Pure closed-candle analysis, zero external dependencies, matches CryptoAnlais Pro design.
 import { fullHeight } from './fullscreen.js';
-import { formatPrice, formatPct, escapeHtml } from './coins.js';
+import { axisPrice, formatPrice, formatPct, escapeHtml } from './coins.js';
 import { drawLook, endsFor, roomFor } from './ideaview.js';
 import { analyzeSMC, analyzeVolumeProfile, findPivots } from './indicators.js';
 import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
@@ -692,7 +692,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null, idea = n
   }
   if (showFc) { for (const v of [fc.range2.lo, fc.range2.hi]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
   if (ideaAt >= 0) { lo = Math.min(lo, ...endsFor(idea)); hi = Math.max(hi, ...endsFor(idea)); }
-  lo *= 0.997; hi *= 1.003;
+  { const air = (hi - lo) * 0.05 || hi * 0.003; lo -= air; hi += air * (showFc ? 4 : 2); }      // in proportion to the range, or small timeframes are squeezed flat; the top keeps room for the forecast words
 
   const xFor = (i) => pad.left + ((i + 0.5) / slots) * plotW;
   const yFor = (pr) => pad.top + ((hi - pr) / Math.max(hi - lo, 1e-12)) * plotH;
@@ -707,7 +707,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null, idea = n
     ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(right, y); ctx.stroke();
     ctx.fillStyle = '#6b7280';
     ctx.font = '500 9.5px Inter, sans-serif';
-    ctx.fillText(formatPrice(hi - ((hi - lo) / 4) * i), right + 4, y + 3);
+    ctx.fillText(axisPrice(hi - ((hi - lo) / 4) * i), right + 4, y + 3);
   }
 
   const dashLine = (x1, y1, x2, y2, col, dash = [4, 3], lw = 1.2) => {
@@ -838,7 +838,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null, idea = n
       tag(ln.t, right + 2, slotFor(yRaw), ln.c);
       ctx.save(); ctx.font = '700 9px Inter, sans-serif'; ctx.fillStyle = ln.c; ctx.fillText(formatPrice(ln.v), pad.left + 4, yRaw - 3); ctx.restore();
     }
-    ctx.save(); ctx.font = '700 9.5px Inter, sans-serif'; ctx.fillStyle = '#475569';
+    ctx.save(); ctx.font = '700 9.5px Inter, sans-serif'; ctx.fillStyle = isDark ? '#c3cbd7' : '#475569';
     if (offUp.length) ctx.fillText(offUp.join('  '), pad.left + 4, pad.top + 11);
     if (offDn.length) ctx.fillText(offDn.join('  '), pad.left + 4, pad.top + plotH - 4);
     ctx.restore();
@@ -934,7 +934,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null, idea = n
     const label = (txt, x, y, col, size = 9, weight = 700, align = 'left') => {
       ctx.save(); ctx.font = `${weight} ${size}px Inter, sans-serif`; ctx.fillStyle = col; ctx.textAlign = align; ctx.fillText(txt, x, y); ctx.restore();
     };
-    const lvls = [[fc.resistance, 'R', '#b91c1c'], [fc.support, 'S', '#15803d'], [fc.invalidation, 'Invalid ✕', '#7c3aed']];
+    const lvls = [[fc.resistance, 'R', isDark ? '#ff8b94' : '#b91c1c'], [fc.support, 'S', isDark ? '#4ade80' : '#15803d'], [fc.invalidation, 'Invalid ✕', isDark ? '#b794f6' : '#7c3aed']];
     for (const [pv, name, col] of lvls) {
       if (!Number.isFinite(pv)) continue;
       if (name !== 'Invalid ✕' && pv === fc.invalidation) continue;

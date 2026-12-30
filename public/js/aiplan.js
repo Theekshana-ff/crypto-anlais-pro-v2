@@ -12,6 +12,7 @@ export function fmtPrice(v) {
   const a = Math.abs(v);
   if (a >= 1000) return v.toFixed(2);
   if (a >= 1) return v.toFixed(4);
+  if (a > 0 && a < 1e-6) return v.toFixed(12).replace(/0+$/, '');      // never 4.2e-7
   return Number(v.toPrecision(5)).toString();
 }
 

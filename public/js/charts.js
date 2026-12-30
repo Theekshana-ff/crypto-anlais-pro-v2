@@ -19,8 +19,11 @@ function setupCanvas(canvas, heightPx = 220) {
 }
 
 // label colours that stay readable on the dark page
-const INK = { '#b91c1c': '#ff8b94', '#15803d': '#4ade80', '#dc2626': '#ff8b94', '#4b5563': '#c3cbd7', '#2563eb': '#8fb4ff' };
+const INK = { '#b91c1c': '#ff8b94', '#15803d': '#4ade80', '#dc2626': '#ff8b94', '#4b5563': '#c3cbd7', '#2563eb': '#8fb4ff', '#b45309': '#fbbf24', '#92400e': '#fbbf24', '#111827': '#e5e7eb', '#1e293b': '#e5e7eb', '#e5e7eb': '#263348' };
 const ink = (c) => (document.body.classList.contains('dark') && INK[c]) || c;
+
+// price range of a chart with a little air above and below, in proportion to the range: a fixed percent squeezed the candles of small timeframes
+export const framed = (min, max) => { const air = (max - min) * 0.06 || max * 0.004; return [min - air, max + air]; };
 
 function drawGrid(ctx, pad, plotW, plotH, rows = 4) {
   ctx.strokeStyle = document.body.classList.contains('dark') ? '#263348' : '#f1f5f9';
@@ -228,8 +231,7 @@ export function renderZonesChart(canvas, candles, data, layers, view) {
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low), ...ahead.p, data.demand.low) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high), ...ahead.p, data.supply.high) * 1.004;
+  const [lo, hi] = framed(Math.min(...vis.map(c => c.low), ...ahead.p, data.demand.low), Math.max(...vis.map(c => c.high), ...ahead.p, data.supply.high));
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(4, Math.min(11, (plotW / (vis.length + ahead.n)) * 0.6));
@@ -392,8 +394,7 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
   const live = cp.status === 'Forming' || cp.status === 'Confirmed';   // no neckline / target for a pattern that is not there
   const top = cp.dir === -1;
   const lvls = live ? [cp.baseLevel, cp.neckline, cp.target] : [];
-  const lo = Math.min(...vis.map(c => c.low), ...ahead.p, ...lvls) * 0.994;
-  const hi = Math.max(...vis.map(c => c.high), ...ahead.p, ...lvls) * 1.005;
+  const [lo, hi] = framed(Math.min(...vis.map(c => c.low), ...ahead.p, ...lvls), Math.max(...vis.map(c => c.high), ...ahead.p, ...lvls));
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(4, Math.min(11, (plotW / (vis.length + ahead.n)) * 0.6));
@@ -406,22 +407,22 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
 
   if (live) {
   drawDashedLine(ctx, pad.left + plotW * 0.45, yTgt, pad.left + plotW, yTgt, '#60a5fa', [3, 3], 1.2);
-  ctx.fillStyle = '#2563eb';
+  ctx.fillStyle = ink('#2563eb');
   ctx.font = '700 10.5px Inter, sans-serif';
   ctx.fillText(`Target ${axisPrice(cp.target)}`, pad.left + plotW * 0.45, yTgt - 5);
 
   const ax = pad.left + plotW * 0.88;
-  ctx.strokeStyle = '#2563eb';
+  ctx.strokeStyle = ink('#2563eb');
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(ax, yNeck); ctx.lineTo(ax, yTgt + (top ? -4 : 4)); ctx.stroke();
-  ctx.fillStyle = '#2563eb';
+  ctx.fillStyle = ink('#2563eb');
   ctx.beginPath(); ctx.moveTo(ax, yTgt); ctx.lineTo(ax - 4, yTgt + (top ? -7 : 7)); ctx.lineTo(ax + 4, yTgt + (top ? -7 : 7)); ctx.closePath(); ctx.fill();
 
   }
 
   if (live && layers.neckline) {
     drawDashedLine(ctx, pad.left + plotW * 0.2, yNeck, pad.left + plotW, yNeck, '#f59e0b', [5, 3], 1.5);
-    ctx.fillStyle = '#b45309';
+    ctx.fillStyle = ink('#b45309');
     ctx.font = '600 10.5px Inter, sans-serif';
     ctx.fillText(`Neckline ${axisPrice(cp.neckline)}`, pad.left + plotW * 0.36, yNeck - 5);
   }
@@ -450,12 +451,12 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
     const bw = cw * 2.8;
     const bh = Math.max(22, yFor(c.low) - yFor(c.high) + 12);
     ctx.save();
-    ctx.strokeStyle = '#2563eb';
+    ctx.strokeStyle = ink('#2563eb');
     ctx.setLineDash([4, 3]);
     ctx.lineWidth = 1.4;
     ctx.strokeRect(bx, by, bw, bh);
     ctx.restore();
-    ctx.fillStyle = '#2563eb';
+    ctx.fillStyle = ink('#2563eb');
     ctx.font = '600 10px Inter, sans-serif';
     ctx.fillText(data.primaryCandle.name, Math.max(pad.left, bx - 16), Math.min(h - 4, by + bh + 12));
   }
@@ -479,8 +480,7 @@ export function renderMAChart(canvas, candles, data, layers, view) {
   if (layers.ema20) vals.push(...data.ema20.slice(start, win.end).filter(v => v != null));
   if (layers.ema50) vals.push(...data.ema50.slice(start, win.end).filter(v => v != null));
   if (layers.ema200) vals.push(...data.ema200.slice(start, win.end).filter(v => v != null));
-  const lo = Math.min(...vals) * 0.996;
-  const hi = Math.max(...vals) * 1.004;
+  const [lo, hi] = framed(Math.min(...vals), Math.max(...vals));
 
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
@@ -496,7 +496,7 @@ export function renderMAChart(canvas, candles, data, layers, view) {
   if (data.lastCross) {
     const ci = data.lastCross.index - start;
     if (ci >= 1 && ci < vis.length && data.ema20[data.lastCross.index] != null) {
-      ctx.strokeStyle = '#111827';
+      ctx.strokeStyle = ink('#111827');
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(xFor(ci), yFor(data.ema20[data.lastCross.index]), 7.5, 0, Math.PI * 2);
@@ -525,8 +525,7 @@ export function renderIchimokuChart(canvas, candles, data, layers, view) {
   const tk = data.tenkan.slice(start, win.end);
   const kj = data.kijun.slice(start, win.end);
   const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...ahead.p, ...sA.filter(v => v != null), ...sB.filter(v => v != null)];
-  const lo = Math.min(...vals) * 0.996;
-  const hi = Math.max(...vals) * 1.004;
+  const [lo, hi] = framed(Math.min(...vals), Math.max(...vals));
 
   const xFor = i => pad.left + ((i + 0.5) / slots) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
@@ -579,8 +578,7 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
   const botTop = pad.top + topH + gap;
   const botH = h - botTop - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low), ...ahead.p) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high), ...ahead.p) * 1.004;
+  const [lo, hi] = framed(Math.min(...vis.map(c => c.low), ...ahead.p), Math.max(...vis.map(c => c.high), ...ahead.p));
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yPrice = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * topH;
   const yRsi = v => botTop + ((100 - v) / 100) * botH;
@@ -588,7 +586,7 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
 
   drawCandles(ctx, vis, xFor, yPrice, cw);
 
-  ctx.strokeStyle = '#e5e7eb';
+  ctx.strokeStyle = ink('#e5e7eb');
   ctx.beginPath(); ctx.moveTo(pad.left, botTop - 8); ctx.lineTo(w - pad.left, botTop - 8); ctx.stroke();
 
   if (layers.levels) {
@@ -599,10 +597,10 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
     ctx.fillRect(pad.left, y30, plotW, botTop + botH - y30);
     drawDashedLine(ctx, pad.left, y70, pad.left + plotW, y70, '#ef4444', [4, 3], 1);
     drawDashedLine(ctx, pad.left, y30, pad.left + plotW, y30, '#16a34a', [4, 3], 1);
-    ctx.fillStyle = '#b91c1c';
+    ctx.fillStyle = ink('#b91c1c');
     ctx.font = '600 9.5px Inter, sans-serif';
     ctx.fillText('70 · Overbought', pad.left + 4, y70 - 4);
-    ctx.fillStyle = '#15803d';
+    ctx.fillStyle = ink('#15803d');
     ctx.fillText('30 · Oversold', pad.left + 4, y30 + 11);
   }
 
@@ -619,7 +617,7 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
       const col = type === 'Bullish' ? '#16a34a' : '#dc2626';
       drawDashedLine(ctx, xFor(idx1), yPrice(p1), xFor(idx2), yPrice(p2), col, [3, 3], 1.4);
       drawDashedLine(ctx, xFor(idx1), yRsi(rsiVis[idx1]), xFor(idx2), yRsi(rsiVis[idx2]), col, [3, 3], 1.4);
-      ctx.strokeStyle = '#1e293b';
+      ctx.strokeStyle = ink('#1e293b');
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(xFor(idx1), yRsi(rsiVis[idx1]), 5.5, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.arc(xFor(idx2), yRsi(rsiVis[idx2]), 5.5, 0, Math.PI * 2); ctx.stroke();
@@ -646,15 +644,14 @@ export function renderMACDChart(canvas, candles, data, layers, view) {
   const botTop = pad.top + topH + 18;
   const botH = h - botTop - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low), ...ahead.p) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high), ...ahead.p) * 1.004;
+  const [lo, hi] = framed(Math.min(...vis.map(c => c.low), ...ahead.p), Math.max(...vis.map(c => c.high), ...ahead.p));
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yPrice = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * topH;
   const cw = Math.max(4, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
 
   drawCandles(ctx, vis, xFor, yPrice, cw);
 
-  ctx.strokeStyle = '#e5e7eb';
+  ctx.strokeStyle = ink('#e5e7eb');
   ctx.beginPath(); ctx.moveTo(pad.left, botTop - 9); ctx.lineTo(w - pad.left, botTop - 9); ctx.stroke();
 
   const nums = [...mVis, ...sVis, ...hVis].filter(v => v != null && Number.isFinite(v)).map(Math.abs);
@@ -685,7 +682,7 @@ export function renderMACDChart(canvas, candles, data, layers, view) {
   if (data.lastCross) {
     const ci = data.lastCross.index - start;
     if (ci >= 1 && ci < vis.length && mVis[ci] != null) {
-      ctx.strokeStyle = '#111827';
+      ctx.strokeStyle = ink('#111827');
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(xFor(ci), yM(mVis[ci]), 7, 0, Math.PI * 2); ctx.stroke();
     }
@@ -708,8 +705,7 @@ export function renderBollingerChart(canvas, candles, data, layers, view) {
   const plotH = h - pad.top - pad.bottom;
 
   const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...ahead.p, ...uVis.filter(v => v != null), ...lVis.filter(v => v != null)];
-  const lo = Math.min(...vals) * 0.996;
-  const hi = Math.max(...vals) * 1.004;
+  const [lo, hi] = framed(Math.min(...vals), Math.max(...vals));
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(3.5, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
@@ -779,8 +775,7 @@ export function renderVPVRChart(canvas, candles, data, layers, view) {
   const histMaxW = totalW * 0.25;
   const plotH = h - pad.top - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low), ...ahead.p, data.val) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high), ...ahead.p, data.vah) * 1.004;
+  const [lo, hi] = framed(Math.min(...vis.map(c => c.low), ...ahead.p, data.val), Math.max(...vis.map(c => c.high), ...ahead.p, data.vah));
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * candleWArea;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(4, Math.min(10, (candleWArea / (vis.length + ahead.n)) * 0.58));
@@ -810,7 +805,7 @@ export function renderVPVRChart(canvas, candles, data, layers, view) {
     ctx.font = '600 9.5px Inter, sans-serif';
     ctx.fillStyle = '#6b7280';
     ctx.fillText('VAH', pad.left + 3, yVah - 3);
-    ctx.fillStyle = '#b45309';
+    ctx.fillStyle = ink('#b45309');
     ctx.fillText('POC', pad.left + 3, yPoc - 3);
     ctx.fillStyle = '#6b7280';
     ctx.fillText('VAL', pad.left + 3, yVal - 3);
@@ -841,8 +836,7 @@ export function renderFibChart(canvas, candles, data, view) {
     data.swingLow, data.swingHigh,
     ...data.extensions.map(e => e.price)
   ].filter(v => v > 0);
-  const lo = Math.min(...allPrices) * 0.996;
-  const hi = Math.max(...allPrices) * 1.006;
+  const [lo, hi] = framed(Math.min(...allPrices), Math.max(...allPrices));
   const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
   const cw = Math.max(4, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
@@ -853,7 +847,7 @@ export function renderFibChart(canvas, candles, data, view) {
   const yBot = Math.max(yFor(r50), yFor(r618));
   ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
   ctx.fillRect(pad.left, yTop, plotW, Math.max(6, yBot - yTop));
-  ctx.fillStyle = '#92400e';
+  ctx.fillStyle = ink('#92400e');
   ctx.font = '700 10.5px Inter, sans-serif';
   ctx.fillText('Golden Pocket', pad.left + 4, yTop + 11);
 
@@ -864,7 +858,7 @@ export function renderFibChart(canvas, candles, data, view) {
   for (const lv of retLevels) {
     const y = yFor(lv.price);
     drawDashedLine(ctx, pad.left, y, pad.left + plotW, y, lv.col, [4, 3], 1);
-    ctx.fillStyle = lv.col === '#b45309' ? '#92400e' : '#6b7280';
+    ctx.fillStyle = lv.col === '#b45309' ? ink('#92400e') : '#6b7280';
     ctx.font = '600 10px Inter, sans-serif';
     ctx.fillText(lv.label, pad.left + plotW + 6, y + 3);
   }
@@ -873,10 +867,10 @@ export function renderFibChart(canvas, candles, data, view) {
   data.extensions.forEach((ext, i) => {
     const y = yFor(ext.price);
     drawDashedLine(ctx, pad.left, y, pad.left + plotW, y, '#15803d', [5, 3], 1.4);
-    ctx.fillStyle = '#15803d';
+    ctx.fillStyle = ink('#15803d');
     ctx.font = '700 10.5px Inter, sans-serif';
     ctx.fillText(`${extNames[i]} · ${axisPrice(ext.price)}`, pad.left + 4, y - 5);
-    ctx.fillStyle = '#4b5563';
+    ctx.fillStyle = ink('#4b5563');
     ctx.font = '600 10px Inter, sans-serif';
     ctx.fillText(i ? ext.ratio : '0', pad.left + plotW + 6, y + 3);
   });
@@ -884,7 +878,7 @@ export function renderFibChart(canvas, candles, data, view) {
   drawCandles(ctx, vis, xFor, yFor, cw);
 
   const ly = yFor(data.price);
-  ctx.strokeStyle = '#2563eb';
+  ctx.strokeStyle = ink('#2563eb');
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(pad.left, ly); ctx.lineTo(pad.left + plotW, ly); ctx.stroke();
   ahead.draw(ctx, { nameX: 116, X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
