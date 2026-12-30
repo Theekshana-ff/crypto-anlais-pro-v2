@@ -2,7 +2,7 @@
 import { fetchCandles, loadAllTickers } from './api.js';
 import { coinCatalog, formatPrice, getTickerUpdatedAt, getTopCoins } from './coins.js';
 import { HOURS } from './hours.js';
-import { AM, AX, block, BL, candleChart, card, day, DIM, DN, lineChart, LINE, ln, note, ohlc, own, PADL, pct, SOLID, sub, svg, tag, tx, UP } from './m5kit.js';
+import { AM, AX, block, BL, candleChart, card, day, DIM, DN, lineChart, LINE, ln, note, ohlc, own, PADL, pct, SOLID, sub, svg, tag, tall, tx, UP } from './m5kit.js';
 
 const H = 3600e3, SL = 5.5 * H;
 const p1 = v => { const s = v.toFixed(1); return s === '-0.0' ? '0.0%' : `${v > 0 && s !== '0.0' ? '+' : ''}${s}%`; };
@@ -66,11 +66,11 @@ const big = v => (v >= 1e12 ? `${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `${(v / 1
 // what price and open interest did over the last 24 h
 export const crowdText = (price, oi) => (Math.abs(oi) < 0.01 || Math.abs(price) < 0.005 ? 'ලොකු වෙනසක් නැහැ' : oi > 0 ? (price > 0 ? 'අලුත් trades එනවා, මිල උඩට' : 'අලුත් trades එනවා, මිල පහළට') : price > 0 ? 'SHORT වහනවා, මිල උඩට' : 'LONG වහනවා, මිල පහළට');
 export function fundingPage(W, { pair, k, f }) {
-  const c = candleChart(W, 210, k), base = pair.replace(/USDT$/, ''), n = k.length;
-  if (!f) return { chart: block(svg(W, 210, c.g, `${base} 4H candles`), i => ohlc(k[i]), n), after: card('Futures data නැහැ', 'gray', base, [['හේතුව', 'මේ coin එකේ futures data අපේ sources වල නැහැ']]) };
+  const Hc = tall(210), c = candleChart(W, Hc, k), base = pair.replace(/USDT$/, ''), n = k.length;
+  if (!f) return { chart: block(svg(W, Hc, c.g, `${base} 4H candles`), i => ohlc(k[i]), n), after: card('Futures data නැහැ', 'gray', base, [['හේතුව', 'මේ coin එකේ futures data අපේ sources වල නැහැ']]) };
   const slot = t => Math.floor((t - k[0].t) / (4 * H)), put = (rows, sum) => { const v = Array(n).fill(null); for (const [t, x] of rows || []) { const i = slot(t); if (i >= 0 && i < n) v[i] = sum && v[i] != null ? x + v[i] : x; } return v; };
   const fr = put(f.fund), oi = put(f.oi), ls = put(f.ls), have = a => a.filter(v => v != null);
-  let html = svg(W, 210, c.g, `${base} 4H candles`);
+  let html = svg(W, Hc, c.g, `${base} 4H candles`);
   if (have(fr).length > 2) {
     const top = Math.max(0.005, ...have(fr).map(Math.abs)), Y = v => 38 - v / top * 30;
     html += sub('Funding (%, පැය 8කට)') + svg(W, 76, [top, 0, -top].map(v => ln(PADL, Y(v), W - AX, Y(v), LINE, 1, v ? '4 4' : '') + tx(W - AX + 6, Y(v) + 4, v ? v.toFixed(3) : '0')).join('') + fr.map((v, i) => (v == null ? '' : `<rect x="${(c.X(i) - c.st * 0.6).toFixed(1)}" y="${Math.min(38, Y(v)).toFixed(1)}" width="${(c.st * 1.2).toFixed(1)}" height="${Math.max(1, Math.abs(Y(v) - 38)).toFixed(1)}" rx="1.5" style="fill:${v >= 0 ? UP : DN}"/>`)).join(''), 'Funding rate');
@@ -115,19 +115,19 @@ export function divergences(k, W = 5) {
 const TEXT = { 1: ['▲ Bullish', 'green', 'මිල පහළට ↘', 'RSI උඩට ↗'], '-1': ['▼ Bearish', 'red', 'මිල උඩට ↗', 'RSI පහළට ↘'] };
 export function divergencePage(W, { k, tf }) {
   const last = divergences(k).at(-1), end = k.length, age = last ? end - 1 - last.seen : 0, q = last && age <= 60 ? last : null;
-  const from = Math.max(0, q ? Math.min(end - 64, q.a - 6) : end - 70), c0 = k.slice(from), r = rsiOf(k).slice(from), lows = Math.min(...c0.map(x => x.l)), highs = Math.max(...c0.map(x => x.h)), room = (highs - lows) * 0.12, c = candleChart(W, 260, c0, q ? [q.d > 0 ? lows - room : highs + room] : []), R = lineChart(W, 120, r, 15, 85, '#8b5cf6', [[70, 70], [50, 50], [30, 30]]);
+  const from = Math.max(0, q ? Math.min(end - 64, q.a - 6) : end - 70), c0 = k.slice(from), r = rsiOf(k).slice(from), lows = Math.min(...c0.map(x => x.l)), highs = Math.max(...c0.map(x => x.h)), room = (highs - lows) * 0.12, Hc = tall(260), c = candleChart(W, Hc, c0, q ? [q.d > 0 ? lows - room : highs + room] : []), R = lineChart(W, 120, r, 15, 85, '#8b5cf6', [[70, 70], [50, 50], [30, 30]]);
   let g = c.g, g2 = R.g, rows, title = 'Divergence එකක් නැහැ', tone = 'gray', state = 'දැන් නැහැ';
   if (q) {
     const a = q.a - from, b = q.b - from, pv = i => (q.d > 0 ? c0[i].l : c0[i].h), t = TEXT[q.d], col = q.d > 0 ? UP : DN, off = q.d > 0 ? 20 : -20, x = (c.X(a) + c.X(b)) / 2;
     const seg = (Y, p, v) => `${ln(c.X(a), Y(p), c.X(b), Y(v), col, 2.6)}${[[a, p], [b, v]].map(([i, z]) => `<circle cx="${c.X(i).toFixed(1)}" cy="${Y(z).toFixed(1)}" r="4.5" style="fill:${col};stroke:var(--card);stroke-width:1.5"/>`).join('')}`;
     const put = (Y, p, v, h) => Math.max(12, Math.min(h, (q.d > 0 ? Math.max(Y(p), Y(v)) : Math.min(Y(p), Y(v))) + off));
-    g += seg(c.Y, pv(a), pv(b)) + tag(W, x, put(c.Y, pv(a), pv(b), 228), t[2], q.d > 0 ? SOLID.dn : SOLID.up);
+    g += seg(c.Y, pv(a), pv(b)) + tag(W, x, put(c.Y, pv(a), pv(b), Hc - 32), t[2], q.d > 0 ? SOLID.dn : SOLID.up);
     g2 += seg(R.Y, r[a], r[b]) + tag(W, x, put(R.Y, r[a], r[b], 108), t[3], q.d > 0 ? SOLID.up : SOLID.dn);
     title = 'Detect වුණා'; tone = age > 20 ? 'gray' : t[1]; state = t[0] + (age > 20 ? ' · පරණයි' : '');
     rows = [['මිල', `${formatPrice(pv(a))} → ${formatPrice(pv(b))}`], ['RSI', `${r[a].toFixed(0)} → ${r[b].toFixed(0)}`], ['Confirm වුණේ', `${day(k[q.seen].t)} · candles ${age}කට කලින්`]];
   } else rows = [['බැලුවේ', `${tf} candles ${end}ක්`], ['RSI දැන්', r.at(-1).toFixed(0)]];
   return {
-    chart: block(svg(W, 260, g, 'Candles සහ divergence ඉර') + sub('RSI 14') + svg(W, 120, g2, 'RSI සහ divergence ඉර'), i => ohlc(c0[i], ` · RSI <b>${r[i].toFixed(0)}</b>`), c0.length),
+    chart: block(svg(W, Hc, g, 'Candles සහ divergence ඉර') + sub('RSI 14') + svg(W, 120, g2, 'RSI සහ divergence ඉර'), i => ohlc(c0[i], ` · RSI <b>${r[i].toFixed(0)}</b>`), c0.length),
     after: card(title, tone, state, rows) + '<div data-m5-scan></div>' + note('4H, coins 20, අවුරුදු 4ක්. Divergence විතරක් බලලා ගත්ත trades 1,382න් win 48.4%, එකකට −0.06R (පාඩුයි). ඒ නිසා Entry එකක් නෙවෙයි.')
   };
 }

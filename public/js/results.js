@@ -1,4 +1,5 @@
 // Results page: the 4H rule replayed on the last ~4 months of live candles for the twenty tested coins. Same code as the card and Telegram.
+import { fullOnly } from './fullscreen.js';
 import { escapeHtml, coinLogoHtml, formatPrice } from './coins.js';
 import { history } from './of-trade.js';
 import { ADDED, COINS, TESTED, testOf, STRONG_TEST } from './tested.js';
@@ -90,6 +91,7 @@ export function renderResultsPage(head) {
 // touch or mouse on the chart: the day and both totals at that moment
 export function bindResults(root) {
   const box = root.querySelector('[data-rs-plot]'); if (!box) return;
+  fullOnly(box, undefined, '4H signals වල ප්‍රතිඵල');
   const tip = box.querySelector('.rs-tip'), cross = box.querySelector('.rs-cross'), to = Date.now(), g = [true, false].map(s => tally(book.rows.filter(x => !!x.strong === s)).done);
   const move = e => {
     const q = box.getBoundingClientRect(), px = Math.min(W - R, Math.max(L, (e.clientX - q.left) / q.width * W)), t = book.from + (px - L) / (W - L - R) * (to - book.from);

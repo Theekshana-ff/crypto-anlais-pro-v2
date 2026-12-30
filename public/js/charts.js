@@ -1,3 +1,4 @@
+import { fullHeight } from './fullscreen.js';
 import { drawLook, endsFor, roomFor } from './ideaview.js';
 import { axisPrice, formatPrice } from './coins.js';
 import { CLOUD_AHEAD } from './indicators.js';
@@ -6,7 +7,7 @@ import { emaSeries, pctMove, fmtPctSigned } from './mtfview.js';
 function setupCanvas(canvas, heightPx = 220) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = canvas.parentElement.getBoundingClientRect();
-  const w = Math.max(280, Math.floor(rect.width));
+  const w = Math.max(280, Math.floor(rect.width)); heightPx = fullHeight(canvas, heightPx);
   canvas.style.width = `${w}px`;
   canvas.style.height = `${heightPx}px`;
   canvas.width = Math.floor(w * dpr);
@@ -573,7 +574,7 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
 
   const pad = { top: 10, right: 56, bottom: 12, left: 8 };
   const plotW = w - pad.left - pad.right;
-  const topH = 110;
+  const topH = h > 250 ? Math.round(h * 0.62) : 110;      // full screen: the candles get most of it
   const gap = 16;
   const botTop = pad.top + topH + gap;
   const botH = h - botTop - pad.bottom;
@@ -641,7 +642,7 @@ export function renderMACDChart(canvas, candles, data, layers, view) {
 
   const pad = { top: 10, right: 16, bottom: 12, left: 8 };
   const plotW = w - pad.left - pad.right;
-  const topH = 108;
+  const topH = h > 245 ? Math.round(h * 0.62) : 108;
   const botTop = pad.top + topH + 18;
   const botH = h - botTop - pad.bottom;
 

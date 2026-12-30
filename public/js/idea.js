@@ -1,7 +1,7 @@
 // Chart Idea: one chart that tells the whole story. Trend -> the prices that matter -> where price may go next -> the price that proves it wrong.
 // readChart() is pure and sees closed candles only. What the reading was worth on old data is in README, v2.85.0.
 import { formatPrice } from './coins.js';
-import { AM, AX, axisPrice, BL, block, candleChart, card, clock, DIM, DN, key, ln, ohlc, PADL, SOLID, svg, tag, tx, UP, VIO, wide } from './m5kit.js';
+import { AM, AX, axisPrice, BL, block, candleChart, card, clock, DIM, DN, key, ln, ohlc, PADL, SOLID, svg, tag, tall, tx, UP, VIO, wide } from './m5kit.js';
 import { fvgs, orderBlocks, structure } from './smctd.js';
 
 export const BIGGER = { '1m': '15m', '5m': '1H', '15m': '4H', '30m': '4H', '1H': '4H', '4H': '1D', '12H': '1W', '1D': '1W' };
@@ -120,7 +120,7 @@ export function ideaPage(W, { k: all, tf, big, bigTf }, pick) {
   const step = STEPS.some(x => x[0] === pick.step) ? pick.step : 'all', on = n => step === 'all' || step === String(n);
   const bigMs = big?.length > 1 ? big[1].t - big[0].t : 0, r = readChart(k.slice(-300), big?.filter(x => x.t + bigMs <= Math.min(end, k.at(-1).t + (k.at(-1).t - k.at(-2).t))), bigTf);
   if (!r) return { chart: { html: '<section class="chart-card"><p class="tp-foot m5-wait">මේ coin එකේ candles මදි. ලොකු timeframe එකක් අඩු කරලා බලන්න.</p></section>' }, after: '' };
-  const show = Math.min(k.length, W < 520 ? 54 : 100), off = k.length - show, c0 = k.slice(off), next = back ? all.slice(all.length - back).slice(0, F) : [], m = r.main, H = W < 520 ? 400 : 460;
+  const show = Math.min(k.length, W < 520 ? 54 : 100), off = k.length - show, c0 = k.slice(off), next = back ? all.slice(all.length - back).slice(0, F) : [], m = r.main, H = tall(W < 520 ? 400 : 460);
   const c = candleChart(W, H, c0, [...roads(r).ends, ...next.flatMap(x => [x.h, x.l])], F, true), X = i => c.X(i - off), last = k.length - 1, right = W - AX;
   const labels = [], price = (p, col, ink) => labels.push({ p, col, ink, y: c.Y(p) });
   let under = '', over = '';

@@ -213,7 +213,7 @@ async function analyse(root,quiet,fresh){const id=++S.run,box=root.querySelector
  const cvs=box.querySelectorAll('canvas');const views=tfs.map(t=>S.views[sym+t]||=({n:80,off:0}));
  const rl=(X,i)=>i===0?'htf':i===as.length-1?'ltf':X&&X.role&&X.role.mtf===i?'mtf':'mid';
  const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?(S.td.on?planOf(T,'SMC '):S.mn.on?planOf(MN,'MSNR '):S.fb.on?planOf(FB,'Fib '):planFor(sc)):null,S.live[tfs[i]]?.close??px,(S.clean&&(S.td.on||S.mn.on||S.fb.on)?{ma:lay(tfs[i]).ma}:lay(tfs[i])),S.live[tfs[i]],S.td.on&&T?{T,role:rl(T,i),two:as.length===2}:null,S.mn.on&&MN?{M:MN,role:rl(MN,i)}:null,S.fb.on&&FB?{F:FB,role:rl(FB,i)}:null,ideas[i]())};
- const ideas=as.map((a,i)=>ideaFor(cvs[i],()=>({pair:sym,tf:tfs[i],k:a.c}),()=>paint(i)));
+ const ideas=as.map((a,i)=>ideaFor(cvs[i],()=>({pair:sym,tf:tfs[i],k:a.c}),()=>paint(i),{n:i}));
   liveStart(root,sym,tfs,paint);data.forEach((c,i)=>{if(c.forming&&(!S.live[tfs[i]]||S.live[tfs[i]].time<c.forming.time))S.live[tfs[i]]=c.forming});
  ['bal','pct'].forEach(k=>{const el=box.querySelector('#rk-'+k);el.oninput=()=>{RK()[k]=el.value;save('mp_risk',RK());box.querySelector('#rk-out').innerHTML=riskHTML(sc,main)}});
  as.forEach((_,i)=>paint(i));tickUI(root);S.last=Date.now();

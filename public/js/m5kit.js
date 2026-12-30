@@ -9,6 +9,11 @@ const clock = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 
 const pct = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
 const own = k => k.map(x => ({ t: x.time ?? x.t, o: x.open ?? x.o, h: x.high ?? x.h, l: x.low ?? x.l, c: x.close ?? x.c }));
 
+// full screen: how much taller the candle chart may be (0 on the page itself)
+let more = 0, room = 0;      // room: the whole height there is, so a chart is only made smaller when it could not be seen at once
+const setMore = (v, all = 0) => { more = v; room = all; };
+const tall = h => (more < 0 ? Math.max(170, h + more, Math.min(h, room)) : h + more);
+
 // ---- small SVG kit ----
 const svg = (w, h, g, label, cross = true) => `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${label}">${g}${cross ? `<line class="m5-x" y1="0" y2="${h}" x1="-9" x2="-9"/>` : ''}</svg>`;
 const ln = (x1, y1, x2, y2, c, w = 1, dash = '') => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" style="stroke:${c};stroke-width:${w}"${dash && ` stroke-dasharray="${dash}"`}/>`;
@@ -61,4 +66,4 @@ const note = s => `<section class="card m5-note"><p><b>පරණ test:</b> ${s}<
 const chip = (coin, tone, s) => `<button type="button" class="m5-chip ${tone}" data-m5-coin="${coin}USDT">${s}</button>`;
 const ohlc = (x, tail = '') => `<span>${clock(x.t)}</span><span>O <b>${formatPrice(x.o)}</b> H <b>${formatPrice(x.h)}</b> L <b>${formatPrice(x.l)}</b> C <b>${formatPrice(x.c)}</b>${tail}</span>`;
 
-export { setAhead, axisPrice, UP, SOLID, AX, day, clock, pct, own, svg, ln, tx, line, wide, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, LINE, VIO, PADL };
+export { setMore, tall, setAhead, axisPrice, UP, SOLID, AX, day, clock, pct, own, svg, ln, tx, line, wide, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, LINE, VIO, PADL };

@@ -36,4 +36,29 @@
 .lv-list ul { list-style: none; margin: 8px 0 0; padding: 0; } .lv-list li { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 13px; } .lv-list li span { flex: 1; } .lv-list li b { text-align: right; } .lv-list li i { flex: none; width: 10px; height: 10px; border-radius: 3px; } .lv-list .no { color: var(--text-muted); }
 .lv-zone { position: relative; } .lv-zone > button { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; border: 0; background: none; color: var(--text-sec); font-size: 15px; cursor: pointer; }
 .rp-card { margin-top: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); } .rp-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; } .rp-top span { color: var(--text-muted); } .rp-chart .chart-card { margin: 0; padding: 0; border: 0; box-shadow: none; background: none; } .rp-chart svg { display: block; } .rp-bar { justify-content: center; margin-top: 8px; } .rp-say { margin: 10px 0 0; font-size: 14px; line-height: 1.6; min-height: 68px; }
-.ca-fs > .id-host { display: none; }
+
+/* Full screen: the bars, the chart between them, and the rows of the Order Flow chart */
+.id-row .cf-btn { min-width: 38px; padding: 4px 9px; font-size: 16px; line-height: 1; }
+body.cf-on { overflow: hidden; } .cf-on .bottom-nav { display: none; }
+body.cf-on { --cf-top: calc(56px + env(safe-area-inset-top, 0px)); --cf-foot: calc(56px + env(safe-area-inset-bottom, 0px)); } body.cf-bare { --cf-foot: env(safe-area-inset-bottom, 0px); }
+.cf-full, #mp canvas.cf-full { position: fixed; z-index: 990; top: var(--cf-top); bottom: var(--cf-foot); left: 0; right: 0; width: 100%; max-width: none; height: calc(100dvh - var(--cf-top) - var(--cf-foot)); margin: 0; padding: 0; background: var(--page); border-radius: 0; overflow: hidden; }
+[data-m5-chart].cf-full { align-content: start; overflow-y: auto; padding: 6px 0; } [data-m5-chart].cf-full .chart-card { margin: 0; padding: 0 8px; border: 0; box-shadow: none; background: none; border-radius: 0; } [data-m5-chart].cf-full .m5-tip, [data-m5-chart].cf-full .m5-sub { padding: 0; }
+.rs-plot.cf-full { width: min(100vw, (100dvh - var(--cf-top) - 16px) * 1.888); height: auto; bottom: auto; right: auto; left: 50%; transform: translateX(-50%); }
+.cf-top, .cf-foot { position: fixed; left: 0; right: 0; z-index: 995; display: flex; align-items: center; gap: 6px; box-sizing: border-box; background: var(--page); color: var(--text); }
+.cf-top { top: 0; height: var(--cf-top); padding: env(safe-area-inset-top, 0px) 10px 0; border-bottom: 1px solid var(--border); } .cf-top b { flex: 1; min-width: 0; margin-left: 4px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cf-foot { bottom: 0; height: var(--cf-foot); padding: 0 10px env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--border); justify-content: center; }
+.cf-back, .ofx-tools button.cf-back { flex: none; min-height: 38px; padding: 8px 14px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; font: 700 14px Inter, sans-serif; cursor: pointer; }
+.cf-move { flex: none; width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font: 600 15px Inter, sans-serif; cursor: pointer; }
+/* a tapped zone tells its story over the chart; everything else of that row waits on the page */
+.cf-host .lv-zone, .ofx-chart.full ~ .id-host .lv-zone, .ca-fs > .id-host .lv-zone { position: fixed; z-index: 1001; left: 8px; right: 8px; bottom: 64px; max-width: 560px; max-height: 45dvh; margin: 0 auto; overflow-y: auto; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.ca-shell:not(.ca-fs) #ca-btn-back, .ca-fs #ca-live-pill { display: none; } .ca-fs > .id-host { margin: 0; } .ca-fs > .id-host > * { display: none; } .ca-fs > .id-host > :has(.lv-zone) { display: block; }
+.of-strip, .ofx-chart:not(.full) .cf-back { display: none; }
+.ofx-chart.full .ofx-tools { flex-wrap: nowrap; overflow-x: auto; flex: none; } .ofx-chart.full .ofx-tools [data-act=ind], .ofx-chart.full .ofx-tools [data-act=full]:not(.cf-back) { display: none; }
+.ofx-chart.full .cf-back { position: sticky; left: 0; z-index: 2; box-shadow: 0 0 0 8px var(--page); }
+.ofx-chart.full .of-strip { display: flex; order: 9; flex: none; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); } .of-strip::-webkit-scrollbar { display: none; }
+.of-strip button { flex: none; min-height: 38px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 99px; background: var(--card); color: var(--text-sec); font: 600 12.5px Inter, 'Noto Sans Sinhala', sans-serif; cursor: pointer; } .of-strip button[aria-pressed=true] { background: #2563eb; border-color: #2563eb; color: #fff; }
+.of-strip [data-act=ind] { position: sticky; left: 0; background: #f5b642; border-color: #f5b642; color: #111; box-shadow: 0 0 0 8px var(--page); }
+.ofx-chart.full .ofx-menu:not([hidden]) { order: 8; position: static; flex: none; width: 100%; height: 40%; max-height: none; box-sizing: border-box; border-radius: 16px 16px 0 0; } .ofx-chart.full .ofx-menu .ofx-acts { display: none; }
+body.cf-on::after { content: ''; position: fixed; inset: 0; z-index: 985; background: var(--page); }
+[data-m5-chart].cf-full > .card { display: none; }      /* only the chart; the words under it wait on the page */
+.ofx-chart.full:has(> .ofx-menu:not([hidden])) ~ .id-host .lv-zone { display: none; }

@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.86.0
+# CryptoAnlais Pro v2.87.0
+
+## v2.87.0
+
+- ⛶ **Full screen on every chart**, with a clear **← Back** button. The phone's own Back and Esc close it too, and the page is where it was. It stays open when new prices come in.
+- In full screen the 💡 🎯 🎓 buttons stay under the chart, the zoom and pan buttons of the page are on top, and a tapped zone tells its story over the chart. RSI, MACD and the pages with a second panel give the extra room to the candles.
+- **Order Flow: indicators without leaving full screen.** A row under the chart turns them on and off; ☰ opens the whole list in the lower part of the screen while the chart stays in sight.
+- Fixed: on phones the full screen button of Order Flow had been hidden since v2.85.0.
+- The 💡 button is now called "Idea" so that all four buttons fit in one line on a phone.
 
 ## v2.86.0
 

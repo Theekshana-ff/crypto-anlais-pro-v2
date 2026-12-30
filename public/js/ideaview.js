@@ -2,6 +2,7 @@
 import { axisPrice } from './coins.js';
 import { arrow, BIGGER, readChart, roads, words } from './idea.js';
 import { closedBy, extra, rowFor, sized } from './chartdata.js';
+import { fullButton, fullFor } from './fullscreen.js';
 import { canvasLevels, extrasFor, learnButtons, onSwitch, svgLevels } from './levelsview.js';
 
 export { extra };
@@ -26,15 +27,16 @@ export function readingFor(pair, tf, k, ready, mul = 1) {
 
 // ---- the button and the short story, right after the chart ----
 
-export const ideaButton = () => `<button type="button" class="id-btn" data-idea aria-pressed="${on}">💡 Chart Idea <b>${on ? 'ON' : 'OFF'}</b></button>`;
+export const ideaButton = () => `<button type="button" class="id-btn" data-idea aria-pressed="${on}">💡 Idea <b>${on ? 'ON' : 'OFF'}</b></button>`;
 const story = (r, tf) => { if (!r) return '<p class="id-wait">Live candles ආවම අදහස මෙතන පේනවා.</p>'; const w = words(r, tf); return `<div class="id-short"><span class="badge badge-${w.state[0]}">${w.state[1]}</span><p><b>ඊළඟට:</b> ${w.then}</p><p><b>${r.main ? 'වැරදි වෙන්නේ' : 'එතකල්'}:</b> ${w.wrong}</p><small>ඉඩක් විතරයි, සහතිකයක් නෙවෙයි. Entry එක 4H card එකෙන්.</small></div>`; };
 const views = new Set();
 // get: () => ({ pair, tf, k }) with closed candles. redraw: paints the chart again. idea: false on the page that is the idea itself. inside: under the chart but in the same box.
 // Returns now(): what to draw on the chart ({ t, idea, lv, hits }), or null when everything is off
-export function ideaFor(after, get, redraw, { button = true, idea = true, inside = false, tapOk } = {}) {
+export function ideaFor(after, get, redraw, { button = true, idea = true, inside = false, n = 0, tapOk } = {}) {
   const host = document.createElement('div'); host.className = 'id-host'; if (inside) after?.append(host); else after?.after(host);
   let shown = null;
-  if (button) { const row = document.createElement('div'); row.className = 'id-row'; row.innerHTML = (idea ? ideaButton() : '') + learnButtons(); host.append(row); }      // stays the same elements, so the keyboard focus is not lost
+  const buttons = () => (idea ? ideaButton() : '') + learnButtons();
+  if (button) { const row = document.createElement('div'); row.className = 'id-row'; row.innerHTML = buttons() + fullButton(); host.append(row); }      // stays the same elements, so the keyboard focus is not lost
   const more = extrasFor(host, after, () => redraw(), tapOk), text = document.createElement('div'); more.top.after(text);
   const now = () => {
     const g = get(), ready = () => host.isConnected && redraw(), reading = () => readingFor(g.pair, g.tf, g.k, ready, g.mul), r = idea && on && g ? reading() : null;
@@ -44,6 +46,7 @@ export function ideaFor(after, get, redraw, { button = true, idea = true, inside
     return more.last = r || lv ? { t: (r || lv).t, idea: r, lv, hits: [] } : null;
   };
   host.hidden = !button;
+  if (button) fullFor({ host, box: after, redraw: () => redraw(), get, buttons, n });
   for (const v of views) if (!v.host.isConnected) views.delete(v);
   views.add({ host, redraw });
   return now;

@@ -1,5 +1,6 @@
 // 11 Market Theory & Forecast Pages: Analysis Engine, Chart Renderer & Page UI
 // Pure closed-candle analysis, zero external dependencies, matches CryptoAnlais Pro design.
+import { fullHeight } from './fullscreen.js';
 import { formatPrice, formatPct, escapeHtml } from './coins.js';
 import { drawLook, endsFor, roomFor } from './ideaview.js';
 import { analyzeSMC, analyzeVolumeProfile, findPivots } from './indicators.js';
@@ -658,7 +659,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null, idea = n
   const rect = canvas.parentElement.getBoundingClientRect();
   const w = Math.max(280, Math.floor(rect.width));
   const isOrderFlow = analysis.overlay?.kind === 'orderflow';
-  const h = isOrderFlow ? 340 : 295;
+  const h = fullHeight(canvas, isOrderFlow ? 340 : 295);
   canvas.style.width = `${w}px`;
   canvas.style.height = `${h}px`;
   canvas.width = Math.floor(w * dpr);

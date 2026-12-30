@@ -1,5 +1,6 @@
 // TradingView-style Manual Chart Analysis Engine (CryptoAnlais Pro)
 // Full live candlestick chart + right price axis + countdown timer + bottom time axis + 97 working drawing tools.
+import { onBack } from './fullscreen.js';
 import { AHEAD, drawLook, endsFor, ideaFor, ideaOn } from './ideaview.js';
 import { headerButtons } from './levelsview.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
@@ -195,7 +196,7 @@ function toolIconSvg(id) {
 const LEFT_BAR_TOOLS = ['cursor', 'trendline', 'hline', 'fib_retest', 'fib_retracement', 'long_pos', 'rectangle', 'brush', 'text', 'more'];
 
 // Full screen is kept at module level so it survives a timeframe / coin re-render
-let caFs = false;
+let caFs = false, fsDone = null, fsSet = null;      // fsSet: the full screen switch of the page that is open now
 export function isChartAnalysisFullscreen() { return caFs; }
 
 const HDR_ICONS = {
@@ -218,6 +219,7 @@ export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
       </div>
 
       <div class="ca-header">
+          <button type="button" class="cf-back" id="ca-btn-back">← Back</button>
           <div class="ca-live-pill ${isLive ? '' : 'offline'}" id="ca-live-pill">
             <span class="ca-live-dot"></span>
             <span id="ca-live-text">${isLive ? 'Live' : 'Offline'}</span>
@@ -360,7 +362,7 @@ function runCleanup() {
 export function destroyChartAnalysis() {
   runCleanup();
   if (caFs) {
-    caFs = false;
+    caFs = false; fsDone?.(); fsDone = null;
     document.body.classList.remove('ca-fs-lock');
     if (document.fullscreenElement) { try { document.exitFullscreen().catch(() => {}); } catch (_) {} }
   }
@@ -2082,6 +2084,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
   document.getElementById('ca-btn-chartset')?.addEventListener('click', openChartSettingsSheet);
   document.getElementById('ca-btn-export')?.addEventListener('click', openExportSheet);
   document.getElementById('ca-btn-fs')?.addEventListener('click', () => setFullscreen(!caFs));
+  document.getElementById('ca-btn-back')?.addEventListener('click', () => setFullscreen(false));
   document.getElementById('ca-sel-set')?.addEventListener('click', openStyleSheet);
   jumpBtn?.addEventListener('click', () => {
     st.viewEnd = candles.length + (ideaOn() ? AHEAD : 10);
@@ -2151,6 +2154,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
     if (b) { b.classList.toggle('active', caFs); b.title = caFs ? 'Exit full screen (F / Esc)' : 'Full screen (F)'; }
   };
   const setFullscreen = (on) => {
+    if (!!on !== caFs) { if (on) fsDone = onBack(() => { fsDone = null; if (caFs) fsSet?.(false); }); else { fsDone?.(); fsDone = null; } }
     caFs = !!on;
     document.getElementById('ca-shell')?.classList.toggle('ca-fs', caFs);
     document.body.classList.toggle('ca-fs-lock', caFs);
@@ -2169,6 +2173,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
     syncFsBtn();
     requestAnimationFrame(() => { render(); setTimeout(render, 150); });
   };
+  fsSet = setFullscreen;
   const onFsChange = () => {
     if (!document.fullscreenElement) {
       const was = nativeFs;

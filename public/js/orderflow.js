@@ -7,6 +7,7 @@ import { loadMarket, MARKET_TEST, strengthAt } from './methods5.js';
 import { binanceName, loadTaker, stepsAt, STEPS_TEST } from './of-setup.js';
 import { ideaButton, ideaFor } from './ideaview.js';
 import { learnButtons } from './levelsview.js';
+import { onBack } from './fullscreen.js';
 import { createChart, dp, rowOf, short } from './of-chart.js';
 import { mountPro, proShell, notify } from './of-pro.js';
 import { mergeZones, packZones } from './of-store.js';
@@ -25,6 +26,10 @@ const GROUPS = Object.entries(BASE).map(([g, keys]) => [g, [...keys, ...EXTRA.fi
 let session = null, full = false, alertAt = null, alertPair = '';
 
 const ACTS = '<button data-act="out" aria-label="Zoom out">−</button><button data-act="in" aria-label="Zoom in">+</button><button data-act="live">⏩ Live</button><button data-act="alert">🔔 Alert</button><button data-act="shot">📷 Save</button>';
+// full screen: a row of indicators under the chart, the ones that are on come first
+const FIRST = ['vwap', 'profile', 'bubbles', 'dom', 'plan', 'sr', 'structure', 'zones', 'signals', 'labels', 'imb', 'pd'];
+const stripHtml = () => [...new Set([...FIRST, ...GROUPS.flatMap(g => g[1])])].sort((a, b) => on[b] - on[a]).map(k => `<button type="button" data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button>`).join('');
+let fullDone = null, fullSet = null;
 const countOn = () => { const el = document.getElementById('of-on'); if (el) el.textContent = Object.values(on).filter(Boolean).length; };
 
 export function renderOrderFlowShell({ coin, ofTf }) {
@@ -32,7 +37,7 @@ export function renderOrderFlowShell({ coin, ofTf }) {
   ${coinBarHtml(coin, 'id="of-price"', '…')}
   <div class="tf-row"><div class="tf-pills of-tf-pills">${OF_TFS.map(t => `<button class="tf-btn ${t === ofTf ? 'active' : ''}" data-of-tf="${t}">${t}</button>`).join('')}</div></div>
   <div class="ofx">
-    <div class="ofx-chart ${full ? 'full' : ''}"><div class="ofx-tools"><button data-act="ind" aria-expanded="false">Indicators · <span id="of-on"></span></button>${ideaButton()}${learnButtons()}<button data-act="full" aria-label="Full screen">⛶</button>${ACTS}</div><div class="ofx-menu" id="of-menu" hidden><div class="ofx-acts">${ACTS}</div><input id="of-search" placeholder="🔍 Search"><div>${['Scalp', 'Intraday', 'Clean'].map(p => `<button data-preset="${p}">⭐ ${p}</button>`).join('')}<button data-tool="mine">My set</button><button data-tool="keep">💾 Save set</button><button data-tool="off">All off</button></div><div><button data-tool="anchor">⚓ Anchor</button><button data-tool="land">⟳ Landscape</button><button data-tool="test">🧪 Test</button><span>Confluence <b id="of-conf">—</b></span></div><p id="of-out2"></p>${GROUPS.map(([g, keys]) => `<p>${g}</p><div>${keys.map(k => `<span class="ofx-item"><button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button><button data-help="${k}">ⓘ</button><button data-bell="${k}">🔔</button></span>`).join('')}</div>`).join('')}<p>Settings</p><div>${[['big', 'Big trade $ (0=auto)'], ['ratio', 'Imbalance x'], ['z', 'Spike σ'], ['size', 'Filter $'], ['pane', 'Panel උස']].map(([k, v]) => `<label>${v} <input type="number" data-cfg="${k}"></label>`).join('')}</div></div><div class="ofx-tip" id="of-tip" hidden></div><div class="ofx-status" id="of-status">Bybit වෙත සම්බන්ධ වෙමින්…</div><canvas id="of-cv"></canvas><canvas id="of-panes"></canvas><div class="ofx-rp" id="of-rp" hidden><button data-rp="pause">⏸</button><button data-rp="step">⏭</button><button data-rp="speed">1×</button></div></div>
+    <div class="ofx-chart ${full ? 'full' : ''}"><div class="ofx-tools"><button data-act="full" class="cf-back">← Back</button><button data-act="ind" aria-expanded="false">Indicators · <span id="of-on"></span></button>${ideaButton()}${learnButtons()}<button data-act="full" aria-label="Full screen">⛶</button>${ACTS}</div><div class="ofx-menu" id="of-menu" hidden><div class="ofx-acts">${ACTS}</div><input id="of-search" placeholder="🔍 Search"><div>${['Scalp', 'Intraday', 'Clean'].map(p => `<button data-preset="${p}">⭐ ${p}</button>`).join('')}<button data-tool="mine">My set</button><button data-tool="keep">💾 Save set</button><button data-tool="off">All off</button></div><div><button data-tool="anchor">⚓ Anchor</button><button data-tool="land">⟳ Landscape</button><button data-tool="test">🧪 Test</button><span>Confluence <b id="of-conf">—</b></span></div><p id="of-out2"></p>${GROUPS.map(([g, keys]) => `<p>${g}</p><div>${keys.map(k => `<span class="ofx-item"><button data-layer="${k}" aria-pressed="${on[k]}">${LAYERS[k]}</button><button data-help="${k}">ⓘ</button><button data-bell="${k}">🔔</button></span>`).join('')}</div>`).join('')}<p>Settings</p><div>${[['big', 'Big trade $ (0=auto)'], ['ratio', 'Imbalance x'], ['z', 'Spike σ'], ['size', 'Filter $'], ['pane', 'Panel උස']].map(([k, v]) => `<label>${v} <input type="number" data-cfg="${k}"></label>`).join('')}</div></div><div class="ofx-tip" id="of-tip" hidden></div><div class="ofx-status" id="of-status">Bybit වෙත සම්බන්ධ වෙමින්…</div><canvas id="of-cv"></canvas><canvas id="of-panes"></canvas><div class="of-strip"><button data-act="ind" aria-expanded="false">☰ සියල්ල</button>${stripHtml()}</div><div class="ofx-rp" id="of-rp" hidden><button data-rp="pause">⏸</button><button data-rp="step">⏭</button><button data-rp="speed">1×</button></div></div>
     <div id="of-trade"></div>
     <div class="ofx-stats" id="of-stats"></div>
     <div class="acc-group">${acc('of-info', 'විශ්ලේෂණ වාර්තාව', 'Score · Tape · Order book', '<div id="of-info"></div>')}
@@ -42,7 +47,7 @@ export function renderOrderFlowShell({ coin, ofTf }) {
 }
 
 export function destroyOrderFlow(leaving = false) {
-  if (leaving) full = false;
+  if (leaving) { full = false; fullDone?.(); fullDone = null; }
   if (!session) return;
   session.dead = true;
   session.timers.forEach(t => { clearInterval(t); clearTimeout(t); });
@@ -73,19 +78,24 @@ export function mountOrderFlow({ pair, tf }) {
     if (arming && price) { arming = false; S.alert = alertAt = price; return tip('🔔 Alert: ' + price.toFixed(dp(price)) + '<br>page එක open තියෙනකම් විතරයි'); }
     tip(hit?.html);
   };
-  const menu = open => { $('of-menu').hidden = !open; document.querySelector('[data-act="ind"]').setAttribute('aria-expanded', open); };
+  const menu = open => { $('of-menu').hidden = !open; document.querySelectorAll('[data-act="ind"]').forEach(b => b.setAttribute('aria-expanded', open)); if (full) setTimeout(chart.draw, 50); };
   $('of-cv').addEventListener('pointerdown', () => menu(false));
   const acts = {
     ind: () => menu($('of-menu').hidden),
-    full: () => { full = !full; menu(false); if (!full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); document.querySelector('.ofx-chart').classList.toggle('full', full); document.body.classList.toggle('of-full', full); setTimeout(chart.draw, 50); },
+    full: () => {
+      full = !full; if (full) fullDone = onBack(() => { fullDone = null; if (full) fullSet?.(); }); else { fullDone?.(); fullDone = null; }
+      menu(false); if (!full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); document.querySelector('.ofx-chart').classList.toggle('full', full); document.body.classList.toggle('of-full', full); setTimeout(chart.draw, 50);
+    },
     in: () => chart.zoom(0.8), out: () => chart.zoom(1.25), live: () => { tip(); chart.live(); },
     alert: () => { menu(false); arming = true; tip('Alert එක ඕන price එක chart එකේ tap කරන්න'); },
     shot: () => { const a = document.createElement('a'); a.href = $('of-cv').toDataURL(); a.download = `${pair}-${tf}.png`; a.click(); },
   };
+  fullSet = acts.full;
+  const onKey = e => { if (e.key === 'Escape' && full) acts.full(); }; document.addEventListener('keydown', onKey);
   document.querySelectorAll('[data-act]').forEach(b => b.onclick = acts[b.dataset.act]);
   countOn();
   const onResize = () => setTimeout(chart.draw, 120);
-  window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize); S.cleanup = () => { window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); document.body.classList.remove('of-full'); };
+  window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize); S.cleanup = () => { window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); document.body.classList.remove('of-full'); document.removeEventListener('keydown', onKey); };
 
   document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { on[b.dataset.layer] = !on[b.dataset.layer]; document.querySelectorAll(`[data-layer="${b.dataset.layer}"]`).forEach(x => x.setAttribute('aria-pressed', on[b.dataset.layer])); try { localStorage.setItem('of_layers_v3', JSON.stringify(on)); } catch (_) {} countOn(); chart.draw(); });
 
