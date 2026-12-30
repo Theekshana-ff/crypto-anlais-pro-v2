@@ -153,7 +153,7 @@ body { font-family: 'Inter', 'Noto Sans Sinhala', -apple-system, BlinkMacSystemF
 .mtf-val { font-size: 12.5px; font-weight: 800; margin-top: 2px; }
 .pd-bar-wrap { position: relative; height: 18px; border-radius: 8px; overflow: visible; display: flex; margin: 14px 0 8px; }
 .pd-seg-disc { flex: 1; background: #dcfce7; border-radius: 8px 0 0 8px; position: relative; }
-.pd-seg-ote { position: absolute; left: 22%; width: 34%; top: 0; bottom: 0; background: #4ade80; }
+.pd-seg-ote { position: absolute; left: 42%; width: 34%; top: 0; bottom: 0; background: #4ade80; }
 .pd-seg-prem { flex: 1; background: #fee2e2; border-radius: 0 8px 8px 0; }
 .pd-eq-line { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: #374151; }
 .pd-marker { position: absolute; top: -10px; transform: translateX(-50%); width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #2563eb; }
@@ -228,6 +228,10 @@ body.dark { --bg: #0f172a; --card: #1e293b; --card-soft: #172033; --border: #334
 body.dark .pattern-svg-box { background: #0f172a; }
 body.dark .home-search-input-box:focus-within { background: #0f172a; }
 body.dark .kv-row-highlight { background: rgba(245, 158, 11, 0.2); }
+/* white words on the light blue of the dark theme cannot be read */
+body.dark :is(.alert-btn, .mtf-tf-chip.active, .mtf-analyze-btn, .mtf-open-tf, .st-num, .drawer-link.active .drawer-link-num, #mp button.mp-main) { background: #2563eb; border-color: #2563eb; }
+body.dark :is(.st-vote-bull, .st-vote-bear) { color: #111827; }
+body:not(.dark) .search-item-src { color: #6d28d9; }
 /* dark theme: the dark inks written inline on level names are unreadable there */
 body.dark #app [style*="color:#a16207"], body.dark #app [style*="color:#92400e"] { color: #fbbf24 !important; }
 body.dark #app [style*="color:#6d28d9"] { color: #a78bfa !important; }
@@ -458,9 +462,9 @@ body.dark .star-btn.starred {
 
 .toast-container {
   position: fixed;
-  top: 14px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
   right: 14px;
-  z-index: 200;
+  z-index: 1100;   /* above every full screen chart (up to 1001) */
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -3,7 +3,7 @@
 .ofx-status{color:#9aa7bd;font-size:11px;padding:8px 10px}
 #of-cv{display:block;width:100%;height:min(68vh,560px);min-height:380px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .ofx-chips{display:flex;flex-wrap:wrap;gap:6px}
-.ofx-chips button{border:1px solid #8884;background:none;color:inherit;opacity:.5;border-radius:99px;padding:5px 10px;font:600 12px inherit}
+.ofx-chips button{border:1px solid #8884;background:none;color:inherit;opacity:.5;border-radius:99px;padding:5px 10px;font-weight: 600; font-size: 12px; font-family: inherit}
 .ofx-chips button[aria-pressed=true]{opacity:1;border-color:#2563eb}
 .ofx section{border-top:3px solid #2563eb;padding:10px 4px;font-size:13px;line-height:1.7}
 .ofx h3{font-size:15px;margin:0 0 6px}
@@ -12,7 +12,7 @@
 .ofx .imb{outline:1px solid currentColor;font-weight:700}
 .ofx-bar{height:10px;background:#e0305a;border-radius:9px;overflow:hidden}.ofx-bar i{display:block;height:100%;background:#0f9f7c}
 .ofx-tools{display:flex;flex-wrap:wrap;gap:5px;padding:0 8px 6px}
-.ofx-tools button{background:#1a2540;color:#fff;border:1px solid #33446b;border-radius:8px;padding:7px 10px;font:600 12px inherit}
+.ofx-tools button{background:#1a2540;color:#fff;border:1px solid #33446b;border-radius:8px;padding:7px 10px;font-weight: 600; font-size: 12px; font-family: inherit}
 .ofx-chart{position:relative}.ofx-chart.full{position:fixed;inset:0;z-index:999;border-radius:0}
 .ofx-chart.full{display:flex;flex-direction:column;height:100dvh}
 .ofx-chart.full #of-cv{flex:1;height:0;min-height:0}
@@ -26,7 +26,7 @@ body.of-full{overflow:hidden}
 .ofx-tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .ofx-tools button{flex:none}
 .ofx input,.ofx select{background:transparent;color:inherit;border:1px solid #8886;border-radius:10px;padding:8px 10px;font:inherit}
-.ofx section button,.ofx #of-watch button{background:#2563eb14;color:inherit;border:1px solid #2563eb66;border-radius:10px;padding:8px 12px;font:600 13px inherit}
+.ofx section button,.ofx #of-watch button{background:#2563eb14;color:inherit;border:1px solid #2563eb66;border-radius:10px;padding:8px 12px;font-weight: 600; font-size: 13px; font-family: inherit}
 .ofx section{border-top:1px solid #8883;padding:14px 4px}
 .ofx #of-watch p{display:flex;align-items:center;gap:10px;margin:6px 0}
 .ofx #of-watch p button:last-child{margin-left:auto}
@@ -38,7 +38,7 @@ body.of-full{overflow:hidden}
 .ofx-menu[hidden]{display:none}
 .ofx-menu p{margin:8px 0 5px;font-size:11px;color:#9aa7bd}
 .ofx-menu div{display:flex;flex-wrap:wrap;gap:6px}
-.ofx-menu button{background:none;color:#9aa7bd;border:1px solid #33446b;border-radius:99px;padding:8px 11px;font:600 12px inherit}
+.ofx-menu button{background:none;color:#9aa7bd;border:1px solid #33446b;border-radius:99px;padding:8px 11px;font-weight: 600; font-size: 12px; font-family: inherit}
 .ofx-menu button[aria-pressed=true]{background:#2563eb;border-color:#2563eb;color:#fff}
 
 .ofx-tools [data-act=ind]{display:none}.ofx-chart.full [data-act=ind]{display:inline-block}

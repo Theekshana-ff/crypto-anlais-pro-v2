@@ -325,6 +325,12 @@ function calcBB(candles, period = 20, mult = 2) {
   return { upper, mid, lower };
 }
 
+export function rotatedCorners([a, b, c]) {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  const w = (c.x - b.x) * nx + (c.y - b.y) * ny;
+  return [a, b, { x: b.x + nx * w, y: b.y + ny * w }, { x: a.x + nx * w, y: a.y + ny * w }];
+}
+
 function calcVWAPFrom(candles, startIdx = 0) {
   const out = new Array(candles.length).fill(null);
   let cumPV = 0, cumV = 0;
@@ -1051,7 +1057,12 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
         ? `${bars} bars`
         : `${dp >= 0 ? '+' : '-'}${formatPrice(Math.abs(dp))} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${bars} bars`;
       drawLabelPill(ctx, rx + rw / 2, ry - 12, label, boxCol, '#ffffff', 'center');
-    } else if (t === 'rectangle' || t === 'rotated_rect') {
+    } else if (t === 'rotated_rect') {      // first two points = one side, third = how far the other side lies
+      const q = rotatedCorners([p0, p1, p2]);
+      ctx.fillStyle = col + '26';
+      ctx.beginPath(); q.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    } else if (t === 'rectangle') {
       const rx = Math.min(p0.x, p1.x), ry = Math.min(p0.y, p1.y);
       const rw = Math.abs(p1.x - p0.x), rh = Math.abs(p1.y - p0.y);
       ctx.fillStyle = col + '26'; ctx.fillRect(rx, ry, rw, rh);
@@ -1073,7 +1084,12 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       ctx.fillStyle = col + '22';
       ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.closePath();
       ctx.fill(); ctx.stroke();
-    } else if (t === 'curve' || t === 'double_curve') {
+    } else if (t === 'double_curve') {      // two bows, first to second and second to third point
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y);
+      ctx.quadraticCurveTo((p0.x + p1.x) / 2, Math.min(p0.y, p1.y) - 45, p1.x, p1.y);
+      ctx.quadraticCurveTo((p1.x + p2.x) / 2, Math.max(p1.y, p2.y) + 45, p2.x, p2.y);
+      ctx.stroke();
+    } else if (t === 'curve') {
       ctx.beginPath(); ctx.moveTo(p0.x, p0.y);
       const cx = (p0.x + p1.x) / 2, cy = Math.min(p0.y, p1.y) - 45;
       ctx.quadraticCurveTo(cx, cy, p1.x, p1.y);
@@ -1173,6 +1189,10 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
           }
         }
         if (distToSeg(x, y, pts[0].x, pts[0].y, pts[1].x, pts[1].y) <= 9) return { drawing: d, handleIdx: -1 };
+      } else if (d.type === 'rotated_rect' && pts.length >= 3) {
+        const q = rotatedCorners(pts);
+        const side = q.map((p, k) => { const n = q[(k + 1) % 4]; return (n.x - p.x) * (y - p.y) - (n.y - p.y) * (x - p.x); });
+        if (side.every(v => v >= 0) || side.every(v => v <= 0) || q.some((p, k) => distToSeg(x, y, p.x, p.y, q[(k + 1) % 4].x, q[(k + 1) % 4].y) <= 9)) return { drawing: d, handleIdx: -1 };
       } else if (pts.length >= 2) {
         for (let k = 0; k < pts.length - 1; k++) {
           if (distToSeg(x, y, pts[k].x, pts[k].y, pts[k + 1].x, pts[k + 1].y) <= 9) return { drawing: d, handleIdx: -1 };
@@ -1739,7 +1759,9 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
     const lp = getLocalPos(ev);
     if (lp.x > PAD.left + plotW) { st.yZoom = 1; st.yPan = 0; render(); return; }   // double tap price axis = reset scale
     if (st.draft && TOOL_MAP.get(st.tool)?.mode === 'poly' && st.draft.pts.length >= 3) {
-      st.draft.pts.pop();
+      const pts = st.draft.pts; pts.pop();
+      const [a, b] = pts.slice(-2);      // the second click of the double click put the same point there again
+      if (pts.length > 2 && Math.hypot(xOfBar(a.barIdx) - xOfBar(b.barIdx), yOfPrice(a.price) - yOfPrice(b.price)) < 8) pts.pop();
       finishDrawing(st.draft);
     }
   };
@@ -1791,7 +1813,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       { id: 'ema50', label: 'EMA 50 (Blue)' },
       { id: 'ema200', label: 'EMA 200 (Purple)' },
       { id: 'bb', label: 'Bollinger Bands (20, 2)' },
-      { id: 'vwap', label: 'Session VWAP (Pink)' }
+      { id: 'vwap', label: 'VWAP, last 120 candles (Pink)' }
     ];
     sheetBody.innerHTML = `<div class="ca-list">${list.map(x => `
       <div class="ca-list-row">

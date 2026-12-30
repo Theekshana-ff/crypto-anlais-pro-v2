@@ -58,4 +58,16 @@ const H4 = 144e5, now = Math.floor(Date.now() / H4) * H4 - H4;
   const say = p => renderZonesPage({ coin, tf: '1H', data: data(p), layers: {}, isLive: true });
   assert.match(say(110), /Supply\) ඇතුළේ/); assert.match(say(90), /Demand\) ඇතුළේ/); assert.match(say(100), /කලාප දෙක අතරයි/);
 }
+// v2.87.2: styles the browser throws away, layers, the OTE stripe, drawings with three points
+{
+  const { readdirSync } = await import('node:fs'), css = Object.fromEntries(readdirSync(new URL('../public/css/', import.meta.url)).map(f => [f, src('../css/' + f)]));
+  for (const [f, s] of Object.entries(css)) assert.doesNotMatch(s, /font:[^;}]*\dpx[^;}]*\binherit\b/, `${f}: "inherit" inside the font shorthand makes the whole line invalid`);
+  const all = Object.values(css).join('\n'), top = +css['styles.css'].match(/\.toast-container \{[^}]*z-index: (\d+)/)[1];
+  for (const [rule, z] of all.matchAll(/[^{}]*\{[^}]*z-index: ?(\d+)[^}]*\}/g)) if (!/fp-full|toast-container/.test(rule)) assert(top > +z, rule.slice(0, 80));
+  const [, l, w] = css['styles.css'].match(/pd-seg-ote \{[^}]*left: (\d+)%; width: (\d+)%/);      // inside the half called discount
+  assert.equal(l / 2, 21); assert.equal((+l + +w) / 2, 38);
+  const { rotatedCorners } = await import(J + 'chart-analysis.js');
+  assert.deepEqual(rotatedCorners([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 13, y: 5 }]).map(p => [p.x, p.y]), [[0, 0], [10, 0], [10, 5], [0, 5]]);
+  const q = rotatedCorners([{ x: 0, y: 0 }, { x: 3, y: 4 }, { x: 3, y: 4 }]); q.forEach(p => assert(Number.isFinite(p.x + p.y)));
+}
 console.log('line read ok');

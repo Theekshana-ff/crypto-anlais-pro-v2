@@ -5,7 +5,7 @@
 .ln-bar { height: 8px; border-radius: 8px; background: var(--panel); overflow: hidden; } .ln-bar i { display: block; height: 100%; border-radius: 8px; background: var(--green); }
 .ln .ln-btn { min-height: 46px; padding: 10px 16px; border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-weight: 700; }
 .ln-list { padding-block: 4px; } .ln-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: 15px; } .ln-list button:last-child { border-bottom: 0; }
-.ln-list i { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); color: var(--text-sec); font: 700 13px/1 inherit; font-style: normal; } .ln-list i.ok { background: #15803d; color: #fff; }
+.ln-list i { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); color: var(--text-sec); font-weight: 700; font-size: 13px; line-height: 1; font-family: inherit; font-style: normal; } .ln-list i.ok { background: #15803d; color: #fff; }
 .ln-no { display: flex; justify-content: space-between; align-items: center; color: var(--text-muted); font-size: 13px; } .ln-no button { border: 0; background: none; color: var(--blue); padding: 8px 8px 8px 0; min-height: 40px; font-weight: 600; }
 .ln-les h2 { font-size: 20px; line-height: 1.35; } .ln-quiz h3 { font-size: 16px; line-height: 1.5; }
 .ln-pic { background: var(--panel); border-radius: 12px; padding: 10px; } .ln-pic svg { display: block; width: 100%; max-width: 480px; height: auto; margin: 0 auto; font-family: inherit; }

@@ -1,4 +1,14 @@
-# CryptoAnlais Pro v2.87.1
+# CryptoAnlais Pro v2.87.2
+
+## v2.87.2
+
+Faults found in the files that were left (styles, hours, helpers of the MTF page, shared page parts) and in the drawing tools. No new features; the 4H rule and the Telegram signals are the same.
+
+- **Price alerts and messages were hidden behind a full screen chart.** They are now on top of it.
+- **SMC, Premium / discount bar**: the green OTE stripe was drawn at 11-28% of the range; the prices written under it were right (21-38%). The stripe now matches them.
+- **Buttons of Order Flow, Macro, Options, Quants, Home tabs and the copy button** had lost their font, size or weight because of an invalid style line. They now look as designed.
+- **Dark mode**: white words on light blue buttons ("Set Alert" and others) are readable. Light mode: the "Perp / Bybit" mark in the coin search is readable.
+- **Chart Analysis**: "Rotated rect" and "Double curve" ignored the third point; a double click at the end of a path left the last point twice; the line called "Session VWAP" is the VWAP of the last 120 candles and is now named so.
 
 ## v2.87.1
 
