@@ -277,6 +277,7 @@ export function formatPrice(val) {
 // The same price for the narrow scale of a chart: 0.0000065545 -> 0.0₅65545 (five zeros after the point)
 export function axisPrice(val) {
   const n = Number(val);
+  if (n >= 1e5) return n.toLocaleString('en-US', { maximumFractionDigits: 0 });      // 123,456.79 is wider than the scale
   if (!(n > 0 && n < 0.001)) return formatPrice(val);
   const [digits, exp] = n.toExponential(4).split('e-');
   return `0.0${[...String(exp - 1)].map((d) => '₀₁₂₃₄₅₆₇₈₉'[d]).join('')}${digits.replace('.', '').replace(/0+$/, '')}`;

@@ -5,7 +5,7 @@ import { fetchCandles } from './api.js';
 import { formatPrice } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { UP, SOLID, AX, day, pct, own, svg, ln, tx, line, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, VIO, PADL, setAhead } from './m5kit.js';
-import { ideaFor, svgIdea } from './ideaview.js';
+import { extra, ideaFor, svgIdea } from './ideaview.js';
 import { divergencePage, divScanHtml, fundingData, fundingPage, heatData, heatPage, timeData, timePage } from './m5more.js';
 import { macroData, macroPage, optionsData, optionsPage, pick, quantData, quantPage } from './deep.js';
 import { BIGGER, ideaPage } from './idea.js';
@@ -136,7 +136,6 @@ export function scanHtml({ m }) {
 
 // ---- mounting ----
 let dayK = null, fngKept = null, timer = null;
-const bigger = new Map();
 const kept = new Map();      // the last data of the pages that load their own: painted at once when the page is rebuilt, so the chart never blinks
 async function fearData() {
   const now = Date.now();
@@ -162,7 +161,7 @@ export function mountM5(root, route, opts) {
   let data = old && Date.now() - old.at < 10 * 60e3 ? old.d : null, drawn = '', view = null, width = 0;
   const alive = () => box.isConnected;
   const paint = () => {
-    if (!alive() || !data) return;
+    if (!alive() || !data || data.wait) return;
     const card0 = box.querySelector('.chart-card'), css = getComputedStyle(card0), W = Math.floor(card0.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
     if (W < 200) return;
     width = box.clientWidth;
@@ -188,13 +187,8 @@ export function mountM5(root, route, opts) {
       if (d) { data = d; if (mine) kept.set(id, { at: Date.now(), d }); paint(); } else fail();
     } catch (_) { fail(); }
   };
-  // the bigger timeframe comes a moment later; the chart is painted without it first
-  const withBigger = d => {
-    const bigTf = BIGGER[tf], id2 = `${pair}|${bigTf}`, was = bigger.get(id2);
-    if (was) { d.big = was.k; d.bigTf = bigTf; }
-    if (!bigTf || (was && Date.now() - was.at < 5 * 60e3)) return;
-    fetchCandles(pair, bigTf, 300).then(r => { if (!r.isLive || r.isStale) return; const k = own(r.candles); bigger.set(id2, { at: Date.now(), k }); d.big = k; d.bigTf = bigTf; paint(); }).catch(() => {});
-  };
+  // the bigger timeframe comes a moment later; the chart waits for it
+  const withBigger = d => { const bigTf = BIGGER[tf]; if (!bigTf) return; const q = extra(pair, bigTf, () => { if (alive() && data) { withBigger(data); paint(); } }); d.big = q.k; d.bigTf = bigTf; d.wait = q.first; };
   const move = e => {
     const sec = e.target.closest('.m5-chart'), s = sec?.querySelector('svg');
     if (!s || !view?.chart.info) return;

@@ -961,7 +961,7 @@ function renderRoute() {
       lsSet('ca_ca_tf', nextTf);
       loadAndRender();
     }));
-    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, source: sourceName(state.dataSource), isLive: state.isLive, showToast, onOpenAnalysis: openSavedAnalysis });
+    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, source: sourceName(state.dataSource), isLive: state.isLive && !state.isStale, showToast, onOpenAnalysis: openSavedAnalysis });
     return;
   }
 
@@ -989,7 +989,7 @@ function renderRoute() {
     try { theoryFc = forecastTheory(state.route, state.tf, candles); } catch (_) { theoryFc = null; }
     appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, theoryFc, tested: METHOD_TEST[state.route], ...meta });
     bindViewEvents();
-    const pair = state.pair, onPair = { pair, tf: state.tf, k: state.isLive ? candles : null };
+    const pair = state.pair, onPair = { pair, tf: state.tf, k: state.isLive && !state.isStale ? candles : null };
     const idea = ideaFor(document.getElementById('main-chart')?.closest('.chart-canvas-wrap'), () => onPair, () => state.redrawTheory?.());
     state.redrawTheory = () => requestAnimationFrame(() => {
       const canvas = document.getElementById('main-chart');
@@ -1245,7 +1245,7 @@ function renderRoute() {
   if (state.route === 'smc') bindRiskCalculator();
 
   const canvas = document.getElementById('main-chart');
-  const onPair = { pair: state.pair, tf: state.tf, k: state.isLive ? candles : null };
+  const onPair = { pair: state.pair, tf: state.tf, k: state.isLive && !state.isStale ? candles : null };
   const idea = ideaFor(canvas?.closest('.chart-canvas-wrap'), () => onPair, () => { if (canvas && drawFn && canvas.isConnected) { setIdea(idea()); drawFn(canvas); } });
   const ohlcEl = document.getElementById('ohlc-bar');
   const visCountMap = { home: state.chartZoom, zones: 34, smc: 34, patterns: 34, ma: 40, ichimoku: 40, rsi: 36, macd: 36, bollinger: 38, vpvr: 34, fibonacci: 34 };

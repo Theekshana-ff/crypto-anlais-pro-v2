@@ -11,23 +11,26 @@ export const ideaOn = () => on;
 // ---- the reading: the same 300 closed candles and the same bigger timeframe on every page ----
 const more = new Map(), read = new Map();
 const plain = x => ({ t: x.time ?? x.t, o: x.open ?? x.o, h: x.high ?? x.h, l: x.low ?? x.l, c: x.close ?? x.c });
-function extra(pair, tf, ready) {      // candles the page itself does not have
+// candles the page itself does not have. Asked again after 5 minutes; after 30 s when the answer failed or is older than need
+export function extra(pair, tf, ready, need = 0) {
   const id = `${pair}|${tf}`, was = more.get(id);
-  if (!was || (!was.busy && Date.now() - was.at > 3e5)) {
+  if (!was || (!was.busy && Date.now() - was.at > (was.k && was.k.at(-1).t >= need ? 3e5 : 3e4))) {
     const now = { k: was?.k || null, at: Date.now(), busy: true, wait: [] }; more.set(id, now);
-    fetchCandles(pair, tf, 300).then(r => { if (r.isLive && !r.isStale) now.k = r.candles.map(plain); }).catch(() => {}).finally(() => { now.busy = false; if (now.k) now.wait.forEach(w => w()); now.wait = []; });
+    fetchCandles(pair, tf, 300).then(r => { if (r.isLive && !r.isStale) now.k = r.candles.map(plain); }).catch(() => {}).finally(() => { now.busy = false; const w = now.wait; now.wait = []; w.forEach(go => go()); });
   }
   const q = more.get(id); if (q.busy && ready) q.wait.push(ready);
-  return q.k;
+  return { k: q.k, first: q.busy && !q.k };
 }
 // mul: the page counts in 1000PEPE, the extra candles in PEPE
 export function readingFor(pair, tf, k, ready, mul = 1) {
   if (!k?.length) return null;
   const end = plain(k.at(-1)).t;
   const sized = a => (mul === 1 || !a ? a : a.map(x => ({ t: x.t, o: x.o * mul, h: x.h * mul, l: x.l * mul, c: x.c * mul })));
-  if (k.length < 150) k = sized(extra(pair, tf, ready))?.filter(x => x.t <= end) || [];
+  if (k.length < 150) k = sized(extra(pair, tf, ready, end).k)?.filter(x => x.t <= end) || [];
   if (k.length < 60 || plain(k.at(-1)).t !== end) return null;
-  const bigTf = BIGGER[tf], b = bigTf ? sized(extra(pair, bigTf, ready)) : null, id = `${pair}|${tf}|${mul}`, sign = `${end}|${plain(k.at(-1)).c}|${k.length}|${b?.at(-1)?.t}`, was = read.get(id);
+  const bigTf = BIGGER[tf], more1 = bigTf ? extra(pair, bigTf, ready) : null;
+  if (more1?.first) return null;      // wait for the bigger timeframe: an idea that changes a second later only confuses
+  const b = sized(more1?.k), id = `${pair}|${tf}|${mul}`, sign = `${end}|${plain(k.at(-1)).c}|${k.length}|${b?.at(-1)?.t}`, was = read.get(id);
   if (was?.sign === sign) return was.r;
   const own = k.slice(-300).map(plain), close = end + own.at(-1).t - own.at(-2).t, ms = b?.length > 1 ? b[1].t - b[0].t : 0, r = readChart(own, b?.filter(x => x.t + ms <= close) || null, bigTf);
   read.set(id, { sign, r });
@@ -37,7 +40,7 @@ export function readingFor(pair, tf, k, ready, mul = 1) {
 // ---- the button and the short story, right after the chart ----
 
 export const ideaButton = () => `<button type="button" class="id-btn" data-idea aria-pressed="${on}">💡 Chart Idea <b>${on ? 'ON' : 'OFF'}</b></button>`;
-const story = (r, tf) => { if (!r) return '<p class="id-wait">Live candles ආවම අදහස මෙතන පෙනෙනවා.</p>'; const w = words(r, tf); return `<div class="id-short"><span class="badge badge-${w.state[0]}">${w.state[1]}</span><p><b>ඊළඟට:</b> ${w.then}</p><p><b>${r.main ? 'වැරදි වෙන්නේ' : 'එතකල්'}:</b> ${w.wrong}</p><small>ඉඩක් විතරයි, සහතිකයක් නෙවෙයි. Entry එක 4H card එකෙන්.</small></div>`; };
+const story = (r, tf) => { if (!r) return '<p class="id-wait">Live candles ආවම අදහස මෙතන පේනවා.</p>'; const w = words(r, tf); return `<div class="id-short"><span class="badge badge-${w.state[0]}">${w.state[1]}</span><p><b>ඊළඟට:</b> ${w.then}</p><p><b>${r.main ? 'වැරදි වෙන්නේ' : 'එතකල්'}:</b> ${w.wrong}</p><small>ඉඩක් විතරයි, සහතිකයක් නෙවෙයි. Entry එක 4H card එකෙන්.</small></div>`; };
 const views = new Set();
 // get: () => ({ pair, tf, k }) with closed candles. redraw: paints the chart again. Returns now(): the reading to draw, or null when off
 export function ideaFor(after, get, redraw, { button = true } = {}) {
@@ -48,8 +51,11 @@ export function ideaFor(after, get, redraw, { button = true } = {}) {
     const g = get(), r = g ? readingFor(g.pair, g.tf, g.k, () => host.isConnected && redraw(), g.mul) : null;
     put(r, g?.tf); return r;
   };
-  const put = (r, tf) => { const html = (button ? ideaButton() : '') + (on ? story(r, tf) : ''); if (html !== shown) { shown = html; host.innerHTML = html; } };
-  put(null); views.add({ host, redraw });
+  if (button) host.innerHTML = ideaButton();      // stays the same element, so the keyboard focus is not lost
+  const text = host.appendChild(document.createElement('div'));
+  const put = (r, tf) => { const html = on ? story(r, tf) : ''; if (html !== shown) { shown = html; text.innerHTML = html; } };
+  put(null); for (const v of views) if (!v.host.isConnected) views.delete(v);
+  views.add({ host, redraw });
   return now;
 }
 if (typeof document !== 'undefined') document.addEventListener?.('click', e => {

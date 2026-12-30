@@ -134,7 +134,7 @@ export function ideaPage(W, { k: all, tf, big, bigTf }, pick) {
   });
   if (on(1)) {
     const S = [...r.st.H.map(s => ({ ...s, d: 1 })), ...r.st.L.map(s => ({ ...s, d: -1 }))].sort((a, b) => a.i - b.i);
-    for (const s of S.filter(q => q.i >= off).slice(step === '1' ? -12 : -5)) { const q = S.filter(z => z.d === s.d && z.i < s.i).at(-1); if (q) over += tx(X(s.i), c.Y(s.p) + (s.d > 0 ? -5 : 13), s.d > 0 ? (s.p > q.p ? 'HH' : 'LH') : (s.p < q.p ? 'LL' : 'HL'), 'middle', s.d > 0 === (s.d > 0 ? s.p > q.p : s.p >= q.p) ? UP : DN, 10.5); }
+    for (const s of S.filter(q => q.i >= off).slice(step === '1' ? -12 : -5)) { const q = S.filter(z => z.d === s.d && z.i < s.i).at(-1); if (q) over += tx(X(s.i), c.Y(s.p) + (s.d > 0 ? -5 : 13), s.d > 0 ? (s.p > q.p ? 'HH' : 'LH') : (s.p < q.p ? 'LL' : 'HL'), 'middle', (s.d > 0 ? s.p > q.p : s.p >= q.p) ? UP : DN, 10.5); }
     for (const e of r.st.ev.filter(q => q.i >= off).slice(step === '1' ? -3 : -1)) { const a = Math.max(PADL, X(Math.max(off, e.from))); over += ln(a, c.Y(e.p), X(e.i), c.Y(e.p), VIO, 1.6, '4 3') + tx((a + X(e.i)) / 2, c.Y(e.p) + (e.d > 0 ? 12 : -4), e.type, 'middle', VIO, 10.5); }
   }
   if (on(3)) {

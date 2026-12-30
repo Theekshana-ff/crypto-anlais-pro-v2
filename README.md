@@ -1,4 +1,12 @@
-# CryptoAnlais Pro v2.85.0
+# CryptoAnlais Pro v2.85.1
+
+## v2.85.1
+
+- Chart Idea: the names of the lows had the wrong colour (HL red, LL green). HH and HL are green now, LH and LL red.
+- An idea waits for the bigger timeframe before it is shown. Before, it could appear and change a second later. When that timeframe does not answer, the idea comes without it and is asked again after 30 seconds instead of 5 minutes.
+- No idea is drawn on old saved candles (stale data), only on live ones.
+- The 💡 button keeps the keyboard focus, and pages that were left no longer stay in memory.
+- Prices of 100,000 and more fit the scale beside the chart (without decimals there; exact everywhere else).
 
 ## v2.85.0: Chart Idea
 

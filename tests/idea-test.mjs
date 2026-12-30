@@ -50,3 +50,17 @@ console.log('idea ok');
   assert.equal(readingFor('BBBUSDT', '1W', walk(30, 1)), null); assert.equal(readingFor('BBBUSDT', '1W', null), null);
 }
 console.log('idea button ok');
+
+// swing names wear the colour of their side: HH and HL green, LH and LL red
+for (let q = 0; q < 20; q++) {
+  const h = ideaPage(360, { k: walk(300, 50, [0.004, -0.004][q % 2]), tf: '4H' }, { step: '1', back: '0' }).chart.html;
+  for (const [, c, s] of h.matchAll(/fill:var\(--(green|red)\)[^>]*>(HH|HL|LH|LL)</g)) assert.equal(c, s === 'HH' || s === 'HL' ? 'green' : 'red', s);
+}
+// the first idea waits for the bigger timeframe, is announced once it is there, and a failed answer does not block it
+{
+  const { extra, readingFor } = await import('../public/js/ideaview.js'), k = walk(300, 9);
+  let told = 0; assert.equal(readingFor('CCCUSDT', '4H', k, () => { told++; }), null); assert.equal(extra('CCCUSDT', '1D').first, true);
+  for (let i = 0; i < 600 && !told; i++) await new Promise(go => setTimeout(go, 50));
+  assert.equal(told, 1); assert(readingFor('CCCUSDT', '4H', k));
+}
+console.log('idea scan ok');
