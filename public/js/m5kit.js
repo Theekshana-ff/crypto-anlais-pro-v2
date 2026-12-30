@@ -43,8 +43,10 @@ function candleChart(W, H, k, extra = [], more = 0, bare = false) {
     const c = x.c >= x.o ? UP : DN, top = Y(Math.max(x.o, x.c));
     g += `${ln(X(i), Y(x.h), X(i), Y(x.l), c)}<rect x="${(X(i) - st * 0.33).toFixed(1)}" y="${top.toFixed(1)}" width="${(st * 0.66).toFixed(1)}" height="${Math.max(1, Math.abs(Y(x.o) - Y(x.c))).toFixed(1)}" style="fill:${c}"/>`;
   });
-  if (idea) g += idea.draw({ X, Y, right: W - AX, bottom: H - 18, last: k.length - 1, kit: { ln, tag, UP, DN, AM, DIM, SOLID, W, PADL, AX, wide } });
-  return { g, X, Y, st, axis };
+  const own = idea || (bare && ahead?.t === k.at(-1).t ? ahead : null);      // the Chart Idea page draws its road itself, the levels come from here
+  const names = [];      // heights where a name stands already
+  if (own) g += own.draw({ names, X, Y, right: W - AX, bottom: H - 18, last: k.length - 1, kit: { ln, tag, UP, DN, AM, DIM, SOLID, W, PADL, AX, wide } });
+  return { g, X, Y, st, axis, names };
 }
 function lineChart(W, H, v, lo, hi, c, marks) {
   const st = (W - AX - PADL) / (v.length + shift), X = i => PADL + st * (i + 0.5), Y = q => 8 + (hi - q) / (hi - lo) * (H - 16);

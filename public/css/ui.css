@@ -126,7 +126,7 @@ body.dark .tf-btn.active { color: #fff; }
   .card, .stat-box { box-shadow: none; }
 
   .ofx-chart:not(.full) { margin: 0 -16px; border: 0; border-radius: 0; }
-  .ofx-chart:not(.full) .ofx-tools > :nth-child(n+3) { display: none; }
+  .ofx-chart:not(.full) .ofx-tools > :nth-child(n+5) { display: none; }
   .ofx-chart:not(.full) .ofx-tools { padding: 0 16px 6px; }
   .ofx-chart:not(.full) .ofx-acts { display: flex !important; margin-top: 6px; }
   .ofx-chart:not(.full) .ofx-menu { top: 44px; right: 16px; }

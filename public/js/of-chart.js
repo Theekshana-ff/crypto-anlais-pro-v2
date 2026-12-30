@@ -1,7 +1,6 @@
 // Canvas chart: drag to scroll, pinch / wheel to zoom
 import { axisPrice } from './coins.js';
-import { AHEAD, drawIdea } from './ideaview.js';
-import { roads } from './idea.js';
+import { drawLook, endsFor, pricesFor, roomFor } from './ideaview.js';
 // decimals of a price as text: every step an exchange quotes
 export const dp = p => p >= 10000 ? 1 : p >= 100 ? 2 : p >= 1 ? 4 : p >= 0.1 ? 5 : p >= 0.01 ? 6 : p >= 0.0001 ? 8 : p >= 1e-6 ? 10 : 12;
 const scale = p => p > 0 && p < 0.001 ? axisPrice(p) : p.toFixed(dp(p));
@@ -78,10 +77,10 @@ export function createChart(cv, S) {
     if (view.off && seenT && newT > seenT) view.off++;
     seenT = newT; S.hits = [];
     const pw = W - 64, ph = Ht - 90, n = Math.round(view.n), end = S.k.length - view.off, start = Math.max(0, end - n);
-    const k = S.k.slice(start, end), idea = S.idea?.() || null, at = idea && !view.off ? S.k.findLastIndex(x => x.t === idea.t) : -1, bw = pw / (n + (at >= 0 ? AHEAD : 0)), a = S.a, on = S.on;
+    const k = S.k.slice(start, end), all = S.idea?.() || null, idea = !view.off ? all : all?.lv ? { ...all, idea: null } : null, at = idea ? S.k.findLastIndex(x => x.t === idea.t) : -1, bw = pw / (n + (at >= 0 ? roomFor(idea) : 0)), a = S.a, on = S.on;
     let min = Math.min(...k.map(x => x.l)), max = Math.max(...k.map(x => x.h));
     if (S.plan && on.plan) { min = Math.min(min, S.plan.sl, S.plan.tp); max = Math.max(max, S.plan.sl, S.plan.tp); }      // keep entry / SL / TP in view
-    if (at >= 0) { min = Math.min(min, ...roads(idea).ends); max = Math.max(max, ...roads(idea).ends); }
+    if (at >= 0) { min = Math.min(min, ...endsFor(idea)); max = Math.max(max, ...endsFor(idea)); }
     const pad = (max - min) * 0.08 || max * 0.001; min -= pad; max += pad;
     { const mid = (min + max) / 2 + view.po * (max - min), half = (max - min) / 2 * view.ps; min = mid - half; max = mid + half; }
     const X = i => (i - start + 0.5) * bw;
@@ -170,7 +169,7 @@ export function createChart(cv, S) {
     S.overlay?.(c, { X, Y, pw, ph, start, end, bw });
     S.overlayAdv?.(c, { X, Y, pw, ph, start, end, bw });
     S.overlayX?.(c, { X, Y, pw, ph, start, end, bw });
-    if (at >= 0) { drawIdea(c, idea, { X: i => X(at + i), Y, right: pw, bottom: ph, top: 16, dark: T === DARK, tags: false }); c.font = '10px Inter, sans-serif'; for (const q of roads(idea).prices) tag(q.p, { up: '#15803d', dn: '#c81e1e', am: '#b07800' }[q.c]); }
+    if (at >= 0) { drawLook(c, idea, { X: i => X(at + i), Y, right: pw, bottom: ph, top: 16, dark: T === DARK, tags: false }); c.font = '10px Inter, sans-serif'; for (const q of pricesFor(idea)) tag(q.p, { up: '#15803d', dn: '#c81e1e', am: '#b07800' }[q.c]); }
     c.restore();
     if (a && S.plan && on.plan) for (const [key, col] of [['entry', '#4d8dff'], ['sl', R], ['tp', G]]) { const p = S.plan[key]; if (Y(p) < 0 || Y(p) > ph) continue; line(0, Y(p), pw, Y(p), col, [8, 4]); tag(p, col, key.toUpperCase()); }
     const last = S.k[S.k.length - 1], col = last.c >= last.o ? G : R;

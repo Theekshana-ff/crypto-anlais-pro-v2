@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.85.1
+# CryptoAnlais Pro v2.86.0
+
+## v2.86.0
+
+Two new buttons beside 💡 on every candle chart. Both are off until they are turned on; with them off every chart is as before.
+
+- 🎯 **Levels**, each part with its own switch: A / B zones (C, one reason only, stays hidden unless its switch is on), zones of two bigger timeframes, Breaker Blocks and Inverse FVGs, and triangles / wedges / flags with the price where they break. A zone outside the picture is named at the edge with its price.
+- 🎓 **Learn**: a replay under the chart that goes candle by candle and says what just formed and why, and a short story of any coloured zone that is tapped.
+- Order Flow and Chart Analysis have the same two buttons in their own tool rows.
+- Measured on 4H candles of 20 coins over 4 years. How often price turned at the zone before it went through, against pure chance: A 40.6 % / 44.9 %, B 39.6 % / 42.4 %, C 27.4 % / 29.1 %, Breaker Block 44.7 % / 45.4 %, Inverse FVG 40.8 % / 40.5 %. Broken patterns: 127 cases, 50.4 % went on, too few to say anything. So these are for reading a chart, not a reason for a trade; the page says so. The tested 4H rule and the Telegram signals did not change.
 
 ## v2.85.1
 

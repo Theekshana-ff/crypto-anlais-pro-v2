@@ -1,7 +1,7 @@
 // TradingView-style Manual Chart Analysis Engine (CryptoAnlais Pro)
 // Full live candlestick chart + right price axis + countdown timer + bottom time axis + 97 working drawing tools.
-import { AHEAD, drawIdea, ideaFor, ideaOn } from './ideaview.js';
-import { roads } from './idea.js';
+import { AHEAD, drawLook, endsFor, ideaFor, ideaOn } from './ideaview.js';
+import { headerButtons } from './levelsview.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { axisPrice, formatPrice, formatPct, escapeHtml } from './coins.js';
 import { TF_MS, connectLiveKlineStream } from './api.js';
@@ -224,6 +224,7 @@ export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
           </div>
         <div class="ca-header-right">
           <button type="button" class="ca-hdr-btn id-hdr" data-idea aria-pressed="${ideaOn()}" title="Chart Idea" aria-label="Chart Idea on or off">💡<b hidden></b></button>
+          ${headerButtons()}
           <button type="button" class="ca-hdr-btn" id="ca-btn-saved" title="Saved analyses (all coins)" aria-label="Saved analyses">${HDR_ICONS.saved}</button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-chartset" title="Chart settings" aria-label="Chart settings">${HDR_ICONS.set}</button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-export" title="Download / share chart image" aria-label="Download or share chart image">${HDR_ICONS.img}</button>
@@ -555,7 +556,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
 
   // the 💡 reading: closed candles only, the running one is left out
   let idea = null;
-  const readIdea = ideaFor(document.querySelector('.ca-shell'), () => ({ pair, tf, k: isLive ? [...warmup, ...candles].filter(c => c.time + stepMs <= Date.now()) : null }), () => { if (ideaOn() && st.viewEnd >= candles.length - 1) st.viewEnd = Math.max(st.viewEnd, candles.length + AHEAD); render(); }, { button: false });
+  const readIdea = ideaFor(document.querySelector('.ca-shell'), () => ({ pair, tf, k: isLive ? [...warmup, ...candles].filter(c => c.time + stepMs <= Date.now()) : null }), () => { if (ideaOn() && st.viewEnd >= candles.length - 1) st.viewEnd = Math.max(st.viewEnd, candles.length + AHEAD); render(); }, { button: false, inside: true, tapOk: () => st.tool === 'cursor' && !st.draft });
   const computePriceRange = () => {
     const i0 = Math.max(0, Math.floor(st.viewEnd - st.viewBars));
     const i1 = Math.min(candles.length - 1, Math.ceil(st.viewEnd));
@@ -571,7 +572,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       lo = last ? last.low * 0.99 : 0;
       hi = last ? last.high * 1.01 : 100;
     }
-    if (idea && candles[i1]?.time >= idea.t) { lo = Math.min(lo, ...roads(idea).ends); hi = Math.max(hi, ...roads(idea).ends); }
+    if (idea && candles[i1]?.time >= idea.t) { lo = Math.min(lo, ...endsFor(idea)); hi = Math.max(hi, ...endsFor(idea)); }
     const mid = (hi + lo) / 2 + st.yPan;
     const half = ((hi - lo) / 2) * 1.14 / Math.max(0.25, st.yZoom);
     priceLo = mid - half;
@@ -1373,7 +1374,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
 
     if (idea) {
       const at = candles.findLastIndex(c => c.time === idea.t);
-      if (at >= 0 && xOfBar(at) < PAD.left + plotW) drawIdea(ctx, idea, { X: i => xOfBar(at + i), Y: yOfPrice, left: PAD.left, right: PAD.left + plotW, top: PAD.top, bottom: PAD.top + plotH, axis: PAD.right, keep: [yOfPrice(last.close), yOfPrice(last.close) + 16], dark: true, nameX: 56 });
+      if (at >= 0 && xOfBar(at) < PAD.left + plotW) drawLook(ctx, idea, { X: i => xOfBar(at + i), Y: yOfPrice, left: PAD.left, right: PAD.left + plotW, top: PAD.top, bottom: PAD.top + plotH, axis: PAD.right, keep: [yOfPrice(last.close), yOfPrice(last.close) + 16], dark: true, nameX: 56 });
     }
 
     // Interactive Crosshair

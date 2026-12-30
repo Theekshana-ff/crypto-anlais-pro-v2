@@ -1,5 +1,4 @@
-import { AHEAD, drawIdea } from './ideaview.js';
-import { roads } from './idea.js';
+import { drawLook, endsFor, roomFor } from './ideaview.js';
 import { axisPrice, formatPrice } from './coins.js';
 import { CLOUD_AHEAD } from './indicators.js';
 import { emaSeries, pctMove, fmtPctSigned } from './mtfview.js';
@@ -69,9 +68,10 @@ function drawPriceTag(ctx, x, y, text, bg = '#2563eb', fg = '#ffffff') {
 let idea = null;
 export const setIdea = r => { idea = r; };
 function look(vis, pan) {
-  const last = idea && !pan ? vis.findLastIndex(c => c.time === idea.t) : -1;
-  if (last < 0) return { n: 0, p: [], draw: () => {} };
-  return { n: AHEAD, p: roads(idea).ends, draw: (ctx, g) => drawIdea(ctx, idea, { ...g, X: i => g.X(last + i), dark: document.body.classList.contains('dark') }) };
+  // levels stay while the chart is moved back; the road needs the newest candle
+  const l = idea && pan && idea.lv ? { ...idea, idea: null } : pan ? null : idea, last = l && vis.length > 1 ? vis.length - 1 + Math.round((l.t - vis.at(-1).time) / (vis[1].time - vis[0].time)) : -1;
+  if (last < 0 || (!pan && last >= vis.length)) return { n: 0, p: [], draw: () => {} };
+  return { n: roomFor(l), p: endsFor(l), draw: (ctx, g) => drawLook(ctx, l, { ...g, X: i => g.X(last + i), dark: document.body.classList.contains('dark') }) };
 }
 
 export function chartWindow(total, defCount, view) {

@@ -125,7 +125,7 @@ export function ideaPage(W, { k: all, tf, big, bigTf }, pick) {
   const labels = [], price = (p, col, ink) => labels.push({ p, col, ink, y: c.Y(p) });
   let under = '', over = '';
   under += `<rect x="${(X(last) + c.st / 2).toFixed(1)}" y="0" width="${(right - X(last) - c.st / 2).toFixed(1)}" height="${H - 18}" style="fill:${BL};opacity:.06"/>` + tx((X(last) + right) / 2, 12, back ? 'ඇත්තටම වුණ දේ' : 'ඊළඟට', 'middle', DIM, 11);
-  const named = [];      // heights that already carry a zone name
+  const named = [...c.names];      // heights that already carry a zone name
   if (on(2)) for (const [l, col, solid] of [[r.up, DN, SOLID.dn], [r.down, UP, SOLID.up]]) l.filter(z => { const y = c.Y((z.lo + z.hi) / 2); return y > 8 && y < H - 26; }).slice(0, step === '2' ? 4 : 2).forEach((z, i) => {
     const from = Math.max(PADL, X(Math.max(off, k.findIndex(x => x.t >= z.t)))), y = c.Y(z.hi), h = Math.max(3, c.Y(z.lo) - y);
     under += `<rect x="${from.toFixed(1)}" y="${y.toFixed(1)}" width="${(right - from).toFixed(1)}" height="${h.toFixed(1)}" style="fill:${col};opacity:${Math.min(0.3, 0.12 + z.n * 0.04).toFixed(2)}"/>`;

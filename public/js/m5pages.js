@@ -5,7 +5,7 @@ import { fetchCandles } from './api.js';
 import { formatPrice } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { UP, SOLID, AX, day, pct, own, svg, ln, tx, line, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, VIO, PADL, setAhead } from './m5kit.js';
-import { extra, ideaFor, svgIdea } from './ideaview.js';
+import { extra, ideaFor, svgLook } from './ideaview.js';
 import { divergencePage, divScanHtml, fundingData, fundingPage, heatData, heatPage, timeData, timePage } from './m5more.js';
 import { macroData, macroPage, optionsData, optionsPage, pick, quantData, quantPage } from './deep.js';
 import { BIGGER, ideaPage } from './idea.js';
@@ -165,7 +165,7 @@ export function mountM5(root, route, opts) {
     const card0 = box.querySelector('.chart-card'), css = getComputedStyle(card0), W = Math.floor(card0.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
     if (W < 200) return;
     width = box.clientWidth;
-    const read = idea?.(); setAhead(read ? svgIdea(read) : null);
+    const read = idea?.(); setAhead(read ? svgLook(read) : null);
     view = { 'chart-idea': (w, d) => ideaPage(w, d, pick), 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage, options: optionsPage, macro: macroPage, quants: quantPage }[route](W, data);
     const main = (view.chart.top || '') + view.chart.html, html = main + view.after;
     if (html === drawn) return;
@@ -177,8 +177,8 @@ export function mountM5(root, route, opts) {
     if (scan) loadMarket().then(m => { const el = after.querySelector('[data-m5-scan]'); if (m && el) el.innerHTML = scan(m); }).catch(() => {});
   };
   // the candle charts here can carry the 💡 reading too
-  const CANDLES = { 'market-strength': d => ({ pair: 'BTCUSDT', tf: '4H', k: d.m.BTC.k.slice(0, d.m.BTC.at.get(d.t) + 1) }), 'fear-greed': d => ({ pair: 'BTCUSDT', tf: '1D', k: d.k }), funding: d => ({ pair, tf: '4H', k: d.k }), supertrend: d => ({ pair, tf, k: d.k }), harmonic: d => ({ pair, tf, k: d.k }), divergence: d => ({ pair, tf, k: d.k }) };
-  const idea = CANDLES[route] ? ideaFor(box, () => data && CANDLES[route](data), () => paint()) : null;
+  const CANDLES = { 'chart-idea': d => ({ pair, tf, k: d.k }), 'market-strength': d => ({ pair: 'BTCUSDT', tf: '4H', k: d.m.BTC.k.slice(0, d.m.BTC.at.get(d.t) + 1) }), 'fear-greed': d => ({ pair: 'BTCUSDT', tf: '1D', k: d.k }), funding: d => ({ pair, tf: '4H', k: d.k }), supertrend: d => ({ pair, tf, k: d.k }), harmonic: d => ({ pair, tf, k: d.k }), divergence: d => ({ pair, tf, k: d.k }) };
+  const idea = CANDLES[route] ? ideaFor(box, () => data && CANDLES[route](data), () => paint(), { idea: route !== 'chart-idea' }) : null;
   const fail = () => { if (alive() && !data) { box.innerHTML = '<section class="chart-card"><p class="tp-foot m5-wait">⚠ Live data ආවේ නැහැ. විනාඩියකින් ආයෙ බලනවා.</p></section>'; } };
   const load = async () => {
     try {
