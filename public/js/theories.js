@@ -1,6 +1,8 @@
 // 11 Market Theory & Forecast Pages: Analysis Engine, Chart Renderer & Page UI
 // Pure closed-candle analysis, zero external dependencies, matches CryptoAnlais Pro design.
 import { formatPrice, formatPct, escapeHtml } from './coins.js';
+import { AHEAD, drawIdea } from './ideaview.js';
+import { roads } from './idea.js';
 import { analyzeSMC, analyzeVolumeProfile, findPivots } from './indicators.js';
 import { acc, coinBarHtml, pageHeaderHtml } from './ui.js';
 
@@ -651,7 +653,7 @@ export function analyzeTheory(methodId, candles, dataQuality = { isLive: true, i
 }
 
 // ---- Chart Renderer for all 11 Theories + Forecast Entry/SL/TP ----
-export function renderTheoryChart(canvas, candles, analysis, fc = null) {
+export function renderTheoryChart(canvas, candles, analysis, fc = null, idea = null) {
   if (!canvas || !candles || !candles.length || !analysis || !analysis.ok) return null;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = canvas.parentElement.getBoundingClientRect();
@@ -676,7 +678,8 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
 
   // Forecast cone lives in empty space right of the newest candle (same idea as the Multi-Timeframe chart).
   const showFc = !!(fc && fc.ok && fc.range2 && Number.isFinite(fc.price) && Number.isFinite(fc.sigmaPct));
-  const futureSlots = showFc ? Math.max(10, Math.round(vis.length * 0.3)) : 0;
+  const ideaAt = idea ? vis.findLastIndex(c => c.time === idea.t) : -1;
+  const futureSlots = Math.max(showFc ? Math.max(10, Math.round(vis.length * 0.3)) : 0, ideaAt >= 0 ? AHEAD : 0);
   const slots = vis.length + futureSlots;
 
   let lo = Math.min(...vis.map(c => c.low));
@@ -688,6 +691,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
     for (const v of [p.sl, p.entry, p.tp1, p.tp2]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }   // (levels farther than 0.6 x the visible range are listed in the corner instead)
   }
   if (showFc) { for (const v of [fc.range2.lo, fc.range2.hi]) if (inRoom(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  if (ideaAt >= 0) { lo = Math.min(lo, ...roads(idea).ends); hi = Math.max(hi, ...roads(idea).ends); }
   lo *= 0.997; hi *= 1.003;
 
   const xFor = (i) => pad.left + ((i + 0.5) / slots) * plotW;
@@ -943,6 +947,7 @@ export function renderTheoryChart(canvas, candles, analysis, fc = null) {
     label(`🔮 ${arrow} Up ${Math.round(fc.upProb * 100)}% · Down ${Math.round(fc.downProb * 100)}%`, right - 4, pad.top + 12, `rgb(${tone})`, 10, 800, 'right');
     label(`next ${fc.horizonLabel}`, right - 4, pad.top + 24, '#64748b', 9, 600, 'right');
   }
+  if (ideaAt >= 0) drawIdea(ctx, idea, { X: i => xFor(ideaAt + i), Y: yFor, left: pad.left, right, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [yFor(vis.at(-1).close)], dark: isDark });
   return { futureSlots };
 }
 

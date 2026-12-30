@@ -1,4 +1,11 @@
-# CryptoAnlais Pro v2.84.1
+# CryptoAnlais Pro v2.85.0
+
+## v2.85.0: Chart Idea
+
+- **Chart Idea** (`#chart-idea`, `idea.js`): one chart with the whole story: trend (HH / HL / LH / LL, BOS, CHoCH), the prices that matter (highs and lows still unbroken, open FVGs, order blocks, the level broken last, also from the bigger timeframe), the road price may take next, and the price that proves the idea wrong. The same in words under the chart. Buttons build it up step by step or show the idea of 20 to 110 candles ago beside what really happened.
+- **💡 button on every candle chart** (`ideaview.js`): home, all method and theory pages, Order Flow, Multi-Timeframe, Chart Analysis, Supertrend, harmonic, divergence, funding, market strength, Fear & Greed. One switch for all, off by default, remembered on the device. Off, the charts are drawn exactly as before.
+- Measured on 20 coins, 4H, 2023-2026 (4,379 ideas with a side that were decided): 61.6% reached the first price before the wrong price. A random walk with the same distances gives 60.5%. So it helps to read the chart and is not an Entry; the tested 4H card, Telegram and the backtests are unchanged.
+- Closed candles only, always the last 300, so every page shows the same idea for a coin and timeframe. No idea is drawn on candles that are not live.
 
 ## v2.84.1
 

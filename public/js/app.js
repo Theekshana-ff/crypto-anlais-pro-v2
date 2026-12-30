@@ -1,6 +1,7 @@
 import { coinLogoHtml, getCoinByPair, searchCoins, formatPrice, formatPct, escapeHtml, coinCatalog, getTopCoins, TOP_MODES } from './coins.js';
 import { within, loadAllTickers, fetchCandles, fetchCryptoNews, connectLivePriceStream, fetchFuturesMetrics, connectKlineStream, sendTelegramAlert, fetchTelegramStatus, TF_MS, sourceName } from './api.js';
 import { CA_TIMEFRAMES, renderChartAnalysisPage, mountChartAnalysis, destroyChartAnalysis } from './chart-analysis.js';
+import { ideaFor } from './ideaview.js';
 import { THEORY_ID_SET, analyzeTheory, renderTheoryChart, renderTheoryPage } from './theories.js';
 import { M5, mountM5, shellHtml } from './m5pages.js';
 import { mountLearn } from './learn.js';
@@ -10,7 +11,7 @@ import {
   CLOUD_AHEAD, analyzeIchimoku, analyzeRSI, analyzeMACD, analyzeBollinger,
   analyzeVolumeProfile, analyzeFibonacci, analyzeConfluence, computeBTCCorrelation
 } from './indicators.js';
-import {
+import { setIdea,
   renderHomeChart, renderZonesChart, renderSMCChart, renderPatternsChart,
   renderMAChart, renderIchimokuChart, renderRSIChart, renderMACDChart,
   renderBollingerChart, renderVPVRChart, renderFibChart, renderMTFChart, MTF_CHART_LAYERS, attachChartInspector, chartWindow
@@ -960,7 +961,7 @@ function renderRoute() {
       lsSet('ca_ca_tf', nextTf);
       loadAndRender();
     }));
-    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, source: sourceName(state.dataSource), showToast, onOpenAnalysis: openSavedAnalysis });
+    mountChartAnalysis({ pair: state.pair, tf: state.caTf, candles: state.candles, warmup: state.warmup, source: sourceName(state.dataSource), isLive: state.isLive, showToast, onOpenAnalysis: openSavedAnalysis });
     return;
   }
 
@@ -988,12 +989,13 @@ function renderRoute() {
     try { theoryFc = forecastTheory(state.route, state.tf, candles); } catch (_) { theoryFc = null; }
     appEl.innerHTML = renderTheoryPage({ coin, tf: state.tf, analysis, theoryFc, tested: METHOD_TEST[state.route], ...meta });
     bindViewEvents();
-    const pair = state.pair;
+    const pair = state.pair, onPair = { pair, tf: state.tf, k: state.isLive ? candles : null };
+    const idea = ideaFor(document.getElementById('main-chart')?.closest('.chart-canvas-wrap'), () => onPair, () => state.redrawTheory?.());
     state.redrawTheory = () => requestAnimationFrame(() => {
       const canvas = document.getElementById('main-chart');
       if (canvas && analysis.ok && pair === state.pair) {
         const s = cachedPlan(pair)?.plan;      // the chart shows the levels of the trade card, not the method's own ones
-        const drawn = renderTheoryChart(canvas, candles, { ...analysis, plan: s ? { signal: s.d > 0 ? 'LONG' : 'SHORT', entry: s.entry, sl: s.sl, tp1: s.tp, tp2: null } : { signal: 'WAIT' } }, theoryFc);
+        const drawn = renderTheoryChart(canvas, candles, { ...analysis, plan: s ? { signal: s.d > 0 ? 'LONG' : 'SHORT', entry: s.entry, sl: s.sl, tp1: s.tp, tp2: null } : { signal: 'WAIT' } }, theoryFc, idea());
         const ohlcEl = document.getElementById('ohlc-bar');
         if (ohlcEl) attachChartInspector(canvas, candles, 80, ohlcEl, 0, drawn && drawn.futureSlots ? drawn.futureSlots : 0);
       }
@@ -1243,10 +1245,13 @@ function renderRoute() {
   if (state.route === 'smc') bindRiskCalculator();
 
   const canvas = document.getElementById('main-chart');
+  const onPair = { pair: state.pair, tf: state.tf, k: state.isLive ? candles : null };
+  const idea = ideaFor(canvas?.closest('.chart-canvas-wrap'), () => onPair, () => { if (canvas && drawFn && canvas.isConnected) { setIdea(idea()); drawFn(canvas); } });
   const ohlcEl = document.getElementById('ohlc-bar');
   const visCountMap = { home: state.chartZoom, zones: 34, smc: 34, patterns: 34, ma: 40, ichimoku: 40, rsi: 36, macd: 36, bollinger: 38, vpvr: 34, fibonacci: 34 };
   if (canvas && drawFn) {
     requestAnimationFrame(() => {
+      setIdea(idea());
       drawFn(canvas);
       const defCount = visCountMap[state.route] || 36;
       if (state.route === 'home') {

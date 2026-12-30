@@ -2,6 +2,8 @@ import { formatPct, formatPrice, getCoinByPair, getTopCoins } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { COST } from './verdict.js';
 import { killZoneList } from './datetime.js';
+import { AHEAD, drawIdea, ideaFor } from './ideaview.js';
+import { roads } from './idea.js';
 import { fetchCandles, connectLiveKlineStream, loadAllTickers, within } from './api.js';
 import { extras, flow, ahead, channel } from './mtfx.js';
 import { buildMTFForecast } from './forecast.js';
@@ -79,15 +81,16 @@ function plan(h,l){const d=h.d,z=l.zone,edge=z&&(d>0?z.hi:z.lo),limit=!!z&&(l.la
  const lv=(d>0?h.H:h.L).map(x=>x.p).filter(p=>(p-e)*d>0).sort((a,b)=>(a-b)*d);
  return{limit,e,sl,tp1:e+d*2*r,tp2:lv.find(p=>(p-e)*d>=2*r),rr:lv.length?Math.abs(lv[0]-e)/r:null}}
 
-export function draw(cv,a,v,p,px,L,fm,td,mn,fb){const W=cv.width=cv.clientWidth*2,H=cv.height=cv.clientHeight*2||520,g=cv.getContext('2d'),n=a.c.length;L=L||DEF;
+export function draw(cv,a,v,p,px,L,fm,td,mn,fb,idea){const W=cv.width=cv.clientWidth*2,H=cv.height=cv.clientHeight*2||520,g=cv.getContext('2d'),n=a.c.length;L=L||DEF;
  const live=fm&&fm.time>a.c[n-1].time?fm:null,all=live?a.c.concat([live]):a.c,N=all.length;
- const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p||fb||mn||td?270:200),slots=v.n+(v.off?0:8);
+ const end=N-v.off,s=Math.max(0,end-v.n),w=all.slice(s,end),pw=W-(p||fb||mn||td?270:200),ia=idea&&!v.off?all.findLastIndex(x=>x.time===idea.t):-1,slots=v.n+(v.off?0:ia>=0?AHEAD+1:8);
  let lo=Math.min(...w.map(x=>x.low)),hi=Math.max(...w.map(x=>x.high));
  const rw=w.slice(-Math.max(20,Math.ceil(w.length/2))),rlo=Math.min(...rw.map(x=>x.low)),rhi=Math.max(...rw.map(x=>x.high));
  if(w.length>=30&&hi-lo>4*(rhi-rlo)){lo=rlo;hi=rhi}
  if(p){const sp=hi-lo||1,top=hi+sp*.5,bot=lo-sp*.5;[p.up,p.down].filter(Boolean).forEach(x=>[x.e,x.sl,x.tp1,x.tp2,x.tp3].filter(Number.isFinite).forEach(q=>{if(q<=top&&q>=bot){lo=Math.min(lo,q);hi=Math.max(hi,q)}}))}
 const FB=fb&&fb.F,fr=fb&&fb.role,fh=FB&&FB.htf;
  if(fh&&fr==='htf'){[fh.leg.lo,fh.leg.hi].forEach(q=>{lo=Math.min(lo,q);hi=Math.max(hi,q)})}
+ if(ia>=0){lo=Math.min(lo,...roads(idea).ends);hi=Math.max(hi,...roads(idea).ends)}
  const pad=(hi-lo)*.06||1;lo-=pad;hi+=pad;const Y=q=>H-(q-lo)/(hi-lo)*H;const X=i=>(i-s+.5)*pw/slots;const LB=[];g.font='20px sans-serif';g.textAlign='left';
  const hl=(q,col,t,dash=[8,6],lw=2,x0=0,off)=>{if(q==null||!isFinite(q))return;if(q<lo||q>hi){const ref=px??a.last;if(off&&t)LB.push({y:q>hi?8:H-8,col,t:(q>hi?'▲ ':'▼ ')+t+' ('+(q>ref?'+':'')+((q-ref)/ref*100).toFixed(1)+'%)'});return}g.strokeStyle=col;g.lineWidth=lw;g.setLineDash(dash);g.beginPath();g.moveTo(x0,Y(q));g.lineTo(pw,Y(q));g.stroke();g.setLineDash([]);if(t)LB.push({y:Y(q),col,t})};
  const box=(x0,q1,q2,col)=>{const x=Math.max(0,x0),y=Math.min(Y(q1),Y(q2));g.fillStyle=col;g.fillRect(x,y,pw-x,Math.abs(Y(q1)-Y(q2)))};
@@ -129,6 +132,7 @@ const FB=fb&&fb.F,fr=fb&&fb.role,fh=FB&&FB.htf;
    if(FB.mtf)[.5,.618,.786].forEach(r=>hl(FB.mtf.levels[r],'#26c6da','MTF '+fp(r,FB.mtf.levels[r]),[2,6],1.2));
    if(!p)hl(FB.entryLevel,'#00c853','★ Fib entry '+f(FB.entryLevel),[],2.5);
    (FB.ltf&&FB.ltf.triggers||[]).forEach(t=>{if(Number.isFinite(t.i)&&t.i>=s&&t.i<end&&Number.isFinite(t.p)&&t.p>=lo&&t.p<=hi){g.fillStyle='#00c853';g.beginPath();g.arc(X(t.i),Y(t.p),7,0,6.2832);g.fill();g.fillText(t.t==='Engulfing'?'Eng':t.t==='Pin bar'?'Pin':'BOS',Math.min(pw-60,X(t.i)+10),Y(t.p)+(FB.d>0?22:-10))}})}}
+ if(ia>=0){drawIdea(g,idea,{X:i=>X(ia+i),Y,right:pw,bottom:H,u:2,dark:document.body.classList.contains('dark'),tags:false});g.font='20px sans-serif';g.textAlign='left';roads(idea).prices.forEach(q=>LB.push({y:Y(q.p),col:{up:'#26a69a',dn:'#ef5350',am:'#d99a00'}[q.c],t:'💡 '+f(q.p)}))}
  if(p)drawPlan(g,p,Y,lo,hi,pw,hl,box);
  const lp=live?live.close:px;if(lp!=null)hl(lp,live&&live.close<live.open?'#ef5350':'#26a69a','Live '+f(lp),[2,4],1.5);
  LB.sort((x,y)=>x.y-y.y);let prev=-1e9;LB.forEach(o=>{o.ly=Math.max(o.y,prev+22);prev=o.ly});let nx=H+16;for(let i=LB.length-1;i>=0;i--){LB[i].ly=Math.min(LB[i].ly,nx-22);nx=LB[i].ly}
@@ -209,7 +213,8 @@ async function analyse(root,quiet,fresh){const id=++S.run,box=root.querySelector
  as.map((a,i)=>{const x=describe(a,i,as.length,tfs[i]);return`${i?'<div class="mp-zoom">↓ zone එක zoom</div>':''}<div class="mp-card"><h3>${tfs[i]} · ${x.role} <small class=\"mp-lv off\" data-t=\"${tfs[i]}\">○ …</small> <small class=\"mp-cd\" data-t=\"${tfs[i]}\"></small></h3>${layerRows(tfs[i],i)}${i===as.length-1?`<div class="mp-row">${[['all','All'],['long','Long'],['short','Short'],['off','Off']].map(b=>`<button data-a="pm" data-m="${b[0]}" data-c="${i}" class="${pm()===b[0]?'on':''}">${b[1]}</button>`).join('')}<button data-a="td" data-c="${i}" id="mp-tdb" class="mp-td ${S.td.on?'on':''}">🎯 SMC Plan ${S.td.on?'On':'Off'}</button><button data-a="mn" data-c="${i}" id="mp-mnb" class="mp-td mp-mn ${S.mn.on?'on':''}">🎯 MSNR Plan ${S.mn.on?'On':'Off'}</button><button data-a="fb" data-c="${i}" id="mp-fbb" class="mp-td mp-fb ${S.fb.on?'on':''}">🎯 Fib Plan ${S.fb.on?'On':'Off'}</button></div>`:''}<canvas></canvas><div class="mp-row">${[['l','◀'],['i','+'],['o','−'],['r','▶'],['x','Reset']].map(b=>`<button data-c="${i}" data-a="${b[0]}">${b[1]}</button>`).join('')}</div>${x.out.map(t=>`<p>${t}</p>`).join('')}</div>`}).join('');
  const cvs=box.querySelectorAll('canvas');const views=tfs.map(t=>S.views[sym+t]||=({n:80,off:0}));
  const rl=(X,i)=>i===0?'htf':i===as.length-1?'ltf':X&&X.role&&X.role.mtf===i?'mtf':'mid';
- const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?(S.td.on?planOf(T,'SMC '):S.mn.on?planOf(MN,'MSNR '):S.fb.on?planOf(FB,'Fib '):planFor(sc)):null,S.live[tfs[i]]?.close??px,(S.clean&&(S.td.on||S.mn.on||S.fb.on)?{ma:lay(tfs[i]).ma}:lay(tfs[i])),S.live[tfs[i]],S.td.on&&T?{T,role:rl(T,i),two:as.length===2}:null,S.mn.on&&MN?{M:MN,role:rl(MN,i)}:null,S.fb.on&&FB?{F:FB,role:rl(FB,i)}:null)};
+ const paint=i=>{if(cvs[i].isConnected)draw(cvs[i],as[i],views[i],i===as.length-1?(S.td.on?planOf(T,'SMC '):S.mn.on?planOf(MN,'MSNR '):S.fb.on?planOf(FB,'Fib '):planFor(sc)):null,S.live[tfs[i]]?.close??px,(S.clean&&(S.td.on||S.mn.on||S.fb.on)?{ma:lay(tfs[i]).ma}:lay(tfs[i])),S.live[tfs[i]],S.td.on&&T?{T,role:rl(T,i),two:as.length===2}:null,S.mn.on&&MN?{M:MN,role:rl(MN,i)}:null,S.fb.on&&FB?{F:FB,role:rl(FB,i)}:null,ideas[i]())};
+ const ideas=as.map((a,i)=>ideaFor(cvs[i],()=>({pair:sym,tf:tfs[i],k:a.c}),()=>paint(i)));
   liveStart(root,sym,tfs,paint);data.forEach((c,i)=>{if(c.forming&&(!S.live[tfs[i]]||S.live[tfs[i]].time<c.forming.time))S.live[tfs[i]]=c.forming});
  ['bal','pct'].forEach(k=>{const el=box.querySelector('#rk-'+k);el.oninput=()=>{RK()[k]=el.value;save('mp_risk',RK());box.querySelector('#rk-out').innerHTML=riskHTML(sc,main)}});
  as.forEach((_,i)=>paint(i));tickUI(root);S.last=Date.now();

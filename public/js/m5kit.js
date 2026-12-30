@@ -26,26 +26,32 @@ const axisPrice = p => {
   const z = p > 0 && p < 0.0001 ? Math.ceil(-Math.log10(p)) - 1 : 0;
   return z ? `0.0${[...String(z)].map(d => '₀₁₂₃₄₅₆₇₈₉'[d]).join('')}${Math.round(p * 10 ** (z + 3))}` : formatPrice(p);
 };
-function candleChart(W, H, k, extra = []) {
+// the 💡 reading for these candles: { t, n, p, draw } (ideaview.js) or null. shift: the empty places it took on the right
+let ahead = null, shift = 0;
+const setAhead = a => { ahead = a; shift = 0; };
+// more: empty places on the right for what may come next; bare: the caller writes the prices itself (from .axis)
+function candleChart(W, H, k, extra = [], more = 0, bare = false) {
+  const idea = !more && ahead && k.at(-1).t === ahead.t ? ahead : null; shift = more; if (idea) { more = shift = idea.n; extra = [...extra, ...idea.p]; }
   const all = [...k.flatMap(x => [x.h, x.l]), ...extra.filter(Number.isFinite)];
   let hi = Math.max(...all), lo = Math.min(...all);
   const room = (hi - lo) * 0.09 || hi * 0.01; hi += room; lo -= room;
-  const st = (W - AX - PADL) / k.length, X = i => PADL + st * (i + 0.5), Y = p => 6 + (hi - p) / (hi - lo) * (H - 26);
+  const st = (W - AX - PADL) / (k.length + more), axis = [], X = i => PADL + st * (i + 0.5), Y = p => 6 + (hi - p) / (hi - lo) * (H - 26);
   let g = '';
-  for (let i = 0; i < 4; i++) { const p = lo + (hi - lo) * (i + 0.5) / 4; g += ln(PADL, Y(p), W - AX, Y(p), LINE) + tx(W - AX + 6, Y(p) + 4, axisPrice(p)); }
+  for (let i = 0; i < 4; i++) { const p = lo + (hi - lo) * (i + 0.5) / 4; axis.push({ p, y: Y(p) }); g += ln(PADL, Y(p), W - AX, Y(p), LINE) + (bare ? '' : tx(W - AX + 6, Y(p) + 4, axisPrice(p))); }
   for (const f of [0.12, 0.5, 0.88]) { const i = Math.floor(f * k.length); g += tx(X(i), H - 3, day(k[i].t), 'middle'); }
   k.forEach((x, i) => {
     const c = x.c >= x.o ? UP : DN, top = Y(Math.max(x.o, x.c));
     g += `${ln(X(i), Y(x.h), X(i), Y(x.l), c)}<rect x="${(X(i) - st * 0.33).toFixed(1)}" y="${top.toFixed(1)}" width="${(st * 0.66).toFixed(1)}" height="${Math.max(1, Math.abs(Y(x.o) - Y(x.c))).toFixed(1)}" style="fill:${c}"/>`;
   });
-  return { g, X, Y, st };
+  if (idea) g += idea.draw({ X, Y, right: W - AX, bottom: H - 18, last: k.length - 1, kit: { ln, tag, UP, DN, AM, DIM, SOLID, W, PADL, AX, wide } });
+  return { g, X, Y, st, axis };
 }
 function lineChart(W, H, v, lo, hi, c, marks) {
-  const st = (W - AX - PADL) / v.length, X = i => PADL + st * (i + 0.5), Y = q => 8 + (hi - q) / (hi - lo) * (H - 16);
+  const st = (W - AX - PADL) / (v.length + shift), X = i => PADL + st * (i + 0.5), Y = q => 8 + (hi - q) / (hi - lo) * (H - 16);
   return { X, Y, g: marks.map(([q, s, mc]) => ln(PADL, Y(q), W - AX, Y(q), mc || LINE, 1, '4 4') + tx(W - AX + 6, Y(q) + 4, s)).join('') + line(v, X, Y, c, 2.4) };
 }
 // one block = one or more charts over the same candles, with a line on top that names the candle under the finger
-const block = (charts, info, n, legend = '') => ({ html: `<section class="chart-card m5-chart"><div class="m5-tip" aria-live="off">${info(n - 1)}</div>${charts}${legend && `<div class="chart-legend">${legend}</div>`}</section>`, info, n });
+const block = (charts, info, n, legend = '') => ({ html: `<section class="chart-card m5-chart"><div class="m5-tip" aria-live="off">${info(n - 1)}</div>${charts}${legend && `<div class="chart-legend">${legend}</div>`}</section>`, info: i => info(Math.min(i, n - 1)), n: n + shift });
 const key = (c, s) => `<span class="legend-item"><span class="legend-line" style="background:${c}"></span> ${s}</span>`;
 const sub = s => `<div class="m5-sub">${s}</div>`;
 const card = (title, tone, state, rows, more = '') => `<section class="card"><div class="card-title-row"><div class="card-title">${title}</div><span class="badge badge-${tone}">${state}</span></div>${rows.map(([a, b]) => `<div class="kv-row"><span>${a}</span><b>${b}</b></div>`).join('')}${more}</section>`;
@@ -53,4 +59,4 @@ const note = s => `<section class="card m5-note"><p><b>පරණ test:</b> ${s}<
 const chip = (coin, tone, s) => `<button type="button" class="m5-chip ${tone}" data-m5-coin="${coin}USDT">${s}</button>`;
 const ohlc = (x, tail = '') => `<span>${clock(x.t)}</span><span>O <b>${formatPrice(x.o)}</b> H <b>${formatPrice(x.h)}</b> L <b>${formatPrice(x.l)}</b> C <b>${formatPrice(x.c)}</b>${tail}</span>`;
 
-export { axisPrice, UP, SOLID, AX, day, clock, pct, own, svg, ln, tx, line, wide, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, LINE, VIO, PADL };
+export { setAhead, axisPrice, UP, SOLID, AX, day, clock, pct, own, svg, ln, tx, line, wide, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, LINE, VIO, PADL };

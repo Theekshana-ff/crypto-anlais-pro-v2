@@ -64,6 +64,7 @@ export const MENU_ITEMS = [
   { id: 'learn', num: '📚', title: 'පාඩම්', short: 'පාඩම් (අලුත් අයට, සරල සිංහලෙන්)', cat: 'Learn' },
   { id: 'mtf', num: '🧭', title: 'Multi-Timeframe Bias', short: 'Multi-Timeframe Bias (custom timeframes)', cat: 'Multi-Timeframe' },
   { id: 'chart-analysis', num: '📈', title: 'Chart Analysis', short: 'TradingView-style Live Chart & Drawing Tools', cat: 'Charting' },
+  { id: 'chart-idea', num: '💡', title: 'Chart Idea', short: 'Chart Idea (මිල යන්න ඉඩ තියෙන පාර)', cat: 'Charting' },
   { id: 'zones', num: '1', title: 'Crypto Zones', short: 'Support & Resistance + Supply/Demand', cat: 'Price Action' },
   { id: 'smc', num: '2', title: 'SMC / ICT', short: 'Smart Money Concepts (OB, FVG, Liquidity)', cat: 'Price Action' },
   { id: 'patterns', num: '3', title: 'Patterns', short: 'Candlestick & Chart Patterns', cat: 'Price Action' },

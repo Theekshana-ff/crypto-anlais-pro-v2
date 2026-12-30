@@ -29,6 +29,7 @@
 }
 
 .ca-live-pill {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -519,6 +520,6 @@ body.ca-fs-lock { overflow: hidden; }
 .ca-header-left { min-width: 0; flex: 0 1 auto; }
 @media (max-width: 460px) {
   .ca-title { font-size: 15px; }
-  .ca-live-pill { padding: 6px; gap: 0; }
+  .ca-live-pill { padding: 6px 8px; gap: 7px; }
   .ca-live-pill #ca-live-text { display: none; }
 }

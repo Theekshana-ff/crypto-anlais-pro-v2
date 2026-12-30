@@ -8,7 +8,7 @@ import { FEE, ML_TEST, moveCheck, movesNow, PAIR, PAIR_TEST, pairAt, pairsNow, s
 import { COINS } from './tested.js';
 
 const DAY = 864e5;
-export const pick = { coin: 'BTC', exp: 'all', view: 'pairs', pair: '' };      // what the reader chose; kept while the site is open
+export const pick = { coin: 'BTC', exp: 'all', view: 'pairs', pair: '', step: 'all', back: '0' };      // what the reader chose; kept while the site is open
 const seg = (k, items) => `<div class="dp-seg" role="group">${items.map(([v, s]) => `<button type="button" data-m5-set="${k}:${v}" aria-pressed="${String(pick[k]) === String(v)}">${s}</button>`).join('')}</div>`;
 const say = (...p) => `<section class="card m5-note">${p.map(x => `<p>${x}</p>`).join('')}</section>`;
 const usd = v => { const a = Math.abs(v), s = v < 0 ? '−' : ''; return a >= 1e9 ? `${s}$${(a / 1e9).toFixed(1)}B` : a >= 1e6 ? `${s}$${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(0)}K` : `${s}$${a.toFixed(0)}`; };

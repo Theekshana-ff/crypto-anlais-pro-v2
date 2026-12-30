@@ -1,3 +1,5 @@
+import { AHEAD, drawIdea } from './ideaview.js';
+import { roads } from './idea.js';
 import { axisPrice, formatPrice } from './coins.js';
 import { CLOUD_AHEAD } from './indicators.js';
 import { emaSeries, pctMove, fmtPctSigned } from './mtfview.js';
@@ -63,6 +65,15 @@ function drawPriceTag(ctx, x, y, text, bg = '#2563eb', fg = '#ffffff') {
   ctx.fillText(text, rx + 5, y + 0.5);
 }
 
+// The 💡 reading (ideaview.js): room on the right and the road, only while the newest candle is on screen
+let idea = null;
+export const setIdea = r => { idea = r; };
+function look(vis, pan) {
+  const last = idea && !pan ? vis.findLastIndex(c => c.time === idea.t) : -1;
+  if (last < 0) return { n: 0, p: [], draw: () => {} };
+  return { n: AHEAD, p: roads(idea).ends, draw: (ctx, g) => drawIdea(ctx, idea, { ...g, X: i => g.X(last + i), dark: document.body.classList.contains('dark') }) };
+}
+
 export function chartWindow(total, defCount, view) {
   const v = view || {};
   const want = Math.round(defCount + (Number(v.delta) || 0));
@@ -98,7 +109,7 @@ export function attachChartInspector(canvas, candles, visCount, ohlcEl, panOffse
   const handlePos = (clientX) => {
     const rect = canvas.getBoundingClientRect();
     const rel = Math.max(0, Math.min(0.999, (clientX - rect.left - 8) / Math.max(rect.width - 72, 100)));
-    const idx = Math.min(vis.length - 1, Math.max(0, Math.floor(rel * (vis.length + futureSlots))));
+    const idx = Math.min(vis.length - 1, Math.max(0, Math.floor(rel * (vis.length + Math.max(futureSlots, look(vis, panOffset).n)))));
     ohlcEl.innerHTML = fmtBar(vis[idx]);
   };
 
@@ -165,19 +176,20 @@ function drawLineSeries(ctx, series, startOffset, xFor, yFor, color, width = 1.8
 export function renderHomeChart(canvas, candles, visCount = 48, panOffset = 0) {
   const { ctx, w, h } = setupCanvas(canvas, 245);
   const vis = getVisibleSlice(candles, visCount, panOffset);
+  const ahead = look(vis, panOffset);
   const pad = { top: 14, right: 64, bottom: 22, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const minP = Math.min(...vis.map(c => c.low));
-  const maxP = Math.max(...vis.map(c => c.high));
+  const minP = Math.min(...vis.map(c => c.low), ...ahead.p);
+  const maxP = Math.max(...vis.map(c => c.high), ...ahead.p);
   const padP = (maxP - minP) * 0.08 || maxP * 0.01;
   const lo = minP - padP, hi = maxP + padP;
   const maxV = Math.max(...vis.map(c => c.volume)) || 1;
 
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / (hi - lo)) * plotH;
-  const cw = Math.max(3, Math.min(10, (plotW / vis.length) * 0.62));
+  const cw = Math.max(3, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.62));
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
@@ -203,21 +215,23 @@ export function renderHomeChart(canvas, candles, visCount = 48, panOffset = 0) {
   const ly = yFor(last.close);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#2563eb', [3, 3], 1);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(last.close), '#2563eb');
+  ahead.draw(ctx, { X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 export function renderZonesChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
   const win = chartWindow(candles.length, 34, view);
   const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const pad = { top: 14, right: 64, bottom: 16, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low), data.demand.low) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high), data.supply.high) * 1.004;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const lo = Math.min(...vis.map(c => c.low), ...ahead.p, data.demand.low) * 0.996;
+  const hi = Math.max(...vis.map(c => c.high), ...ahead.p, data.supply.high) * 1.004;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(4, Math.min(11, (plotW / vis.length) * 0.6));
+  const cw = Math.max(4, Math.min(11, (plotW / (vis.length + ahead.n)) * 0.6));
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
@@ -269,24 +283,26 @@ export function renderZonesChart(canvas, candles, data, layers, view) {
   const ly = yFor(data.price);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#94a3b8', [3, 3], 1);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
+  ahead.draw(ctx, { X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 export function renderSMCChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 230);
   const win = chartWindow(candles.length, 34, view);
   const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const closed = candles.length - (data.live ? 1 : 0), recentLen = Math.min(80, closed);
   const offset = win.start - (closed - recentLen);
   const pad = { top: 14, right: 64, bottom: 20, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const minP = Math.min(...vis.map(c => c.low), data.swingLow), maxP = Math.max(...vis.map(c => c.high), data.swingHigh);
+  const minP = Math.min(...vis.map(c => c.low), ...ahead.p, data.swingLow), maxP = Math.max(...vis.map(c => c.high), ...ahead.p, data.swingHigh);
   const room = (maxP - minP) * 0.09 || maxP * 0.004;
   const lo = minP - room, hi = maxP + room;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(4, Math.min(11, (plotW / vis.length) * 0.6));
+  const cw = Math.max(4, Math.min(11, (plotW / (vis.length + ahead.n)) * 0.6));
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
@@ -359,12 +375,14 @@ export function renderSMCChart(canvas, candles, data, layers, view) {
     if (Math.abs(y - ly) > 14) ctx.fillText(axisPrice(hi - ((hi - lo) / 4) * i), pad.left + plotW + 6, y + 3);
   }
   drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
+  ahead.draw(ctx, { X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 export function renderPatternsChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
   const win = chartWindow(candles.length, 34, view);
   const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const pad = { top: 22, right: 64, bottom: 20, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -373,11 +391,11 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
   const live = cp.status === 'Forming' || cp.status === 'Confirmed';   // no neckline / target for a pattern that is not there
   const top = cp.dir === -1;
   const lvls = live ? [cp.baseLevel, cp.neckline, cp.target] : [];
-  const lo = Math.min(...vis.map(c => c.low), ...lvls) * 0.994;
-  const hi = Math.max(...vis.map(c => c.high), ...lvls) * 1.005;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const lo = Math.min(...vis.map(c => c.low), ...ahead.p, ...lvls) * 0.994;
+  const hi = Math.max(...vis.map(c => c.high), ...ahead.p, ...lvls) * 1.005;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(4, Math.min(11, (plotW / vis.length) * 0.6));
+  const cw = Math.max(4, Math.min(11, (plotW / (vis.length + ahead.n)) * 0.6));
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
@@ -443,6 +461,7 @@ export function renderPatternsChart(canvas, candles, data, layers, view) {
 
   const ly = yFor(data.price);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
+  ahead.draw(ctx, { X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 export function renderMAChart(canvas, candles, data, layers, view) {
@@ -450,20 +469,21 @@ export function renderMAChart(canvas, candles, data, layers, view) {
   const win = chartWindow(candles.length, 40, view);
   const start = win.start;
   const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const pad = { top: 14, right: 64, bottom: 16, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high)];
+  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...ahead.p];
   if (layers.ema20) vals.push(...data.ema20.slice(start, win.end).filter(v => v != null));
   if (layers.ema50) vals.push(...data.ema50.slice(start, win.end).filter(v => v != null));
   if (layers.ema200) vals.push(...data.ema200.slice(start, win.end).filter(v => v != null));
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
 
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(3.5, Math.min(10, (plotW / vis.length) * 0.58));
+  const cw = Math.max(3.5, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
 
   drawGrid(ctx, pad, plotW, plotH, 4);
   drawCandles(ctx, vis, xFor, yFor, cw);
@@ -486,13 +506,15 @@ export function renderMAChart(canvas, candles, data, layers, view) {
   const ly = yFor(data.price);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#94a3b8', [3, 3], 1);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
+  ahead.draw(ctx, { X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 export function renderIchimokuChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 220);
   const win = chartWindow(candles.length, 40, view);
   const start = win.start;
-  const vis = candles.slice(win.start, win.end), slots = vis.length + Math.max(0, CLOUD_AHEAD - win.pan);      // room for the cloud ahead
+  const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan), slots = vis.length + Math.max(ahead.n, CLOUD_AHEAD - win.pan);      // room for the cloud ahead
   const pad = { top: 14, right: 64, bottom: 18, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
@@ -501,7 +523,7 @@ export function renderIchimokuChart(canvas, candles, data, layers, view) {
   const sB = data.senkouB.slice(start, start + slots);
   const tk = data.tenkan.slice(start, win.end);
   const kj = data.kijun.slice(start, win.end);
-  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...sA.filter(v => v != null), ...sB.filter(v => v != null)];
+  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...ahead.p, ...sA.filter(v => v != null), ...sB.filter(v => v != null)];
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
 
@@ -538,6 +560,7 @@ export function renderIchimokuChart(canvas, candles, data, layers, view) {
   const ly = yFor(data.price);
   drawDashedLine(ctx, pad.left, ly, pad.left + plotW, ly, '#94a3b8', [3, 3], 1);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
+  ahead.draw(ctx, { X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 export function renderRSIChart(canvas, candles, data, layers, view) {
@@ -545,6 +568,7 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
   const win = chartWindow(candles.length, 36, view);
   const start = win.start;
   const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const rsiVis = data.rsi.slice(start, win.end);
 
   const pad = { top: 10, right: 56, bottom: 12, left: 8 };
@@ -554,12 +578,12 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
   const botTop = pad.top + topH + gap;
   const botH = h - botTop - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low)) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high)) * 1.004;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const lo = Math.min(...vis.map(c => c.low), ...ahead.p) * 0.996;
+  const hi = Math.max(...vis.map(c => c.high), ...ahead.p) * 1.004;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yPrice = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * topH;
   const yRsi = v => botTop + ((100 - v) / 100) * botH;
-  const cw = Math.max(4, Math.min(10, (plotW / vis.length) * 0.58));
+  const cw = Math.max(4, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
 
   drawCandles(ctx, vis, xFor, yPrice, cw);
 
@@ -602,6 +626,7 @@ export function renderRSIChart(canvas, candles, data, layers, view) {
   }
 
   drawPriceTag(ctx, pad.left + plotW + 2, yRsi(data.current), `RSI ${Math.round(data.current)}`, '#6d28d9');
+  ahead.draw(ctx, { X: xFor, Y: yPrice, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + topH, axis: pad.right });
 }
 
 export function renderMACDChart(canvas, candles, data, layers, view) {
@@ -609,6 +634,7 @@ export function renderMACDChart(canvas, candles, data, layers, view) {
   const win = chartWindow(candles.length, 36, view);
   const start = win.start;
   const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const mVis = data.macdLine.slice(start, win.end);
   const sVis = data.signalLine.slice(start, win.end);
   const hVis = data.hist.slice(start, win.end);
@@ -619,11 +645,11 @@ export function renderMACDChart(canvas, candles, data, layers, view) {
   const botTop = pad.top + topH + 18;
   const botH = h - botTop - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low)) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high)) * 1.004;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const lo = Math.min(...vis.map(c => c.low), ...ahead.p) * 0.996;
+  const hi = Math.max(...vis.map(c => c.high), ...ahead.p) * 1.004;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yPrice = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * topH;
-  const cw = Math.max(4, Math.min(10, (plotW / vis.length) * 0.58));
+  const cw = Math.max(4, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
 
   drawCandles(ctx, vis, xFor, yPrice, cw);
 
@@ -663,6 +689,7 @@ export function renderMACDChart(canvas, candles, data, layers, view) {
       ctx.beginPath(); ctx.arc(xFor(ci), yM(mVis[ci]), 7, 0, Math.PI * 2); ctx.stroke();
     }
   }
+  ahead.draw(ctx, { X: xFor, Y: yPrice, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + topH, axis: pad.right });
 }
 
 export function renderBollingerChart(canvas, candles, data, layers, view) {
@@ -670,6 +697,7 @@ export function renderBollingerChart(canvas, candles, data, layers, view) {
   const win = chartWindow(candles.length, 38, view);
   const start = win.start;
   const vis = candles.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const uVis = data.upper.slice(start, win.end);
   const mVis = data.mid.slice(start, win.end);
   const lVis = data.lower.slice(start, win.end);
@@ -678,12 +706,12 @@ export function renderBollingerChart(canvas, candles, data, layers, view) {
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
-  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...uVis.filter(v => v != null), ...lVis.filter(v => v != null)];
+  const vals = [...vis.map(c => c.low), ...vis.map(c => c.high), ...ahead.p, ...uVis.filter(v => v != null), ...lVis.filter(v => v != null)];
   const lo = Math.min(...vals) * 0.996;
   const hi = Math.max(...vals) * 1.004;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(3.5, Math.min(10, (plotW / vis.length) * 0.58));
+  const cw = Math.max(3.5, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
 
   drawGrid(ctx, pad, plotW, plotH, 4);
 
@@ -733,12 +761,14 @@ export function renderBollingerChart(canvas, candles, data, layers, view) {
 
   const ly = yFor(data.price);
   drawPriceTag(ctx, pad.left + plotW + 2, ly, axisPrice(data.price), '#2563eb');
+  ahead.draw(ctx, { X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 export function renderVPVRChart(canvas, candles, data, layers, view) {
   const { ctx, w, h } = setupCanvas(canvas, 225);
   const win = chartWindow(data.recent.length, 34, view);
   const vis = data.recent.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const vOff = Math.max(0, data.vwap.length - data.recent.length);
   const vwapVis = data.vwap.slice(win.start + vOff, win.end + vOff);
 
@@ -748,11 +778,11 @@ export function renderVPVRChart(canvas, candles, data, layers, view) {
   const histMaxW = totalW * 0.25;
   const plotH = h - pad.top - pad.bottom;
 
-  const lo = Math.min(...vis.map(c => c.low), data.val) * 0.996;
-  const hi = Math.max(...vis.map(c => c.high), data.vah) * 1.004;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * candleWArea;
+  const lo = Math.min(...vis.map(c => c.low), ...ahead.p, data.val) * 0.996;
+  const hi = Math.max(...vis.map(c => c.high), ...ahead.p, data.vah) * 1.004;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * candleWArea;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(4, Math.min(10, (candleWArea / vis.length) * 0.58));
+  const cw = Math.max(4, Math.min(10, (candleWArea / (vis.length + ahead.n)) * 0.58));
 
   drawGrid(ctx, pad, totalW, plotH, 4);
 
@@ -793,26 +823,28 @@ export function renderVPVRChart(canvas, candles, data, layers, view) {
 
   const ly = yFor(data.price);
   drawPriceTag(ctx, pad.left + candleWArea - 46, ly, axisPrice(data.price), '#2563eb');
+  ahead.draw(ctx, { nameX: 34, X: xFor, Y: yFor, left: pad.left, right: pad.left + candleWArea, top: pad.top, bottom: pad.top + plotH, axis: 0 });
 }
 
 export function renderFibChart(canvas, candles, data, view) {
   const { ctx, w, h } = setupCanvas(canvas, 255);
   const win = chartWindow(data.recent.length, 34, view);
   const vis = data.recent.slice(win.start, win.end);
+  const ahead = look(vis, win.pan);
   const pad = { top: 20, right: 48, bottom: 16, left: 8 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
   const allPrices = [
-    ...vis.map(c => c.low), ...vis.map(c => c.high),
+    ...vis.map(c => c.low), ...vis.map(c => c.high), ...ahead.p,
     data.swingLow, data.swingHigh,
     ...data.extensions.map(e => e.price)
   ].filter(v => v > 0);
   const lo = Math.min(...allPrices) * 0.996;
   const hi = Math.max(...allPrices) * 1.006;
-  const xFor = i => pad.left + ((i + 0.5) / vis.length) * plotW;
+  const xFor = i => pad.left + ((i + 0.5) / (vis.length + ahead.n)) * plotW;
   const yFor = p => pad.top + ((hi - p) / Math.max(hi - lo, 1e-12)) * plotH;
-  const cw = Math.max(4, Math.min(10, (plotW / vis.length) * 0.58));
+  const cw = Math.max(4, Math.min(10, (plotW / (vis.length + ahead.n)) * 0.58));
 
   const r50 = data.retracements[1].price;
   const r618 = data.retracements[2].price;
@@ -854,6 +886,7 @@ export function renderFibChart(canvas, candles, data, view) {
   ctx.strokeStyle = '#2563eb';
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(pad.left, ly); ctx.lineTo(pad.left + plotW, ly); ctx.stroke();
+  ahead.draw(ctx, { nameX: 116, X: xFor, Y: yFor, left: pad.left, right: pad.left + plotW, top: pad.top, bottom: pad.top + plotH, axis: pad.right, keep: [ly] });
 }
 
 // ---------------------------------------------------------------------------

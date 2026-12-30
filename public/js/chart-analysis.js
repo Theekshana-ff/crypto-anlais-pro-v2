@@ -1,5 +1,7 @@
 // TradingView-style Manual Chart Analysis Engine (CryptoAnlais Pro)
 // Full live candlestick chart + right price axis + countdown timer + bottom time axis + 97 working drawing tools.
+import { AHEAD, drawIdea, ideaFor, ideaOn } from './ideaview.js';
+import { roads } from './idea.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
 import { axisPrice, formatPrice, formatPct, escapeHtml } from './coins.js';
 import { TF_MS, connectLiveKlineStream } from './api.js';
@@ -221,6 +223,7 @@ export function renderChartAnalysisPage({ coin, tf, isLive, isStale }) {
             <span id="ca-live-text">${isLive ? 'Live' : 'Offline'}</span>
           </div>
         <div class="ca-header-right">
+          <button type="button" class="ca-hdr-btn id-hdr" data-idea aria-pressed="${ideaOn()}" title="Chart Idea" aria-label="Chart Idea on or off">💡<b hidden></b></button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-saved" title="Saved analyses (all coins)" aria-label="Saved analyses">${HDR_ICONS.saved}</button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-chartset" title="Chart settings" aria-label="Chart settings">${HDR_ICONS.set}</button>
           <button type="button" class="ca-hdr-btn" id="ca-btn-export" title="Download / share chart image" aria-label="Download or share chart image">${HDR_ICONS.img}</button>
@@ -395,7 +398,7 @@ function syncIndexFromStorage() {
   return idx;
 }
 
-export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup = [], source = 'Binance', showToast, onOpenAnalysis }) {
+export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup = [], source = 'Binance', isLive = false, showToast, onOpenAnalysis }) {
   runCleanup();
   const canvas = document.getElementById('ca-canvas');
   const stage = document.getElementById('ca-stage');
@@ -464,7 +467,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
   // Viewport state: viewStart (float bar index at left edge), viewBars (number of bars visible)
   const st = {
     viewBars: Math.min(85, Math.max(35, Math.floor((candles.length || 80) * 0.45))),
-    viewEnd: (candles.length || 60) + 10, // +10 future bars right margin like TradingView
+    viewEnd: (candles.length || 60) + (ideaOn() ? AHEAD : 10), // +10 future bars right margin like TradingView
     yZoom: 1.0,
     yPan: 0,
     tool: 'cursor',
@@ -550,6 +553,9 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
   let W = 360, H = 480, plotW = 280, plotH = 420;
   let priceLo = 0, priceHi = 100;
 
+  // the 💡 reading: closed candles only, the running one is left out
+  let idea = null;
+  const readIdea = ideaFor(document.querySelector('.ca-shell'), () => ({ pair, tf, k: isLive ? [...warmup, ...candles].filter(c => c.time + stepMs <= Date.now()) : null }), () => { if (ideaOn() && st.viewEnd >= candles.length - 1) st.viewEnd = Math.max(st.viewEnd, candles.length + AHEAD); render(); }, { button: false });
   const computePriceRange = () => {
     const i0 = Math.max(0, Math.floor(st.viewEnd - st.viewBars));
     const i1 = Math.min(candles.length - 1, Math.ceil(st.viewEnd));
@@ -565,6 +571,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       lo = last ? last.low * 0.99 : 0;
       hi = last ? last.high * 1.01 : 100;
     }
+    if (idea && candles[i1]?.time >= idea.t) { lo = Math.min(lo, ...roads(idea).ends); hi = Math.max(hi, ...roads(idea).ends); }
     const mid = (hi + lo) / 2 + st.yPan;
     const half = ((hi - lo) / 2) * 1.14 / Math.max(0.25, st.yZoom);
     priceLo = mid - half;
@@ -1194,6 +1201,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
     ctx.fillStyle = '#0b1220';
     ctx.fillRect(0, 0, W, H);
 
+    idea = readIdea();
     computePriceRange();
 
     // Grid lines (Horizontal + Vertical)
@@ -1361,6 +1369,11 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.font = '600 9.5px Inter, sans-serif';
       ctx.fillText(fmtCountdown(), bx + 4, ly + 14);
+    }
+
+    if (idea) {
+      const at = candles.findLastIndex(c => c.time === idea.t);
+      if (at >= 0 && xOfBar(at) < PAD.left + plotW) drawIdea(ctx, idea, { X: i => xOfBar(at + i), Y: yOfPrice, left: PAD.left, right: PAD.left + plotW, top: PAD.top, bottom: PAD.top + plotH, axis: PAD.right, keep: [yOfPrice(last.close), yOfPrice(last.close) + 16], dark: true, nameX: 56 });
     }
 
     // Interactive Crosshair
@@ -2070,7 +2083,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
   document.getElementById('ca-btn-fs')?.addEventListener('click', () => setFullscreen(!caFs));
   document.getElementById('ca-sel-set')?.addEventListener('click', openStyleSheet);
   jumpBtn?.addEventListener('click', () => {
-    st.viewEnd = candles.length + 10;
+    st.viewEnd = candles.length + (ideaOn() ? AHEAD : 10);
     st.yPan = 0; st.yZoom = 1;
     render();
   });

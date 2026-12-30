@@ -4,12 +4,15 @@
 import { fetchCandles } from './api.js';
 import { formatPrice } from './coins.js';
 import { coinBarHtml, pageHeaderHtml } from './ui.js';
-import { UP, SOLID, AX, day, pct, own, svg, ln, tx, line, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, VIO, PADL } from './m5kit.js';
+import { UP, SOLID, AX, day, pct, own, svg, ln, tx, line, tag, candleChart, lineChart, block, key, sub, card, note, chip, ohlc, DN, BL, AM, DIM, VIO, PADL, setAhead } from './m5kit.js';
+import { ideaFor, svgIdea } from './ideaview.js';
 import { divergencePage, divScanHtml, fundingData, fundingPage, heatData, heatPage, timeData, timePage } from './m5more.js';
 import { macroData, macroPage, optionsData, optionsPage, pick, quantData, quantPage } from './deep.js';
+import { BIGGER, ideaPage } from './idea.js';
 import { btcLead, harmonics, loadMarket, H4, MARKET_TEST, rankAt, strengthAt, supertrend, swings } from './methods5.js';
 
 export const M5 = {
+  'chart-idea': { title: 'Chart Idea', test: 'අදහසක් විතරයි', coin: true },
   'market-strength': { title: 'Market Strength', test: 'ටිකක් හොඳයි' },
   'coin-ranking': { title: 'Coin Ranking', test: 'වෙනසක් නැහැ' },
   'fear-greed': { title: 'Fear & Greed + BTC', test: 'වෙනසක් නැහැ' },
@@ -133,6 +136,7 @@ export function scanHtml({ m }) {
 
 // ---- mounting ----
 let dayK = null, fngKept = null, timer = null;
+const bigger = new Map();
 const kept = new Map();      // the last data of the pages that load their own: painted at once when the page is rebuilt, so the chart never blinks
 async function fearData() {
   const now = Date.now();
@@ -162,7 +166,8 @@ export function mountM5(root, route, opts) {
     const card0 = box.querySelector('.chart-card'), css = getComputedStyle(card0), W = Math.floor(card0.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
     if (W < 200) return;
     width = box.clientWidth;
-    view = { 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage, options: optionsPage, macro: macroPage, quants: quantPage }[route](W, data);
+    const read = idea?.(); setAhead(read ? svgIdea(read) : null);
+    view = { 'chart-idea': (w, d) => ideaPage(w, d, pick), 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage, options: optionsPage, macro: macroPage, quants: quantPage }[route](W, data);
     const main = (view.chart.top || '') + view.chart.html, html = main + view.after;
     if (html === drawn) return;
     drawn = html; const side = box.querySelector('.dp-seg:nth-of-type(2)')?.scrollLeft || 0;
@@ -172,12 +177,23 @@ export function mountM5(root, route, opts) {
     const scan = { harmonic: scanHtml, divergence: divScanHtml }[route];
     if (scan) loadMarket().then(m => { const el = after.querySelector('[data-m5-scan]'); if (m && el) el.innerHTML = scan(m); }).catch(() => {});
   };
+  // the candle charts here can carry the 💡 reading too
+  const CANDLES = { 'market-strength': d => ({ pair: 'BTCUSDT', tf: '4H', k: d.m.BTC.k.slice(0, d.m.BTC.at.get(d.t) + 1) }), 'fear-greed': d => ({ pair: 'BTCUSDT', tf: '1D', k: d.k }), funding: d => ({ pair, tf: '4H', k: d.k }), supertrend: d => ({ pair, tf, k: d.k }), harmonic: d => ({ pair, tf, k: d.k }), divergence: d => ({ pair, tf, k: d.k }) };
+  const idea = CANDLES[route] ? ideaFor(box, () => data && CANDLES[route](data), () => paint()) : null;
   const fail = () => { if (alive() && !data) { box.innerHTML = '<section class="chart-card"><p class="tp-foot m5-wait">⚠ Live data ආවේ නැහැ. විනාඩියකින් ආයෙ බලනවා.</p></section>'; } };
   const load = async () => {
     try {
       const d = OWN[route] ? await OWN[route](pair) : M5[route].coin ? (isLive && candles.length >= 60 ? { k: own(candles), tf } : null) : route === 'fear-greed' ? await fearData() : await loadMarket();
+      if (d && route === 'chart-idea') withBigger(d);
       if (d) { data = d; if (mine) kept.set(id, { at: Date.now(), d }); paint(); } else fail();
     } catch (_) { fail(); }
+  };
+  // the bigger timeframe comes a moment later; the chart is painted without it first
+  const withBigger = d => {
+    const bigTf = BIGGER[tf], id2 = `${pair}|${bigTf}`, was = bigger.get(id2);
+    if (was) { d.big = was.k; d.bigTf = bigTf; }
+    if (!bigTf || (was && Date.now() - was.at < 5 * 60e3)) return;
+    fetchCandles(pair, bigTf, 300).then(r => { if (!r.isLive || r.isStale) return; const k = own(r.candles); bigger.set(id2, { at: Date.now(), k }); d.big = k; d.bigTf = bigTf; paint(); }).catch(() => {});
   };
   const move = e => {
     const sec = e.target.closest('.m5-chart'), s = sec?.querySelector('svg');

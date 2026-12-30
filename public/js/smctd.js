@@ -59,7 +59,7 @@ function dealingRange(c, d, win = 90) {
 }
 
 // Order blocks aligned with d (last opposite candle before a displacement), not yet mitigated
-function orderBlocks(c, d, atr) {
+export function orderBlocks(c, d, atr) {
   const out = [], n = c.length;
   for (let i = n - 4; i > Math.max(0, n - 160); i--) {
     const x = c[i];
