@@ -7,7 +7,7 @@ const AX = 58, PADL = 6;                       // room for prices on the right
 const day = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Colombo' });
 const clock = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' });
 const pct = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
-const own = k => k.map(x => ({ t: x.time ?? x.t, o: x.open ?? x.o, h: x.high ?? x.h, l: x.low ?? x.l, c: x.close ?? x.c }));
+const own = k => k.map(x => ({ t: x.time ?? x.t, o: x.open ?? x.o, h: x.high ?? x.h, l: x.low ?? x.l, c: x.close ?? x.c, v: x.volume ?? x.v }));
 
 // full screen: how much taller the candle chart may be (0 on the page itself)
 let more = 0, room = 0;      // room: the whole height there is, so a chart is only made smaller when it could not be seen at once

@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.87.2
+# CryptoAnlais Pro v2.88.0
+
+## v2.88.0
+
+Three new switches under the 🎯 Levels and 🎓 Learn buttons, on every candle chart. With the buttons off the charts are as before.
+
+- 🔍 **What happened?** (Learn): tap a candle. It says how big it was, what BTC did at the same time (ETH on a BTC chart), its volume, the high or low it broke or only touched, a Fed or CPI release inside it, and what the next five candles did. These are things that happened together, not a proven cause.
+- 🕰 **Like before** (Learn): the last 24 closes are compared with the last 1,000 candles of the coin. Up to ten stretches with the same shape are drawn with what came in the 12 candles after them, and counted. With fewer than four it says that nothing can be said.
+- ✕ **Failed breakouts** (Levels): price went past an earlier high or low and closed back within three candles.
+- Measured on 4H candles of 20 coins over 4 years. After a failed breakout price went the other way first in 49.0 % of 11,905 cases (chance: 50 %). The side that most look-alikes took was right in 53.6 % of 1,914 cases. Neither is a reason for a trade, and the page says so. The tested 4H rule and the Telegram signals did not change.
 
 ## v2.87.2
 

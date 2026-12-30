@@ -1,6 +1,7 @@
 // The three deeper layers: Option Flow, Macro (US economy) and Quants. Each describes the market; none of them gives an Entry.
 import { fetchCandles } from './api.js';
 import { formatPrice } from './coins.js';
+import { FED_DAYS } from './past.js';
 import { EVENTS } from './events.js';
 import { loadMarket } from './methods5.js';
 import { AM, AX, BL, block, card, clock, day, DIM, DN, key, lineChart, ln, own, PADL, SOLID, sub, svg, tag, tx, UP } from './m5kit.js';
@@ -101,7 +102,7 @@ export function macroPage(W, { d, btc }, now = Date.now()) {
   const tone = !d.rate ? ['gray', 'data නැහැ'] : age > 200 ? ['gray', 'වෙනසක් නැහැ'] : m1.by > 0 ? ['red', 'පොලිය නගිනවා'] : ['green', 'පොලිය බහිනවා'];
   const c1 = last('cpi'), c0 = c1 && before('cpi', c1), j1 = last('jobs'), u1 = last('un'), next = upcoming(now), y = d.y10;
   // BTC around the Fed: the last closed days, measured now
-  const fed = ['2025-01-29', '2025-03-19', '2025-05-07', '2025-06-18', '2025-07-30', '2025-09-17', '2025-10-29', '2025-12-10', '2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17', '2026-07-29', '2026-09-16', '2026-10-28', ...EVENTS.filter(e => e[0] === 'FOMC').map(e => e[1].slice(0, 10))];
+  const fed = [...FED_DAYS, ...EVENTS.filter(e => e[0] === 'FOMC').map(e => e[1].slice(0, 10))];
   const after = (btc || []).flatMap((x, i) => { const f = fed.includes(new Date(x.t).toISOString().slice(0, 10)), z = btc[i + 1]; return f && z && z.t + DAY <= now ? [z.c / x.o - 1] : []; }), ups = after.filter(v => v > 0).length, avg = after.reduce((a, v) => a + Math.abs(v), 0) / (after.length || 1);
   return {
     head: ['US economy · මාස 36', d.rate ? `${d.rate.lo == null ? '' : `${d.rate.lo.toFixed(2)}–`}${d.rate.hi.toFixed(2)}%` : 'data නැහැ'],

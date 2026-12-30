@@ -62,3 +62,7 @@ body.cf-on { --cf-top: calc(56px + env(safe-area-inset-top, 0px)); --cf-foot: ca
 body.cf-on::after { content: ''; position: fixed; inset: 0; z-index: 985; background: var(--page); }
 [data-m5-chart].cf-full > .card { display: none; }      /* only the chart; the words under it wait on the page */
 .ofx-chart.full:has(> .ofx-menu:not([hidden])) ~ .id-host .lv-zone { display: none; }
+
+/* What happened in a candle, and moments that looked like now */
+.wy-t { font-size: 12px; color: var(--text-muted); } .id-short.lv-zone p + p { margin-top: 6px; }
+.py svg { display: block; margin-top: 8px; font-family: inherit; } .py-n { display: flex; flex-wrap: wrap; gap: 4px 16px; } .py-n b { font-size: 17px; }

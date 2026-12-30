@@ -3,19 +3,22 @@
 import { formatPrice as f } from './coins.js';
 import { extra, closedBy, rowFor, sized } from './chartdata.js';
 import { readChart } from './idea.js';
+import { candleFacts, fakes } from './past.js';
+import { candleHtml, mateOf, pastHtml } from './pastview.js';
 import { atrOf, graded, newest, pattern, turned, UPPER } from './levels.js';
 import { BL, block, candleChart, clock, DIM, DN, ln, ohlc, setAhead, SOLID, svg, tag, tx, UP, VIO, wide } from './m5kit.js';
 
-const KEY = 'ca_levels', on = { lv: 0, abc: 1, c: 0, big: 1, turn: 1, pat: 1, ln: 0, rep: 1, tap: 1 };
+const KEY = 'ca_levels', on = { lv: 0, abc: 1, c: 0, big: 1, turn: 1, pat: 1, fake: 1, ln: 0, why: 1, past: 1, tap: 1, rep: 1 };
 try { const was = JSON.parse(localStorage.getItem(KEY)) || {}; for (const k in on) if (k in was) on[k] = was[k] ? 1 : 0; } catch (_) { /* private mode */ }
 const MAIN = { lv: ['🎯', 'Levels'], ln: ['🎓', 'Learn'] };
-const CHIPS = { lv: [['abc', 'A / B zones'], ['c', 'C zones'], ['big', 'ලොකු TF'], ['turn', 'Breaker / iFVG'], ['pat', 'Patterns']], ln: [['rep', '▶ Replay'], ['tap', '👆 Zone විස්තරේ']] };
+const CHIPS = { lv: [['abc', 'A / B zones'], ['c', 'C zones'], ['big', 'ලොකු TF'], ['turn', 'Breaker / iFVG'], ['pat', 'Patterns'], ['fake', 'බොරු breakout']], ln: [['why', '🔍 මොකද වුණේ?'], ['past', '🕰 කලින් වගේ'], ['tap', '👆 Zone විස්තරේ'], ['rep', '▶ Replay']] };
 export const learnButtons = () => Object.entries(MAIN).map(([k, [i, s]]) => `<button type="button" class="id-btn" data-lv="${k}" aria-pressed="${!!on[k]}">${i} ${s} <b>${on[k] ? 'ON' : 'OFF'}</b></button>`).join('');
 export const headerButtons = () => Object.entries(MAIN).map(([k, [i, s]]) => `<button type="button" class="ca-hdr-btn id-hdr" data-lv="${k}" aria-pressed="${!!on[k]}" title="${s}" aria-label="${s} on or off">${i}<b hidden></b></button>`).join('');
 const chips = () => Object.keys(MAIN).filter(k => on[k]).map(k => `<div class="lv-chips" role="group" aria-label="${MAIN[k][1]}"><span>${MAIN[k][0]}</span>${CHIPS[k].map(([v, s]) => `<button type="button" data-lv="${v}" aria-pressed="${!!on[v]}">${s}</button>`).join('')}</div>`).join('');
 
 // ---- what is there right now ----
-const HUE = { up: '#15803d', dn: '#c81e1e', first: '#2563eb', second: '#7c3aed', brk: '#c2410c', inv: '#0f766e', pat: '#be185d' }, GRADE = { A: '#15803d', B: '#2563eb', C: '#6b7280' };
+const HUE = { up: '#15803d', dn: '#c81e1e', first: '#2563eb', second: '#7c3aed', brk: '#c2410c', inv: '#0f766e', pat: '#be185d', fake: '#a16207' }, GRADE = { A: '#15803d', B: '#2563eb', C: '#6b7280' };
+let sel = null;      // what was tapped: { id, z: zone } or { id, k: time of the candle }
 const kept = new Map();
 export function levelsFor({ pair, tf, mul = 1 }, own, r, ready) {
   const end = own.at(-1), bigs = (UPPER[tf] || []).map(t => ({ t, q: on.lv && on.big ? extra(pair, t, ready) : null }));
@@ -28,7 +31,7 @@ export function levelsFor({ pair, tf, mul = 1 }, own, r, ready) {
       const z = L.find(x => !x.why.every(w => /level/.test(w)) && (d < 0 ? x.hi > p : x.lo < p)); if (z) big.push({ ...z, d, kind: 'big', tf: t, hue: i ? 'second' : 'first' });
     }
   });
-  const atr = atrOf(own), v = { t: end.t, own, atr, p, zones: r ? graded(r) : [], big, turn: turned(own, atr), pat: pattern(own, atr), waiting: bigs.some(b => b.q?.first) };
+  const atr = atrOf(own), v = { id: `${pair}|${tf}`, t: end.t, own, atr, p, zones: r ? graded(r) : [], big, turn: turned(own, atr), pat: pattern(own, atr), fake: fakes(own, atr), waiting: bigs.some(b => b.q?.first) };
   kept.set(id, { sign, v }); if (kept.size > 40) kept.delete(kept.keys().next().value);
   return v;
 }
@@ -64,6 +67,12 @@ export function shapes(l, { X, Y, left = 0, right, top = 0, bottom, u = 1, nameX
     if (was && b > left && b < right && e > top && e < bottom) out.push({ k: 'ring', x: b, y: e, r: 6 * u, c });
     name(z.kind, b, z.d < 0 ? y[0] - 10 * u : y[1] + 10 * u, c, z.d < 0 ? -1 : 1);
   }
+  if (sel?.k && sel.id === v.id) { const i = v.own.findIndex(x => x.t === sel.k), w = Math.max(6 * u, X(1) - X(0)), a = Math.max(left, at(i) - w / 2), b = Math.min(right, at(i) + w / 2); if (i >= 0 && b > a) out.push({ k: 'box', x: a, y: top, w: b - a, h: bottom - top, c: '#2563eb', o: 0.28 }); }
+  if (on.lv && on.fake) v.fake.slice(-6).forEach((z, i, L) => {      // the level, and a cross where price went past it and came back
+    const x = at(z.j), y = Y(z.x) - z.d * 11 * u; if (x <= left + 8 * u || x >= right - 8 * u || y < top + 8 * u || y > bottom - 8 * u) return;
+    out.push({ k: 'line', a: [cut(at(z.i)), Y(z.p)], b: [cut(at(z.e)), Y(z.p)], c: HUE.fake, w: 1.4 }, { k: 'dot', x, y, r: 7 * u, c: HUE.fake, s: '✕' });
+    if (i === L.length - 1) name(`බොරු ${z.d > 0 ? '▲' : '▼'}`, x + 10 * u, y, HUE.fake, -z.d);
+  });
   const q = on.lv && on.pat && v.pat;
   if (q && at(q.end) > left) {
     const L = [[q.hs, q.hi], [q.ls, q.lo]].map(([a, b]) => { const x0 = at(q.s), x1 = at(q.end), y = x => Y(a) + (Y(b) - Y(a)) * (x - x0) / (x1 - x0 || 1), s = cut(x0), e = cut(x1); return [[s, y(s)], [e, y(e)]]; });
@@ -74,7 +83,7 @@ export function shapes(l, { X, Y, left = 0, right, top = 0, bottom, u = 1, nameX
   return out;
 }
 export function canvasLevels(ctx, l, o, taken) {
-  l.hits.length = 0; if (!l.lv) return;
+  l.hits.length = 0; if (!l.lv) return; l.geo = o;
   const { left = 0, right, top = 0, bottom, u = 1, dark = false } = o, soft = { '#2563eb': '#7da9ff', '#7c3aed': '#b79bff', '#be185d': '#ff7ab8', '#c2410c': '#ff9d6b', '#0f766e': '#4fd1c5' }, ink = c => (dark && soft[c]) || c;
   ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip(); ctx.setLineDash([]); ctx.font = `700 ${10 * u}px Inter, sans-serif`; ctx.textBaseline = 'middle';
   for (const s of shapes(l, o, t => ctx.measureText(t).width, taken)) {
@@ -89,7 +98,7 @@ export function canvasLevels(ctx, l, o, taken) {
   ctx.restore();
 }
 export function svgLevels(l, { X, Y, right, bottom, last, kit }, taken) {
-  l.hits.length = 0; if (!l.lv) return '';
+  l.hits.length = 0; if (!l.lv) return ''; l.geo = { X: i => X(last + i), Y, left: kit.PADL, right };
   const n = v => v.toFixed(1);
   return shapes(l, { X: i => X(last + i), Y, left: kit.PADL, right, bottom }, s => wide(s) - 10, taken).map(s => (
     s.k === 'box' ? `<rect x="${n(s.x)}" y="${n(s.y)}" width="${n(s.w)}" height="${n(s.h)}" style="fill:${s.c};opacity:${s.o}"/>`
@@ -111,7 +120,8 @@ export function listHtml(v, tf) {
   if (on.big) { for (const z of v.big) row(HUE[z.hue], `${z.tf} · ${side(z)} · ${z.why.slice(0, 2).join(' + ')}`, span(z)); if (!v.big.length) none(!UPPER[tf] ? `${tf} ට වඩා ලොකු timeframe එකක් නැහැ` : v.waiting ? 'ලොකු timeframe candles එනවා…' : 'ලොකු timeframe zone එකක් ළඟ නැහැ'); }
   if (on.turn) { for (const z of v.turn) row(HUE[z.kind[0] === 'B' ? 'brk' : 'inv'], `${z.kind} · ${side(z)}`, span(z)); if (!v.turn.length) none('Breaker / Inverse FVG දැන් නැහැ'); }
   if (on.pat) { const q = v.pat; if (q) row(HUE.pat, `${q.name} · ${q.out ? (q.out > 0 ? 'උඩට කැඩුණා' : 'පහළට කැඩුණා') : 'තාම කැඩිලා නැහැ'}`, `▲ ${f(q.hi)} · ▼ ${f(q.lo)}`); else none('Triangle / Wedge / Flag එකක් දැන් නැහැ'); }
-  return `<div class="id-short lv-list"><b>🎯 Levels · ${tf}</b><ul>${rows.join('')}</ul><small>A = හේතු ගොඩක් එකම තැන. ඒත් පරණ test එකේ A zones වලින් දිනන වාර වැඩි වුණේ නැහැ. මේවා chart එක කියවන්න විතරයි, Entry එක 4H card එකෙන්.</small></div>`;
+  if (on.fake) { const z = v.fake.at(-1); if (z) row(HUE.fake, `✕ බොරු breakout ${z.d > 0 ? '▲ උඩට' : '▼ පහළට'} · ${clock(z.t)}`, f(z.p)); else none('බොරු breakout එකක් ළඟදි නැහැ'); }
+  return `<div class="id-short lv-list"><b>🎯 Levels · ${tf}</b><ul>${rows.join('')}</ul><small>${on.abc || on.c ? 'A = හේතු ගොඩක් එකම තැන. ඒත් පරණ test එකේ A zones වලින් දිනන වාර වැඩි වුණේ නැහැ. ' : ''}${on.fake ? 'බොරු breakout එකකට පස්සේ අනිත් පැත්තට ගියේ 49% ක් විතරයි (4H, coins 20). ' : ''}මේවා chart එක කියවන්න විතරයි, Entry එක 4H card එකෙන්.</small></div>`;
 }
 const WHAT = {
   OB: 'Order Block: ලොකු ගමනකට කලින් ආපු අන්තිම විරුද්ධ පාට candle එක.', FVG: 'Fair Value Gap: මිල වේගෙන් ගිය නිසා candles 3ක් මැද ඉතුරු වුණ හිස් ඉඩ.', High: 'කලින් මිල නැගලා ආපහු හැරුණු උඩ තැන. එතනට උඩින් stops තියෙන්න පුළුවන්.', Low: 'කලින් මිල බැහැලා ආපහු හැරුණු යට තැන. එතනට යටින් stops තියෙන්න පුළුවන්.',
@@ -150,12 +160,19 @@ export function replayHtml(W, own, i) {
 export function nextNew(own, i) { for (let q = i + 1; q < own.length; q++) { const s = cutAt(own, q); if (newest(s)?.i === s.length - 1) return q; } return own.length - 1; }
 
 // ---- under the chart ----
-let sel = null, timer = null;
+let timer = null;
+// the closed candle under the finger: { t, on: the finger is on the candle itself }
+export function candleAt(g, own, x, y) {
+  if (!g) return null;
+  const u = g.u || 1, st = (g.X(1) - g.X(0)) / u, i = Math.round((x - g.X(0) / u) / st), c = own[own.length - 1 + i];
+  if (!c || i > 0 || x < (g.left || 0) / u || x > g.right / u) return null;
+  return { t: c.t, on: y >= g.Y(c.h) / u - 4 && y <= g.Y(c.l) / u + 4 };
+}
 const lives = new Set();      // the replays that are on screen
 const tick = () => { let any = false; for (const v of lives) { if (!v.host.isConnected) { lives.delete(v); continue; } const s = reps.get(v.id); if (!s?.play || !on.ln || !on.rep) continue; any = true; if (!document.hidden && (s.fast || (s.n = !s.n))) v.step(1); } if (!any) { clearInterval(timer); timer = null; } };
 const RP = '<div class="rp-bar"><button type="button" data-rp="start" aria-label="මුලට">⏮</button><button type="button" data-rp="back" aria-label="එකක් ආපහු">◀ 1</button><button type="button" data-rp="play" class="on">▶ Play</button><button type="button" data-rp="next" aria-label="එකක් ඉස්සරහට">1 ▶</button><button type="button" data-rp="jump">⏭ Level</button><button type="button" data-rp="fast" aria-pressed="false">2x</button></div>';
 export function extrasFor(host, area, redraw, tapOk = () => true) {
-  const div = c => { const d = document.createElement('div'); if (c) d.className = c; host.append(d); return d; }, bar = div(), top = div(), list = div(), rep = div('rp');
+  const div = c => { const d = document.createElement('div'); if (c) d.className = c; host.append(d); return d; }, bar = div(), top = div(), list = div(), past = div(), rep = div('rp');
   const put = (el, html) => { if (el.now !== html) { el.now = html; el.innerHTML = html; } };
   let own = null, id = '', tf = '', lv = null, pane = null;
   const show = () => {      // the replay chart
@@ -178,24 +195,26 @@ export function extrasFor(host, area, redraw, tapOk = () => true) {
   let from = null;
   area?.addEventListener('pointerdown', e => { from = [e.clientX, e.clientY]; }, true);
   area?.addEventListener('pointerup', e => {
-    if (!on.ln || !on.tap || !lv || !from || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8 || !tapOk()) return;
+    if (!on.ln || !(on.tap || on.why) || !lv || !from || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8 || !tapOk()) return;
     const el = area.matches('canvas') ? area : area.querySelector('canvas, svg[role="img"]'); if (!el || !(el === e.target || el.contains(e.target))) return;
     const r = el.getBoundingClientRect(), m = el.viewBox ? el.viewBox.baseVal.width / r.width : 1, x = (e.clientX - r.left) * m, y = (e.clientY - r.top) * m;
-    const z = (api.last?.hits || []).filter(h => x >= h.x0 && x <= h.x1 && y >= h.y0 - 5 && y <= h.y1 + 5).sort((a, b) => (a.y1 - a.y0) - (b.y1 - b.y0))[0]?.z;      // the smallest box under the finger
-    sel = z ? { id, z } : null; put(top, z ? zoneHtml(z, lv, tf) : '<p class="id-wait">පාට කරපු zone එකක් උඩ ඔබන්න.</p>');
+    const g = api.last?.geo, at = candleAt(g, lv.own, x, y), hit = (api.last?.hits || []).filter(h => x >= h.x0 && x <= h.x1 && y >= h.y0 - 5 && y <= h.y1 + 5).sort((a, b) => (a.y1 - a.y0) - (b.y1 - b.y0))[0]?.z, z = on.tap ? hit : null;      // the smallest box under the finger
+    // a finger on the candle itself means the candle; beside it, the zone behind it
+    sel = on.why && at && (at.on || !z) ? { id, k: at.t } : z ? { id, z } : null; redraw();
   }, true);
   const api = {
     top, last: null, busy: () => !!(on.lv || on.ln),
     read: (g, ready, reading) => {
       put(bar, chips()); lv = null;
-      if (!on.lv && !on.ln) { put(top, ''); put(list, ''); rep.replaceChildren(); pane = null; lives.delete(me); return null; }
+      if (!on.lv && !on.ln) { put(top, ''); put(list, ''); put(past, ''); rep.replaceChildren(); pane = null; lives.delete(me); return null; }
       tf = g?.tf || ''; own = g ? rowFor(g.pair, tf, g.k, ready, g.mul) : null; id = `${g?.pair}|${tf}`;
-      if (!own) { put(list, '<p class="id-wait">Live candles ආවම මෙතන පේනවා.</p>'); return null; }
+      if (!own) { put(past, ''); put(list, '<p class="id-wait">Live candles ආවම මෙතන පේනවා.</p>'); return null; }
       const need = (on.lv && (on.abc || on.c)) || (on.ln && on.tap), r = need ? reading() : null, wait = need && !r;
       lv = levelsFor(g, own, r, ready);
       put(list, on.lv ? (wait ? '<p class="id-wait">Levels හොයනවා…</p>' : listHtml(lv, tf)) : '');
-      const open = on.ln && on.tap; if (!open) sel = null;
-      put(top, !open ? '' : sel?.id === id ? zoneHtml(sel.z, lv, tf) : '<p class="id-wait">👆 Chart එකේ පාට කරපු zone එකක් උඩ ඔබන්න, විස්තරේ මෙතන පේනවා.</p>');
+      const open = on.ln && (on.tap || on.why); if (!open || (sel?.z ? !on.tap : sel && !on.why)) sel = null;
+      put(top, !open ? '' : sel?.id === id ? (sel.z ? zoneHtml(sel.z, lv, tf) : candleHtml(candleFacts(own, own.findIndex(x => x.t === sel.k), mateOf(g.pair, tf, ready)), g.pair, tf)) : `<p class="id-wait">👆 Chart එකේ ${[on.why && 'candle එකක්', on.tap && 'පාට කරපු zone එකක්'].filter(Boolean).join(' හරි ')} උඩ ඔබන්න, විස්තරේ මෙතන පේනවා.</p>`);
+      put(past, on.ln && on.past ? pastHtml(host.clientWidth, g, own, ready) : '');
       if (on.ln && on.rep) {
         if (!reps.has(id)) reps.set(id, { t: own[Math.max(20, own.length - 61)].t, play: false, fast: false });
         if (!pane) { rep.innerHTML = `<div class="rp-card"><div class="rp-top"><b>▶ Replay · ${tf}</b><span></span></div><div class="rp-chart"></div>${RP}<p class="rp-say"></p></div>`; pane = { card: rep.firstChild, chart: rep.querySelector('.rp-chart'), say: rep.querySelector('.rp-say'), count: rep.querySelector('.rp-top span'), key: '' }; }
