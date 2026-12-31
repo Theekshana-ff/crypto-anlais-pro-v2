@@ -1,5 +1,7 @@
 // ⛶ one chart over the whole screen, with a clear way back: the Back button, the phone's own Back, or Esc.
 // The page underneath may be built again while a chart is open (new prices, zoom), so what is open is kept by name, not by element.
+import { toolsFor } from './charttools.js';
+
 let open = null, layer = null;      // open: { id, box, host, redraw, get }
 const WEB = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
 const route = () => location.hash.slice(1).split('?')[0] || 'home';
@@ -62,7 +64,7 @@ export function fullFor({ host, box, redraw, get = null, buttons = null, title =
 export function fullOnly(box, redraw = () => {}, title = '') {
   if (!box) return;
   const host = document.createElement('div'); host.className = 'id-host'; host.innerHTML = `<div class="id-row">${fullButton()}</div>`;
-  box.after(host); fullFor({ host, box, redraw, title });
+  box.after(host); fullFor({ host, box, redraw, title }); toolsFor(host, box, null, { title });
 }
 if (WEB) {
   if (history.state?.cfFull) history.replaceState(null, '');      // the page was loaded again while a chart was open

@@ -564,7 +564,7 @@ export function mountChartAnalysis({ pair, tf, candles: initialCandles, warmup =
 
   // the 💡 reading: closed candles only, the running one is left out
   let idea = null;
-  const readIdea = ideaFor(document.querySelector('.ca-shell'), () => ({ pair, tf, k: isLive ? [...warmup, ...candles].filter(c => c.time + stepMs <= Date.now()) : null }), () => { if (ideaOn() && st.viewEnd >= candles.length - 1) st.viewEnd = Math.max(st.viewEnd, candles.length + AHEAD); render(); }, { button: false, inside: true, tapOk: () => st.tool === 'cursor' && !st.draft });
+  const readIdea = ideaFor(document.querySelector('.ca-shell'), () => ({ pair, tf, k: isLive ? [...warmup, ...candles].filter(c => c.time + stepMs <= Date.now()) : null }), () => { if (ideaOn() && st.viewEnd >= candles.length - 1) st.viewEnd = Math.max(st.viewEnd, candles.length + AHEAD); render(); }, { button: false, inside: true, photo: () => openExportSheet(), tapOk: () => st.tool === 'cursor' && !st.draft });
   const computePriceRange = () => {
     const i0 = Math.max(0, Math.floor(st.viewEnd - st.viewBars));
     const i1 = Math.min(candles.length - 1, Math.ceil(st.viewEnd));

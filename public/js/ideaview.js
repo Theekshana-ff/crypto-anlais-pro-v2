@@ -2,6 +2,7 @@
 import { axisPrice } from './coins.js';
 import { arrow, BIGGER, readChart, roads, words } from './idea.js';
 import { closedBy, extra, rowFor, sized } from './chartdata.js';
+import { onRange, toolsFor } from './charttools.js';
 import { fullButton, fullFor } from './fullscreen.js';
 import { canvasLevels, extrasFor, learnButtons, onSwitch, svgLevels } from './levelsview.js';
 
@@ -32,27 +33,26 @@ const story = (r, tf) => { if (!r) return '<p class="id-wait">Live candles à¶†à·
 const views = new Set();
 // get: () => ({ pair, tf, k }) with closed candles. redraw: paints the chart again. idea: false on the page that is the idea itself. inside: under the chart but in the same box.
 // Returns now(): what to draw on the chart ({ t, idea, lv, hits }), or null when everything is off
-export function ideaFor(after, get, redraw, { button = true, idea = true, inside = false, n = 0, tapOk } = {}) {
+export function ideaFor(after, get, redraw, { button = true, idea = true, inside = false, n = 0, tapOk, photo } = {}) {
   const host = document.createElement('div'); host.className = 'id-host'; if (inside) after?.append(host); else after?.after(host);
   let shown = null;
   const buttons = () => (idea ? ideaButton() : '') + learnButtons();
   if (button) { const row = document.createElement('div'); row.className = 'id-row'; row.innerHTML = buttons() + fullButton(); host.append(row); }      // stays the same elements, so the keyboard focus is not lost
+  const askIdea = go => { const g = get(); return g && readingFor(g.pair, g.tf, g.k, go, g.mul); }, tools = toolsFor(host, after, get, { reading: askIdea, photo });
   const more = extrasFor(host, after, () => redraw(), tapOk), text = document.createElement('div'); more.top.after(text);
   const now = () => {
     const g = get(), ready = () => host.isConnected && redraw(), reading = () => readingFor(g.pair, g.tf, g.k, ready, g.mul), r = idea && on && g ? reading() : null;
     const html = idea && on ? story(r, g?.tf) : ''; if (html !== shown) { shown = html; text.innerHTML = html; }
-    const lv = more.read(g, ready, reading);
-    host.hidden = !button && !html && !more.busy();
+    const lv = more.read(g, ready, reading); tools.read(g, ready);
     return more.last = r || lv ? { t: (r || lv).t, idea: r, lv, hits: [] } : null;
   };
-  host.hidden = !button;
   if (button) fullFor({ host, box: after, redraw: () => redraw(), get, buttons, n });
   for (const v of views) if (!v.host.isConnected) views.delete(v);
   views.add({ host, redraw });
   return now;
 }
 const redrawAll = () => { for (const v of views) if (v.host.isConnected) v.redraw(); else views.delete(v); };
-onSwitch(redrawAll);
+onSwitch(redrawAll); onRange(redrawAll);
 if (typeof document !== 'undefined') document.addEventListener?.('click', e => {
   if (!e.target.closest?.('[data-idea]')) return;
   on = !on; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (_) { /* private mode */ }

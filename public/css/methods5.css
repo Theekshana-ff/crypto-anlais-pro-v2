@@ -66,3 +66,10 @@ body.cf-on::after { content: ''; position: fixed; inset: 0; z-index: 985; backgr
 /* What happened in a candle, and moments that looked like now */
 .wy-t { font-size: 12px; color: var(--text-muted); } .id-short.lv-zone p + p { margin-top: 6px; }
 .py svg { display: block; margin-top: 8px; font-family: inherit; } .py-n { display: flex; flex-wrap: wrap; gap: 4px 16px; } .py-n b { font-size: 17px; }
+
+/* The second row under a chart, the day bar, linked coins, the day on Home */
+.ct-row { margin-top: 6px; } .ct-bar { height: 12px; margin: 8px 0; border-radius: 6px; background: var(--border); overflow: hidden; } .ct-bar i { display: block; height: 100%; background: var(--blue); } .ct-bar i.full { background: #e0a100; } .ct-day p + p { margin-top: 4px; }
+.lk-ask { font-size: 13.5px; } .lk-ask, .lk-chips { padding: 0 12px; } .lk-chips .m5-chip { background: var(--border); color: var(--text); min-height: 34px; } .lk-chips .m5-chip[aria-pressed="true"] { background: #2563eb; color: #fff; }
+.td-card { margin: 10px 0; padding: 4px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 13.5px; } .td-card summary { padding: 8px 0; font-weight: 700; font-size: 15px; cursor: pointer; } .td-card small { font-weight: 500; font-size: 12px; color: var(--text-muted); }
+.td-row { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); min-height: 34px; box-sizing: border-box; } .td-row > span { flex: 0 0 108px; color: var(--text-sec); } .td-row > div { flex: 1; min-width: 0; line-height: 1.5; } .td-dim { color: var(--text-muted); } .td-hot { color: var(--red); }
+.td-row button { margin: 1px 2px 1px 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text); font: 600 12.5px Inter, 'Noto Sans Sinhala', sans-serif; cursor: pointer; }

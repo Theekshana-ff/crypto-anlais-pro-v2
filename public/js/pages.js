@@ -1,3 +1,4 @@
+import { todayHtml } from './today.js';
 import { killZoneList, kzLabel } from './datetime.js';
 import { onlineBadgeHtml } from './online.js';
 import { formatHeaderDateTime } from './datetime.js';
@@ -88,6 +89,7 @@ export const MENU_ITEMS = [
   { id: 'options', num: '31', title: 'Option Flow', short: 'Option Flow (Gamma, Put/Call, Max Pain)', cat: 'Deep Analysis' },
   { id: 'macro', num: '32', title: 'Macro', short: 'Macro (CPI, පොලිය, රැකියා, Fed)', cat: 'Deep Analysis' },
   { id: 'quants', num: '33', title: 'Quants', short: 'Quants (Stat Arbitrage, ML, HFT)', cat: 'Deep Analysis' },
+  { id: 'linked', num: '34', title: 'Linked Coins', short: 'Linked Coins (එකට යන coins)', cat: 'Analysis Methods' },
   { id: 'scanner', num: '⚡', title: 'Market Scanner', short: 'Live Top Coins Scanner (RSI / Squeeze / Trend)', cat: 'Pro Tools' },
   { id: 'results', num: '🏆', title: 'Signal Results', short: '4H signals වල ඇත්ත ප්‍රතිඵල (⭐ සහ ⭐ නැති)', cat: 'Pro Tools' },
   { id: 'backtest', num: '📊', title: 'Backtester', short: 'Zero-Look-Ahead Backtest & Walk-Forward', cat: 'Pro Tools' },
@@ -214,6 +216,7 @@ export function renderHomePage({ coin, tf, candles, isLive, isStale, newsState, 
 
     ${renderDataStatusBanner(isLive, isStale)}
     ${renderCoinSearchBar(coin)}
+    ${todayHtml()}
     ${renderTimeframes(tf, false)}
 
     <section class="chart-card">

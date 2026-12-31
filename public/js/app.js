@@ -27,6 +27,7 @@ import {
   MTF_METHODS, MTF_ALL_TFS, MTF_DEFAULT_TFS, MTF_MIN_SELECT, MTF_MAX_TFS, buildMTFMatrix, summarizeMTF, buildFocusReport, buildTradePlans, buildAllMethodPlans, buildChartOverlay, PLAN_METHODS,
   normalizeTfs, withTimeframe, sameTfs, parseMtfHash, buildMtfHash, tfMinutes as tfMinutesOf
 } from './mtf.js';
+import { mountToday } from './today.js';
 import { mountMtfPro } from './mtfpro.js';
 import { applyLayerPreset, clampView, attachMtfGestures, candleCountdown } from './mtfview.js';
 import { runBacktest, runSMCBacktest } from './backtest.js';
@@ -1239,7 +1240,7 @@ function renderRoute() {
   appEl.innerHTML = html;
   bindViewEvents();
   if (state.route === 'home') {
-    paintSparks();
+    paintSparks(); mountToday(appEl, { onCoin: selectCoin });
     if (state.showAlerts) { state.showAlerts = false; showAlertSection(); }
   }
   if (state.route === 'smc') bindRiskCalculator();

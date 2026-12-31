@@ -1,4 +1,13 @@
-# CryptoAnlais Pro v2.88.0
+# CryptoAnlais Pro v2.89.0
+
+## v2.89.0
+
+- 📤 **Photo** under every chart: a picture of the chart as it stands, with the coin, timeframe, price and time. It is made on the device and goes to the share sheet of the phone; where there is none it is saved. Chart Analysis opens its own image sheet.
+- 🔊 **Listen** under every candle chart: the idea of the chart read aloud and written below. It uses the Sinhala voice of the phone, or simple English when there is none.
+- 📏 **Today's distance** (a switch, off by default): how much of the usual day (average of 14 days) the coin has gone since 5:30 AM in Sri Lanka.
+- 🔗 **Linked Coins** (`#linked`): which of the 20 coins move together over 30 days, and how many separate trades the picked coins really are.
+- 🌅 **The day at a glance** on top of Home: BTC, the three biggest moves, Fed / CPI / jobs days, and the open 4H signals. It can be folded.
+- Measured on 20 coins over 4 years. A day that had gone 80 to 120 % of its usual distance went further the same day in 61 % of 24,279 cases, so a full bar does not mean that price stops. Two coins linked at 0.80 or more over 30 days were still at 0.70 or more over the next 30 in 77 % of 1,683 cases. None of this is an Entry; the 4H rule and Telegram did not change.
 
 ## v2.88.0
 

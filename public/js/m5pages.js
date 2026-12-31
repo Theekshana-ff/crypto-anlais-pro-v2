@@ -9,6 +9,7 @@ import { setMore, tall, UP, SOLID, AX, day, pct, own, svg, ln, tx, line, tag, ca
 import { extra, ideaFor, svgLook } from './ideaview.js';
 import { divergencePage, divScanHtml, fundingData, fundingPage, heatData, heatPage, timeData, timePage } from './m5more.js';
 import { macroData, macroPage, optionsData, optionsPage, pick, quantData, quantPage } from './deep.js';
+import { linkedPage } from './linked.js';
 import { BIGGER, ideaPage } from './idea.js';
 import { btcLead, harmonics, loadMarket, H4, MARKET_TEST, rankAt, strengthAt, supertrend, swings } from './methods5.js';
 
@@ -23,6 +24,7 @@ export const M5 = {
   funding: { title: 'Funding + Open Interest', test: 'වෙනසක් නැහැ', coin: true, own: true },      // own: loads its data itself, no timeframe buttons
   divergence: { title: 'Divergence Finder', test: 'තනියම පාඩුයි', coin: true },
   'best-time': { title: 'Best Time', test: 'වෙලාව අවුරුදු 4ම සමානයි', coin: true, own: true },
+  linked: { title: 'Linked Coins', test: 'තොරතුරක් විතරයි' },
   options: { title: 'Option Flow', test: 'test කරලා නැහැ' },
   macro: { title: 'Macro (ආර්ථිකය)', test: 'තොරතුරක් විතරයි' },
   quants: { title: 'Quants', test: 'එක එකට වෙනස්' }
@@ -169,7 +171,7 @@ export function mountM5(root, route, opts) {
     if (W < 200) return;
     width = box.clientWidth;
     const read = idea?.(); setAhead(read ? svgLook(read) : null);
-    view = { 'chart-idea': (w, d) => ideaPage(w, d, pick), 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage, options: optionsPage, macro: macroPage, quants: quantPage }[route](W, data);
+    view = { 'chart-idea': (w, d) => ideaPage(w, d, pick), 'market-strength': strengthPage, 'coin-ranking': rankingPage, 'fear-greed': fearPage, supertrend: supertrendPage, harmonic: harmonicPage, heatmap: heatPage, funding: fundingPage, divergence: divergencePage, 'best-time': timePage, options: optionsPage, macro: macroPage, quants: quantPage, linked: linkedPage }[route](W, data);
     const main = (view.chart.top || '') + view.chart.html, html = main + view.after;
     if (html === drawn && !isFull(box)) return;
     drawn = html; const side = box.querySelector('.dp-seg:nth-of-type(2)')?.scrollLeft || 0;
